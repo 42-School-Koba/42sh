@@ -6,7 +6,7 @@
 /*   By: vzurera- <vzurera-@student.42malaga.com    +#+  +:+       +#+        */
 /*                                                +#+#+#+#+#+   +#+           */
 /*   Created: 2024/12/16 12:12:32 by vzurera-          #+#    #+#             */
-/*   Updated: 2026/01/29 13:59:12 by vzurera-         ###   ########.fr       */
+/*   Updated: 2026/06/02 00:16:54 by vzurera-         ###   ########.fr       */
 /*                                                                            */
 /* ************************************************************************** */
 
@@ -91,7 +91,7 @@
 
 	#pragma region "Version"
 
-		static int version() {
+		int version() {
 			char *msg =
 				"type 1.0.\n"
 				"Copyright (C) 2026 Kobayashi Corp ⓒ.\n"
@@ -113,7 +113,7 @@
 
 	#pragma region "Alias"
 
-		static int check_alias(char *arg, char *opts) {
+		int check_alias(char *arg, char *opts) {
 			if (!arg) return (0);
 
 			if (!strchr(opts, 'P') && strchr(opts, 't') && alias_get(arg)) {
@@ -137,7 +137,7 @@
 
 	#pragma region "Builtin"
 
-		static int check_builtin(char *arg, char *opts) {
+		int check_builtin(char *arg, char *opts) {
 			if (!arg) return (0);
 
 			if ((!opts || !*opts || !strcmp(opts, "t")) && alias_get(arg)) return (0);
@@ -163,7 +163,7 @@
 
 	#pragma region "Function"
 
-		static int check_function(char *arg, char *opts) {
+		int check_function(char *arg, char *opts) {
 			if (!arg) return (0);
 			
 			if ((!opts || !*opts || !strcmp(opts, "t")) && (alias_get(arg) || builtin_isactive(arg))) return (0);
@@ -189,7 +189,7 @@
 
 	#pragma region "Command"
 
-		static int check_command(char *arg, char *opts, int is_command) {
+		int check_command(char *arg, char *opts, int is_command) {
 			if (!arg) return (0);
 
 			if (!opts || !*opts) {
@@ -247,48 +247,51 @@
 #pragma region "Type"
 
 	int bt_type(int argc, char **argv) {
-		t_long_option long_opts[] = {
-			{"help",	NO_ARGUMENT, 0},
-			{"version",	NO_ARGUMENT, 0},
-			{NULL, 0, 0}
-		};
+		(void) argc;
+		(void) argv;
+		// t_long_option long_opts[] = {
+		// 	{"help",	NO_ARGUMENT, 0},
+		// 	{"version",	NO_ARGUMENT, 0},
+		// 	{NULL, 0, 0}
+		// };
 
-		t_parse_result *result = parse_options(argc, argv, "dms", NULL, long_opts, "help [-dms] [pattern ...]", IGNORE_OFF);
-		if (!result) return (free_options(result), (shell.error == E_OPT_MAX || shell.error == E_OPT_INVALID) ? 2 : 1);
+		// t_parse_result *result = parse_options(argc, argv, "dms", NULL, long_opts, "help [-dms] [pattern ...]", IGNORE_OFF);
+		// if (!result) return (free_options(result), (shell.error == E_OPT_MAX || shell.error == E_OPT_INVALID) ? 2 : 1);
 
-		if (find_long_option(result, "help"))		return (free_options(result), bt_type_help(HELP_NORMAL, 0));
-		if (find_long_option(result, "version"))	return (free_options(result), version());
+		// if (find_long_option(result, "help"))		return (free_options(result), bt_type_help(HELP_NORMAL, 0));
+		// if (find_long_option(result, "version"))	return (free_options(result), version());
 
 
-		int ret = 0;
+		// int ret = 0;
 
-		print(STDOUT_FILENO, NULL, P_RESET);
-		print(STDERR_FILENO, NULL, P_RESET);
+		// print(STDOUT_FILENO, NULL, P_RESET);
+		// print(STDERR_FILENO, NULL, P_RESET);
 
-		for (int i = 0; i < result->argc; ++i) {
-				int tmp_result = 0;
-				tmp_result += check_alias(result, result->argv[i]);
-				tmp_result += check_builtin(result, result->argv[i]);
-				tmp_result += check_function(result, result->argv[i]);
-				tmp_result += check_command(result, result->argv[i]);
-				if (is_command) {
-					if (!tmp_result && result == 0) result = 1;
-					if (tmp_result) result = 2;
-				} else if (!tmp_result) result = 1;
+		// for (int i = 0; i < result->argc; ++i) {
+		// 		int tmp_result = 0;
+		// 		tmp_result += check_alias(result, result->argv[i]);
+		// 		tmp_result += check_builtin(result, result->argv[i]);
+		// 		tmp_result += check_function(result, result->argv[i]);
+		// 		tmp_result += check_command(result, result->argv[i]);
+		// 		if (is_command) {
+		// 			if (!tmp_result && result == 0) result = 1;
+		// 			if (tmp_result) result = 2;
+		// 		} else if (!tmp_result) result = 1;
 
-				if (!tmp_result && strchr(opts->valid, 'a'))
-					print(STDERR_FILENO, ft_strjoin_sep("type: ", opts->args->value, ": not found\n", 0), P_FREE_JOIN);
-			}
-		}
+		// 		if (!tmp_result && strchr(opts->valid, 'a'))
+		// 			print(STDERR_FILENO, ft_strjoin_sep("type: ", opts->args->value, ": not found\n", 0), P_FREE_JOIN);
+		// 	}
+		// }
 		
 
-		print(STDOUT_FILENO, NULL, P_PRINT);
-		print(STDERR_FILENO, NULL, P_PRINT);
+		// print(STDOUT_FILENO, NULL, P_PRINT);
+		// print(STDERR_FILENO, NULL, P_PRINT);
 
-		if (result == 2) result = 0;
+		// if (result == 2) result = 0;
 
-		return (free_options(result), ret);
+		// return (free_options(result), ret);
 
+		return (0);
 	}
 
 #pragma endregion
