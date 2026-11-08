@@ -71,6 +71,8 @@ SRCS	=	main.c											\
 			terminal/readinput/common/undo.c				\
 															\
 			parser/lexer/construct.c						\
+			parser/lexer/context.c							\
+			parser/lexer/heredoc.c							\
 			parser/lexer/input.c							\
 			parser/lexer/lexer.c							\
 			parser/lexer/operator.c							\
@@ -79,8 +81,10 @@ SRCS	=	main.c											\
 			parser/lexer/word.c								\
 			parser/parser/ast.c								\
 			parser/parser/command.c							\
+			parser/parser/compound.c						\
 			parser/parser/list.c							\
 			parser/parser/parser.c							\
+			parser/parser/substitution.c					\
 															\
 			executor/adapter.c								\
 															\

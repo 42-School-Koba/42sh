@@ -36,6 +36,7 @@
 			t_input_source	source;
 			const char		*filename;
 			int				error;
+			int				substitution;		// profundidad de $(...) que se está analizando
 			t_node			*current;			// orden que se está ejecutando
 			struct s_parser	*outer;				// parser que estaba activo antes, como en un eval
 		} t_parser;
@@ -70,5 +71,10 @@
 	t_node			*parse_command(t_parser *parser);
 	t_node			*parse_simple_command(t_parser *parser);
 	int				parse_redirections(t_parser *parser, t_redir **redirs);
+
+	// Compuestos
+	int				starts_compound(t_token_type type);
+	t_node			*parse_compound_command(t_parser *parser);
+	t_node			*parse_grouping(t_parser *parser, t_node_type type, t_token_type close, int opened);
 
 #pragma endregion

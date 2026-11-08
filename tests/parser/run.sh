@@ -21,7 +21,8 @@
 #
 # Tipos:
 #		sintaxis	Solo la validez sintáctica. Si bash -n la da por válida, 42sh no
-#					puede dar errores de sintaxis. Si bash -n da error, 42sh tiene que
+#					puede dar errores de sintaxis y tiene que dar los mismos avisos, como
+#					el de un heredoc sin delimitador. Si bash -n da error, 42sh tiene que
 #					dar los mismos mensajes de error de sintaxis y salir con 2.
 #		salida		Comparación completa con bash: stdout, stderr, código de salida
 #					y ficheros creados en el directorio de trabajo.
@@ -211,9 +212,8 @@
 			syntax_lines "$case_dir/bash.err" > "$case_dir/esperado"
 			syntax_lines "$case_dir/42sh.err" > "$case_dir/obtenido"
 			if [[ "$(cat "$case_dir/bash.rc")" == "0" ]]; then
-				if [[ -s "$case_dir/obtenido" ]]; then
-					diff -u --label bash --label 42sh "$case_dir/esperado" "$case_dir/obtenido" > "$case_dir/diff"
-					report fail "$file" "$desc" "bash la acepta y 42sh da error" "$case_dir"
+				if ! diff -u --label bash --label 42sh "$case_dir/esperado" "$case_dir/obtenido" > "$case_dir/diff"; then
+					report fail "$file" "$desc" "bash la acepta y 42sh da otros errores o avisos" "$case_dir"
 					return
 				fi
 			else

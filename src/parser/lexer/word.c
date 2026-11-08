@@ -237,9 +237,9 @@
 		// $((...)). Si resulta no ser aritmética, se devuelve lo leído a la entrada y se vuelve
 		// a leer como $( seguido de un subshell: $((echo a); (echo b))
 		static int scan_arithmetic(t_lexer *lexer, t_word_builder *word, t_quote quote) {
-			t_text	content = {0};
-			size_t	record_start = lexer->record.len;
-			int		line = lexer->line;
+			t_text		content = {0};
+			t_lex_mark	mark = lex_mark(lexer);
+			int			line = lexer->line;
 
 			for (int i = 0; i < 3; ++i) lex_take(lexer);
 
@@ -252,7 +252,7 @@
 			text_free(&content);
 			if (result < 0) return (-1);
 
-			lex_unread(lexer, record_start, line);
+			lex_unread(lexer, mark);
 			lexer->force_command = 1;
 			return (scan_dollar(lexer, word, quote));
 		}
@@ -298,7 +298,7 @@
 			if (next == '(' && lex_peek_at(lexer, 2) == '(' && !lexer->force_command) return (scan_arithmetic(lexer, word, quote));
 			if (next == '(') {
 				lexer->force_command = 0;
-				return (scan_construct(lexer, word, 2, PART_COMMAND, quote, scan_command_body));
+				return (scan_construct(lexer, word, 2, PART_COMMAND, quote, parse_substitution));
 			}
 			if (next == '{') return (scan_construct(lexer, word, 2, PART_BRACE, quote, scan_brace_body));
 			if (next == '[') return (scan_construct(lexer, word, 2, PART_ARITHMETIC, quote, scan_bracket_body));
@@ -361,8 +361,8 @@
 			int error = 0;
 
 			if (needs_next) next = lex_peek_at(lexer, 1);
-			if (c == '<' && next == '(')		error = scan_construct(lexer, &word, 2, PART_PROCESS_IN, QUOTE_NONE, scan_command_body);
-			else if (c == '>' && next == '(')	error = scan_construct(lexer, &word, 2, PART_PROCESS_OUT, QUOTE_NONE, scan_command_body);
+			if (c == '<' && next == '(')		error = scan_construct(lexer, &word, 2, PART_PROCESS_IN, QUOTE_NONE, parse_substitution);
+			else if (c == '>' && next == '(')	error = scan_construct(lexer, &word, 2, PART_PROCESS_OUT, QUOTE_NONE, parse_substitution);
 			else if (lex_is_metachar(c))	break;
 			else if (c == '\\') {
 				lex_advance(lexer);

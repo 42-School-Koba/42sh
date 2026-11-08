@@ -67,12 +67,6 @@
 			struct s_word	*next;
 		} t_word;
 
-		typedef struct s_heredoc {
-			char			*body;				// cuerpo tal cual, sin la línea del delimitador
-			int				strip_tabs;			// <<-
-			int				expand;				// el delimitador no llevaba comillas
-		} t_heredoc;
-
 		typedef struct s_redir {
 			t_redir_type	type;
 			int				fd;					// descriptor de la izquierda, o -1 para el de por defecto
@@ -80,7 +74,7 @@
 			t_word			*target;			// fichero, delimitador, palabra o destino de <& y >&
 			t_dup_kind		dup_kind;
 			int				dup_fd;				// en DUP_FD y DUP_MOVE
-			t_heredoc		*heredoc;			// en REDIR_HEREDOC
+			t_heredoc		*heredoc;			// en REDIR_HEREDOC; t_heredoc está en lexer.h
 			int				line;
 			struct s_redir	*next;
 		} t_redir;

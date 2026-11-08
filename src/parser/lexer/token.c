@@ -119,7 +119,7 @@
 			FILE *out = stdout;
 
 			fprintf(out, "%d %s", token->line, token_type_name(token->type));
-			if (token->text && token->type != TOKEN_EOF) {
+			if (token->text && *token->text && token->type != TOKEN_EOF) {
 				fputc(' ', out);
 				dump_escaped(token->text, strlen(token->text), out);
 			}

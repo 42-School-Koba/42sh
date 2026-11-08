@@ -308,3 +308,228 @@ list
 simple
   word ls
   word d
+
+@ ast: if con elif, else y redirecciones detrás
+if ls a; then ls b; elif ls c; then ls d; else ls e; fi > f
+@@
+if
+  condition
+    simple
+      word ls
+      word a
+  then
+    simple
+      word ls
+      word b
+  else
+    if
+      condition
+        simple
+          word ls
+          word c
+      then
+        simple
+          word ls
+          word d
+      else
+        simple
+          word ls
+          word e
+  redir > f
+
+@ ast: while y until
+while ls a; do ls b; done; until ls c; do ls d; done
+@@
+list
+  item
+    while
+      condition
+        simple
+          word ls
+          word a
+      body
+        simple
+          word ls
+          word b
+  item
+    until
+      condition
+        simple
+          word ls
+          word c
+      body
+        simple
+          word ls
+          word d
+
+@ ast: for con lista, sin in, con { } y select vacío
+for i in a "b c"; do ls; done; for j; { ls; }; select k in; do ls; done
+@@
+list
+  item
+    for i in
+      word a
+      word "b c"
+      body
+        simple
+          word ls
+  item
+    for j
+      body
+        group
+          simple
+            word ls
+  item
+    select k in
+      body
+        simple
+          word ls
+
+@ ast: for con saltos de línea antes de in y de do
+for i
+in a b
+do
+ls
+done
+@@
+for i in
+  word a
+  word b
+  body
+    simple
+      word ls
+
+@ ast: case con todos los terminadores
+case $x in (a|b) ls;; c) ls ;& d) ;;& *) ls
+esac
+@@
+case $x
+  pattern a b DSEMI
+    simple
+      word ls
+  pattern c SEMI_AMP
+    simple
+      word ls
+  pattern d DSEMI_AMP
+  pattern * ESAC
+    simple
+      word ls
+
+@ ast: case con in tras un salto de línea y elementos vacíos
+case x
+in
+(a)
+;;
+b|c) ls
+esac
+@@
+case x
+  pattern a DSEMI
+  pattern b c ESAC
+    simple
+      word ls
+
+@ ast: funciones con if, for y case como cuerpo
+f() if ls; then ls; fi > out
+function g for i; do ls; done
+h() case x in x) ls;; esac 2>&1
+@@
+function f
+  if
+    condition
+      simple
+        word ls
+    then
+      simple
+        word ls
+    redir > out
+function g
+  for i
+    body
+      simple
+        word ls
+function h
+  case x
+    pattern x DSEMI
+      simple
+        word ls
+    redir >& fd=2 1 (fd 1)
+
+@ ast: cuerpos de heredoc con <<, <<- y delimitadores entrecomillados
+cat <<A 3<<-'B' <<"C"
+hola $x
+A
+		dos
+	B
+tres
+C
+@@
+simple
+  word cat
+  redir << A (expand) hola $x\n
+  redir <<- fd=3 'B' (literal) dos\n
+  redir << "C" (literal) tres\n
+
+@ ast: continuación dentro de un heredoc sin comillas
+cat <<X
+a\
+X
+X
+@@
+simple
+  word cat
+  redir << X (expand) aX\n
+
+@ ast: el cuerpo de un heredoc no se analiza
+cat <<A
+$x `y` $(z
+A
+@@
+simple
+  word cat
+  redir << A (expand) $x `y` $(z\n
+
+@ ast: heredocs en un grupo y en la condición de un while
+{ cat <<A; ls; } <<B
+uno
+A
+dos
+B
+while cat <<C
+x
+C
+do ls; done
+@@
+group
+  list
+    item
+      simple
+        word cat
+        redir << A (expand) uno\n
+    item
+      simple
+        word ls
+  redir << B (expand) dos\n
+while
+  condition
+    simple
+      word cat
+      redir << C (expand) x\n
+  body
+    simple
+      word ls
+
+@ ast: el heredoc de $( ) sin cerrar se lee primero y se descarta
+cat <<A $(cat <<B) <<C
+b
+B
+a
+A
+c
+C
+@@
+simple
+  word cat
+  word $(cat <<B)
+  redir << A (expand) a\n
+  redir << C (expand) c\n

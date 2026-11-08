@@ -1,0 +1,301 @@
+Comandos compuestos, heredocs y sustituciones analizadas con el parser (etapa 3).
+Todos son de tipo sintaxis: se comparan los mensajes con bash -n.
+
+@ sintaxis: if con elif, else y redirecciones detrás
+if true; then echo a; elif false; then echo b; elif :; then :; else echo c; fi > f 2>&1
+
+@ sintaxis: if en varias líneas
+if true
+then
+	echo a
+elif false
+then
+	echo b
+else
+	echo c
+fi
+
+@ sintaxis: if sin then
+if true; fi
+
+@ sintaxis: then sin condición
+if then; fi
+
+@ sintaxis: then vacío
+if true; then; fi
+
+@ sintaxis: if detrás de fi
+if :; then :; fi fi
+
+@ sintaxis: palabras reservadas sueltas
+fi
+
+@ sintaxis: done suelto
+done
+
+@ sintaxis: esac suelto
+esac
+
+@ sintaxis: elif suelto
+elif
+
+@ sintaxis: } suelto
+}
+
+@ sintaxis: while sin condición
+while; do :; done
+
+@ sintaxis: do vacío
+while :; do done
+
+@ sintaxis: while sin cerrar
+while true; do
+
+@ sintaxis: until sin cerrar tras otro until
+until false; do :; done; until
+
+@ sintaxis: compuestos en pipelines, listas y con !
+while :; do :; done | cat & ! if :; then :; fi && until :; do :; done
+
+@ sintaxis: for con in y sin in, con ; y sin él
+for i in a b; do :; done; for i; do :; done; for i do :; done; for i in; do :; done
+
+@ sintaxis: for con salto de línea antes de in
+for i
+in a b; do echo $i; done
+
+@ sintaxis: for con { } como cuerpo
+for i in a b; { echo $i; }; for j; { :; }
+
+@ sintaxis: for con un nombre que no es identificador
+for 1 in a; do :; done
+
+@ sintaxis: for con una palabra reservada como nombre
+for if in a; do echo $if; done
+
+@ sintaxis: for con do como palabra de la lista
+for i in a b do; done
+
+@ sintaxis: for sin nombre
+for
+
+@ sintaxis: for sin lista
+for i in a
+
+@ sintaxis: select
+select x in a b; do break; done
+
+@ sintaxis: case con todos los terminadores
+case x in x) ;;& y) ;& z) ;; esac
+
+@ sintaxis: case vacío
+case x in esac
+
+@ sintaxis: case con un elemento sin cuerpo y sin terminador
+case x in x) esac
+
+@ sintaxis: case con el último elemento terminado en ;
+case x in x) echo a; esac
+
+@ sintaxis: case con ( en todos los patrones
+case x in (x) echo a;; (y) ;; esac
+
+@ sintaxis: case con saltos de línea antes de in
+case x
+in x) echo y;; esac
+
+@ sintaxis: case con in como sujeto y como patrón
+case in in in) ;; esac
+
+@ sintaxis: case con esac entre comillas como patrón
+case x in "esac") ;; esac
+
+@ sintaxis: case sin )
+case x in x echo;; esac
+
+@ sintaxis: case con | al principio del patrón
+case x in |x) ;; esac
+
+@ sintaxis: case con dos palabras
+case x y in x) ;; esac
+
+@ sintaxis: case sin patrón tras el terminador
+case x in x) echo;; y
+
+@ sintaxis: case sin in
+case x
+
+@ sintaxis: case anidado
+case a in a) case b in b) echo;; esac;; esac
+
+@ sintaxis: case detrás de esac
+case x in x) ;; esac esac
+
+@ sintaxis: funciones con todos los compuestos como cuerpo
+f() { :; }; f() ( : ); f() if :; then :; fi; f() case x in x) ;; esac; f() until :; do :; done
+g() for i in a; do echo; done; g() while :; do :; done > out; function g case x in x) ;; esac
+function h for i; do :; done; function if { :; }; if() { :; }
+
+@ sintaxis: función con un comando simple como cuerpo
+f() echo
+
+@ sintaxis: case dentro de $( ), <( ), ${ } y comillas
+echo $(case x in x) echo y;; esac) <(case x in x) echo y;; esac) "$(case x in (x) echo;; esac)"
+echo ${x:-$(case x in x) echo y;; esac)} $((1+$(case x in x) echo 2;; esac)))
+
+@ sintaxis: $( ) vacío y con un comentario
+echo $( )x$()
+echo $(
+# comentario con )
+echo dentro
+)
+
+@ sintaxis: error dentro de $( )
+echo $(if)
+
+@ sintaxis: error anidado dentro de $( )
+echo $(echo $(if) )
+
+@ sintaxis: ;; dentro de $( )
+echo $(echo a;; )
+
+@ sintaxis: ; solo dentro de $( )
+echo $(;)
+
+@ sintaxis: ) de más tras $( )
+echo $(echo ) )
+
+@ sintaxis: $( sin cerrar dentro de un compuesto
+echo $(if true
+
+@ sintaxis: $( anidado sin cerrar
+echo $(echo $(echo a
+
+@ sintaxis: comilla sin cerrar dentro de $( )
+echo $(echo "a
+
+@ sintaxis: los backticks se analizan al ejecutar
+echo `if`
+
+@ sintaxis: heredoc pendiente fuera de $( ) con salto de línea dentro
+cat <<EOF; echo $(echo a
+)
+body
+EOF
+
+@ sintaxis: heredoc dentro de $( ) sin salto de línea
+echo $(cat <<EOF)
+x
+EOF
+echo after
+
+@ sintaxis: varios heredocs sin salto de línea en $( ) anidados
+echo $(cat <<A <<B) $(echo $(cat <<C))
+a
+A
+b
+B
+c
+C
+
+@ sintaxis: heredoc de $( ) sin cerrar antes que los de fuera
+cat <<A $(cat <<B)
+a
+A
+b
+B
+
+@ sintaxis: varios heredocs en dos órdenes
+cat <<A; cat <<B
+a
+A
+b
+B
+
+@ sintaxis: heredoc sin delimitador tras otro
+cat <<A; cat <<B
+a
+A
+
+@ sintaxis: heredoc sin cuerpo
+cat <<EOF
+
+@ sintaxis: heredoc con <<- y tabuladores
+cat <<-X
+		a
+	X
+
+@ sintaxis: delimitadores entrecomillados
+cat <<"X" <<'Y' <<\Z <<$'W' <<"$v"
+a
+X
+b
+Y
+c
+Z
+d
+W
+e
+$v
+
+@ sintaxis: heredoc con continuación en el cuerpo
+cat <<X
+a\
+X
+X
+
+@ sintaxis: heredoc en un grupo sin salto de línea
+{ cat <<EOF; }
+
+@ sintaxis: error detrás de un heredoc
+cat <<EOF )
+x
+y
+EOF
+echo next
+
+@ sintaxis: error con el resto de la línea detrás de un heredoc
+cat <<EOF ) foo
+x
+EOF
+
+@ sintaxis: error en el salto de línea detrás de un heredoc
+cat <<EOF; echo >
+b
+EOF
+
+@ sintaxis: error tras un heredoc con continuación
+cat <<EOF; echo > \
+
+b
+EOF
+
+@ sintaxis: error dentro de $( ) con un heredoc fuera
+cat <<EOF; echo $(cat <<A; if)
+x
+EOF
+
+@ sintaxis: heredoc sin cerrar y error al final
+cat <<EOF )
+x
+
+@ sintaxis script: compuestos y heredocs en un script
+if true
+then
+	cat <<EOF
+cuerpo
+EOF
+fi
+echo $(case x in
+x) echo;;
+esac
+)
+
+@ sintaxis script: error detrás de un heredoc en un script
+cat <<EOF )
+x
+EOF
+
+@ sintaxis stdin: heredoc sin delimitador en stdin
+cat <<EOF
+x

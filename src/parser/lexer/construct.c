@@ -38,7 +38,7 @@
 	#pragma region "EOF Line"
 
 		// Línea del final de la entrada. Si la última línea no acaba en '\n', bash la cuenta igual
-		static int eof_line(t_lexer *lexer) {
+		int lex_eof_line(t_lexer *lexer) {
 			if (lexer->input_read && !lexer->ends_in_newline) return (lexer->line + 1);
 			return (lexer->line);
 		}
@@ -53,6 +53,7 @@
 	// delimitadores, al texto de la construcción que la contiene
 
 	static int copy_dollar(t_lexer *lexer, t_text *out);
+	static int copy_command(t_lexer *lexer, t_text *out, int line);
 	static int copy_balanced(t_lexer *lexer, t_text *out, char open, char close, int comments, int line);
 
 	#pragma region "Take"
@@ -162,11 +163,27 @@
 			if (next == '\'') return (copy_ansi(lexer, out));
 
 			take(lexer, out);
-			if (next == '(') { take(lexer, out); return (copy_balanced(lexer, out, '(', ')', 1, line)); }
+			if (next == '(' && lex_peek_at(lexer, 1) == '(') { take(lexer, out); return (copy_balanced(lexer, out, '(', ')', 1, line)); }
+			if (next == '(') { take(lexer, out); return (copy_command(lexer, out, line)); }
 			if (next == '{') { take(lexer, out); return (copy_balanced(lexer, out, '{', '}', 0, line)); }
 			if (next == '[') { take(lexer, out); return (copy_balanced(lexer, out, '[', ']', 0, line)); }
 			if (next == '"') return (copy_double(lexer, out));
 
+			return (0);
+		}
+
+	#pragma endregion
+
+	#pragma region "Command"
+
+		// $(...) dentro de otra construcción, como ${x:-$(...)}. El contenido lo analiza el parser
+		static int copy_command(t_lexer *lexer, t_text *out, int line) {
+			t_text content = {0};
+
+			if (parse_substitution(lexer, &content, line)) return (text_free(&content), -1);
+			text_append(out, content.value, content.len);
+			text_append_char(out, ')');
+			text_free(&content);
 			return (0);
 		}
 
@@ -194,7 +211,7 @@
 				int c = lex_peek(lexer);
 				if (c == LEX_END) {
 					char close_text[2] = { close, '\0' };
-					if (comments) return (eof_error(lexer, close_text, eof_line(lexer)));
+					if (comments) return (eof_error(lexer, close_text, lex_eof_line(lexer)));
 					return (eof_error(lexer, close_text, line));
 				}
 
@@ -236,8 +253,8 @@
 
 	#pragma region "Command"
 
-		// $(...), <(...) y >(...). Por ahora el final se busca contando paréntesis y respetando
-		// comillas. En la etapa 3 lo analizará el propio parser, que resuelve un case dentro
+		// $(...), <(...) y >(...) sin parser: el final se busca contando paréntesis y respetando
+		// comillas. Con parser se usa parse_substitution, que resuelve también un case dentro
 		int scan_command_body(t_lexer *lexer, t_text *out, int start_line) {
 			return (drop_close(out, copy_balanced(lexer, out, '(', ')', 1, start_line)));
 		}

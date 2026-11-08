@@ -136,6 +136,24 @@
 			struct s_input	*next;
 		} t_input;
 
+		// Cuerpo de un heredoc. Lo rellena el lexer al llegar al salto de línea que sigue a <<
+		typedef struct s_heredoc {
+			char			*delimiter;			// sin comillas
+			char			*body;				// sin la línea del delimitador; con <<-, sin tabuladores iniciales
+			int				strip_tabs;			// <<-
+			int				expand;				// el delimitador no llevaba comillas
+			int				line;				// línea tras la que empieza el cuerpo, para el aviso de fin de entrada
+		} t_heredoc;
+
+		// Heredoc apuntado por el parser que espera su cuerpo
+		typedef struct s_pending_heredoc {
+			t_heredoc					*heredoc;		// dónde guardar el cuerpo, o NULL para descartarlo
+			char						*delimiter;
+			int							strip_tabs;
+			int							expand;
+			struct s_pending_heredoc	*next;
+		} t_pending_heredoc;
+
 		// Devuelve la siguiente línea de la entrada con su '\n', o NULL al final
 		typedef char *(*t_read_line)(void *context);
 
@@ -163,10 +181,38 @@
 			int				alias_next;			// un alias acabado en blanco deja expandir la siguiente palabra
 			int				case_pattern;		// en los patrones de case
 
+			// Heredocs y sustituciones
+			t_pending_heredoc	*heredocs;		// en orden, esperando el siguiente salto de línea
+			int				heredoc_end_line;	// última línea de los cuerpos leídos tras el último token, o 0
+			t_text			*capture;			// texto de la entrada de la sustitución en curso, o NULL
+			void			*parser;			// parser que analiza $(...), o NULL para buscar solo el cierre
+
 			// Error
-			char			*error;
+			char			*error;				// "" si el parser ya ha informado del error
 			int				error_line;
 		} t_lexer;
+
+		// Estado que se guarda al analizar una sustitución $(...) y se recupera al terminarla
+		typedef struct s_lexer_context {
+			t_token_type		last_type;
+			t_token_type		before_last_type;
+			int					command_position;
+			int					prefix_seen;
+			int					redirect_target;
+			int					alias_next;
+			int					case_pattern;
+			int					recording;
+			t_text				record;
+			t_text				*capture;
+			t_pending_heredoc	*heredocs;
+		} t_lexer_context;
+
+		// Posición a la que volver cuando $(( o (( resultan no ser aritmética
+		typedef struct s_lex_mark {
+			size_t			record_len;
+			size_t			capture_len;
+			int				line;
+		} t_lex_mark;
 
 	#pragma endregion
 
@@ -194,7 +240,8 @@
 	int			lex_peek_raw(t_lexer *lexer);
 	int			lex_advance(t_lexer *lexer);
 	int			lex_take(t_lexer *lexer);
-	void		lex_unread(t_lexer *lexer, size_t record_start, int line);
+	t_lex_mark	lex_mark(t_lexer *lexer);
+	void		lex_unread(t_lexer *lexer, t_lex_mark mark);
 	void		lex_push_alias(t_lexer *lexer, const char *name, const char *value);
 	int			lex_alias_active(t_lexer *lexer, const char *name);
 
@@ -214,8 +261,28 @@
 	t_token		*lex_word(t_lexer *lexer);
 	void		part_free(t_part *part);
 
+	// Heredoc
+	void		lex_expect_heredoc(t_lexer *lexer, t_heredoc *heredoc, const char *word, int strip_tabs, int expand);
+	void		lex_add_heredoc(t_lexer *lexer, t_heredoc *heredoc, const char *word);
+	void		lex_read_heredocs(t_lexer *lexer);
+	void		lex_read_heredocs_after_line(t_lexer *lexer);
+	void		lex_detach_heredocs(t_pending_heredoc *list);
+	void		lex_drop_heredocs(t_pending_heredoc **list);
+	int			lex_last_line(const t_lexer *lexer);
+	void		heredoc_free(t_heredoc *heredoc);
+	char		*heredoc_delimiter(const char *text);
+
+	// Sustituciones
+	void		lex_enter_substitution(t_lexer *lexer, t_lexer_context *saved, t_text *capture);
+	void		lex_leave_substitution(t_lexer *lexer, t_lexer_context *saved);
+
+	// Las implementa el parser: analizan $(...) y muestran los avisos con el formato de los errores
+	int			parse_substitution(t_lexer *lexer, t_text *out, int start_line);
+	void		parser_warning(t_lexer *lexer, const char *message, int line);
+
 	// Construct
 	int			lex_set_error(t_lexer *lexer, const char *message, int line);
+	int			lex_eof_line(t_lexer *lexer);
 	int			scan_command_body(t_lexer *lexer, t_text *out, int start_line);
 	int			scan_brace_body(t_lexer *lexer, t_text *out, int start_line);
 	int			scan_arithmetic_body(t_lexer *lexer, t_text *out, int start_line);

@@ -60,8 +60,7 @@
 				t_redir *next = redir->next;
 				word_free(redir->target);
 				free(redir->fd_variable);
-				if (redir->heredoc) free(redir->heredoc->body);
-				free(redir->heredoc);
+				heredoc_free(redir->heredoc);
 				free(redir);
 				redir = next;
 			}

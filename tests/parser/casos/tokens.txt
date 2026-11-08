@@ -448,3 +448,58 @@ echo a
 1 WORD a
 1 NEWLINE \n
 2 EOF
+
+@ tokens: case dentro de $( ) analizado con el parser
+echo $(case x in x) echo y;; esac)z "$(a)" <(b) ${v:-$(c)}
+@@
+1 WORD echo
+1 WORD $(case x in x) echo y;; esac)z = cmd{case x in x) echo y;; esac} lit{z}
+1 WORD "$(a)" = "cmd{a}
+1 WORD <(b) = procin{b}
+1 WORD ${v:-$(c)} = brace{v:-$(c)}
+1 NEWLINE \n
+2 EOF
+
+@ tokens: $(( que vuelve atrás dentro de otra sustitución
+echo $(echo $((echo a); (echo b)) x)
+@@
+1 WORD echo
+1 WORD $(echo $((echo a); (echo b)) x) = cmd{echo $((echo a); (echo b)) x}
+1 NEWLINE \n
+2 EOF
+
+@ tokens: heredoc dentro de $( ) y continuación sin guardar
+echo $(cat <<E
+)
+E
+) $(a \
+b)
+@@
+1 WORD echo
+1 WORD $(cat <<E\n)\nE\n) = cmd{cat <<E\n)\nE\n}
+4 WORD $(a b) = cmd{a b}
+5 NEWLINE \n
+6 EOF
+
+@ tokens: el cuerpo de un heredoc no da tokens
+cat <<A; echo
+x y
+A
+echo z
+@@
+1 WORD cat
+1 DLESS <<
+1 WORD A
+1 SEMI ;
+1 WORD echo
+1 NEWLINE \n
+4 WORD echo
+4 WORD z
+4 NEWLINE \n
+5 EOF
+
+@ tokens: error dentro de $( ) ya mostrado
+echo $(if) b
+@@
+1 WORD echo
+1 ERROR

@@ -26,6 +26,7 @@
 		void parser_init(t_parser *parser, char *first_line, t_read_line read_line, void *context, t_input_source source, const char *filename) {
 			memset(parser, 0, sizeof(t_parser));
 			lexer_init(&parser->lexer, first_line, read_line, context, source == SOURCE_INTERACTIVE);
+			parser->lexer.parser = parser;
 			parser->source = source;
 			parser->filename = filename;
 			parser->outer = g_active;
@@ -128,19 +129,42 @@
 
 	#pragma endregion
 
+	#pragma region "Warning"
+
+		// Avisos del lexer, como un heredoc sin delimitador. bash no pone -c ni eval delante
+		void parser_warning(t_lexer *lexer, const char *message, int line) {
+			const t_parser *parser = lexer->parser;
+
+			if (!parser || parser->source == SOURCE_INTERACTIVE)	dprintf(2, "%s: warning: %s\n", shell.name, message);
+			else if (parser->source == SOURCE_FILE)				dprintf(2, "%s: line %d: warning: %s\n", parser->filename, line, message);
+			else												dprintf(2, "%s: line %d: warning: %s\n", shell.name, line, message);
+		}
+
+	#pragma endregion
+
 	#pragma region "Error"
 
 		// Informa del error en el token actual. Solo se muestra el primero, y devuelve NULL
-		// para poder escribir return (parser_error(parser))
+		// para poder escribir return (parser_error(parser)). Los nodos que esperaban un heredoc
+		// se van a liberar, así que sus cuerpos ya no se guardan en ellos
 		void *parser_error(t_parser *parser) {
-			if (parser->error) return (NULL);
-			parser->error = 1;
+			t_lexer *lexer = &parser->lexer;
 
+			lex_detach_heredocs(lexer->heredocs);
+			if (parser->error) return (lex_drop_heredocs(&lexer->heredocs), NULL);
+
+			// El final de la entrada dentro de $(...) es un error del lexer, como en bash: lo
+			// devuelve el token de la palabra que contiene la sustitución
 			const t_token *token = parser_peek(parser);
-			if (parser->source == SOURCE_INTERACTIVE && terminal.signal == 2) return (NULL);
+			if (token->type == TOKEN_EOF && parser->substitution) return (lex_drop_heredocs(&lexer->heredocs), NULL);
 
+			parser->error = 1;
+			if (parser->source == SOURCE_INTERACTIVE && terminal.signal == 2) return (lex_drop_heredocs(&lexer->heredocs), NULL);
+
+			// Un texto vacío es un error que ya se ha mostrado dentro de una sustitución
 			if (token->type == TOKEN_ERROR) {
-				print_error(parser, token->text, token->line, 0);
+				lex_drop_heredocs(&lexer->heredocs);
+				if (*token->text) print_error(parser, token->text, token->line, 0);
 				return (NULL);
 			}
 			if (token->type == TOKEN_EOF) {
@@ -148,12 +172,20 @@
 				return (NULL);
 			}
 
+			// Como bash, antes de informar se leen los cuerpos pendientes, salvo dentro de $(...).
+			// El número de línea pasa a ser el de la última línea leída
+			if (parser->substitution)	lex_drop_heredocs(&lexer->heredocs);
+			else						lex_read_heredocs_after_line(lexer);
+
+			int line = token->line;
+			if (lexer->heredoc_end_line) line = lexer->heredoc_end_line;
+
 			const char *text = token->text;
 			if (token->type == TOKEN_NEWLINE) text = "newline";
 
 			char *message = lex_alloc(strlen(text) + 64);
 			sprintf(message, "syntax error near unexpected token `%s'", text);
-			print_error(parser, message, token->line, 1);
+			print_error(parser, message, line, 1);
 			free(message);
 
 			return (NULL);
@@ -205,14 +237,21 @@
 
 	// Volcado de todos los tokens de la entrada, con SH42_DEBUG_TOKENS.
 	// Devuelve 2 si el lexer encuentra un error, como un error de sintaxis
+	// Los << se apuntan aquí mismo para que los cuerpos de los heredocs no salgan como tokens
 	int parser_dump_tokens(t_parser *parser) {
+		t_token_type previous = TOKEN_NEWLINE;
+
 		while (1) {
 			t_token			*token = parser_take(parser);
 			t_token_type	type = token->type;
 
+			if (type == TOKEN_WORD && (previous == TOKEN_DLESS || previous == TOKEN_DLESSDASH))
+				lex_expect_heredoc(&parser->lexer, NULL, token->text, previous == TOKEN_DLESSDASH, !(token->flags & TOKEN_FLAG_QUOTED));
+			previous = type;
+
 			token_dump(token);
 			fflush(stdout);
-			if (type == TOKEN_ERROR) print_error(parser, token->text, token->line, 0);
+			if (type == TOKEN_ERROR && *token->text) print_error(parser, token->text, token->line, 0);
 			token_free(token);
 
 			if (type == TOKEN_ERROR) return (2);

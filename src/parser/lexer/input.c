@@ -122,11 +122,15 @@
 		// y se descarta aquí, en un único sitio
 		int lex_peek(t_lexer *lexer) {
 			while (raw_at(lexer, 0) == '\\' && raw_at(lexer, 1) == '\n') {
-				int recording = lexer->recording;
+				int		recording = lexer->recording;
+				t_text	*capture = lexer->capture;
+
 				lexer->recording = 0;
+				lexer->capture = NULL;
 				lex_advance(lexer);
 				lex_advance(lexer);
 				lexer->recording = recording;
+				lexer->capture = capture;
 			}
 
 			return (raw_at(lexer, 0));
@@ -182,6 +186,7 @@
 			lexer->input_read = 1;
 			lexer->ends_in_newline = (c == '\n');
 			if (c == '\n') lexer->line++;
+			if (lexer->capture) text_append_char(lexer->capture, c);
 		}
 		if (lexer->recording) text_append_char(&lexer->record, c);
 
@@ -203,18 +208,30 @@
 
 #pragma region "Unread"
 
-	// Devuelve a la entrada todo lo leído desde record_start. Sirve para volver atrás
-	// cuando $(( o (( resultan no ser aritmética
-	void lex_unread(t_lexer *lexer, size_t record_start, int line) {
-		size_t	len = lexer->record.len - record_start;
+	t_lex_mark lex_mark(t_lexer *lexer) {
+		t_lex_mark mark = { lexer->record.len, 0, lexer->line };
+
+		if (lexer->capture) mark.capture_len = lexer->capture->len;
+		return (mark);
+	}
+
+	// Devuelve a la entrada todo lo leído desde la marca. Sirve para volver atrás
+	// cuando $(( o (( resultan no ser aritmética. La captura de la sustitución en curso
+	// también vuelve atrás, porque el texto se va a leer otra vez
+	void lex_unread(t_lexer *lexer, t_lex_mark mark) {
+		size_t	len = lexer->record.len - mark.record_len;
 		char	*value = lex_alloc(len + 1);
 
-		memcpy(value, lexer->record.value + record_start, len);
+		memcpy(value, lexer->record.value + mark.record_len, len);
 		value[len] = '\0';
 
-		lexer->record.len = record_start;
-		lexer->record.value[record_start] = '\0';
-		lexer->line = line;
+		lexer->record.len = mark.record_len;
+		lexer->record.value[mark.record_len] = '\0';
+		lexer->line = mark.line;
+		if (lexer->capture && lexer->capture->len > mark.capture_len) {
+			lexer->capture->len = mark.capture_len;
+			lexer->capture->value[mark.capture_len] = '\0';
+		}
 
 		while (lexer->input && lexer->input->position >= lexer->input->len)
 			input_pop(lexer);

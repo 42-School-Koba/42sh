@@ -92,6 +92,24 @@
 
 	#pragma endregion
 
+	#pragma region "Heredoc"
+
+		// El cuerpo lo lee el lexer al llegar al siguiente salto de línea
+		static t_heredoc *heredoc_new(t_parser *parser, const t_redir *redir, t_token_type operator) {
+			t_heredoc *heredoc = lex_alloc(sizeof(t_heredoc));
+
+			heredoc->delimiter = heredoc_delimiter(redir->target->text);
+			heredoc->body = lex_strdup("");
+			heredoc->strip_tabs = (operator == TOKEN_DLESSDASH);
+			heredoc->expand = !(redir->target->flags & TOKEN_FLAG_QUOTED);
+			heredoc->line = redir->line;
+			lex_add_heredoc(&parser->lexer, heredoc, redir->target->text);
+
+			return (heredoc);
+		}
+
+	#pragma endregion
+
 	#pragma region "Redirection"
 
 		// [n] o {var}, el operador y su palabra
@@ -124,12 +142,7 @@
 			token_free(target);
 
 			if (redir->type == REDIR_DUP_IN || redir->type == REDIR_DUP_OUT) classify_duplication(redir);
-			if (redir->type == REDIR_HEREDOC) {
-				redir->heredoc = lex_alloc(sizeof(t_heredoc));
-				redir->heredoc->body = lex_strdup("");
-				redir->heredoc->strip_tabs = (operator == TOKEN_DLESSDASH);
-				redir->heredoc->expand = !(redir->target->flags & TOKEN_FLAG_QUOTED);
-			}
+			if (redir->type == REDIR_HEREDOC) redir->heredoc = heredoc_new(parser, redir, operator);
 
 			return (redir);
 		}
@@ -153,81 +166,6 @@
 			}
 
 			return (0);
-		}
-
-	#pragma endregion
-
-#pragma endregion
-
-#pragma region "Compound"
-
-	#pragma region "Finish"
-
-		// Las redirecciones que siguen a un compuesto son suyas
-		static t_node *compound_finish(t_parser *parser, t_node *node) {
-			if (parse_redirections(parser, &node->redirs)) return (node_free(node), NULL);
-			return (node);
-		}
-
-	#pragma endregion
-
-	#pragma region "Subshell And Group"
-
-		// ( lista ) y { lista; }. Con opened, la apertura ya se ha consumido
-		static t_node *parse_grouping(t_parser *parser, t_node_type type, t_token_type close, int opened) {
-			t_node *node = node_new(type, parser_peek(parser)->line);
-			if (!opened) parser_skip(parser);
-
-			node->compound.body = parse_compound_list(parser);
-			if (!node->compound.body) return (node_free(node), NULL);
-			if (parser_peek_type(parser) != close) return (node_free(node), parser_error(parser));
-			parser_skip(parser);
-
-			return (compound_finish(parser, node));
-		}
-
-	#pragma endregion
-
-	#pragma region "Arithmetic"
-
-		// (( expresión )). El lexer ya ha separado la expresión
-		static t_node *parse_arith_command(t_parser *parser) {
-			t_token	*token = parser_take(parser);
-			t_node	*node = node_new(NODE_ARITH, token->line);
-
-			node->arith.expression = token->parts->value;
-			token->parts->value = NULL;
-			token_free(token);
-
-			return (compound_finish(parser, node));
-		}
-
-	#pragma endregion
-
-	#pragma region "Starts Compound"
-
-		static int starts_compound(t_token_type type) {
-			switch (type) {
-				case TOKEN_LPAREN: case TOKEN_LBRACE: case TOKEN_ARITH_COMMAND:
-				case TOKEN_IF: case TOKEN_WHILE: case TOKEN_UNTIL: case TOKEN_FOR:
-				case TOKEN_SELECT: case TOKEN_CASE: case TOKEN_DLBRACKET:
-					return (1);
-				default:
-					return (0);
-			}
-		}
-
-	#pragma endregion
-
-	#pragma region "Compound Command"
-
-		static t_node *parse_compound_command(t_parser *parser) {
-			switch (parser_peek_type(parser)) {
-				case TOKEN_LPAREN:			return (parse_grouping(parser, NODE_SUBSHELL, TOKEN_RPAREN, 0));
-				case TOKEN_LBRACE:			return (parse_grouping(parser, NODE_GROUP, TOKEN_RBRACE, 0));
-				case TOKEN_ARITH_COMMAND:	return (parse_arith_command(parser));
-				default:					return (parser_error(parser));
-			}
 		}
 
 	#pragma endregion
@@ -289,6 +227,7 @@
 				if (parser_peek_type(parser) != TOKEN_RPAREN) {
 					function->function.body = parse_grouping(parser, NODE_SUBSHELL, TOKEN_RPAREN, 1);
 					if (!function->function.body) return (node_free(function), NULL);
+					if (parse_redirections(parser, &function->function.body->redirs)) return (node_free(function), NULL);
 					return (function);
 				}
 				parser_skip(parser);

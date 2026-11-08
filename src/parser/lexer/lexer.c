@@ -54,6 +54,7 @@
 				lexer->input = next;
 			}
 
+			lex_drop_heredocs(&lexer->heredocs);
 			text_free(&lexer->record);
 			text_free(&lexer->line_text);
 			free(lexer->error);
@@ -301,8 +302,9 @@
 		// (( expr )) en posición de comando. Si no cierra como )), lo leído vuelve a la entrada
 		// y queda un ( seguido de un subshell: ((echo a); (echo b))
 		static t_token *arithmetic_command(t_lexer *lexer, int *failed) {
-			t_text	content = {0};
-			int		line = lexer->line;
+			t_text		content = {0};
+			int			line = lexer->line;
+			t_lex_mark	mark = lex_mark(lexer);
 
 			*failed = 0;
 			lex_take(lexer);
@@ -315,7 +317,7 @@
 			}
 			if (result > 0) {
 				text_free(&content);
-				lex_unread(lexer, 0, line);
+				lex_unread(lexer, mark);
 				return (NULL);
 			}
 
@@ -382,6 +384,7 @@
 		// Devuelve el siguiente token. Los alias se sustituyen aquí mismo: su valor se mete en
 		// la entrada y se sigue leyendo
 		t_token *lexer_next(t_lexer *lexer) {
+			lexer->heredoc_end_line = 0;
 			while (1) {
 				skip_blanks_and_comments(lexer);
 
@@ -407,6 +410,7 @@
 				}
 
 				update_position(lexer, token);
+				if (token->type == TOKEN_NEWLINE && lexer->heredocs) lex_read_heredocs(lexer);
 				return (token);
 			}
 		}
