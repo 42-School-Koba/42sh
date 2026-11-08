@@ -1,0 +1,70 @@
+Casos de sintaxis de doc/Evaluación.md.
+
+@ sintaxis: subshell vacío
+()
+
+@ sintaxis: pipe sin comando dentro de un subshell
+(echo a|)
+
+@ sintaxis: ; al principio de un subshell
+(; echo b)
+
+@ sintaxis: subshell vacío dentro de otro
+(echo c; ())
+
+@ sintaxis: delimitador de heredoc partido con barra invertida
+cat << EO\
+F
+hi
+EOF
+
+@ salida: delimitador de heredoc partido con barra invertida
+cat << EO\
+F
+hi
+EOF
+
+@ sintaxis: heredoc dentro de un subshell con pipeline
+(cat <<EOF | sort -r | cat -e
+abd
+abc
+abb
+EOF
+)
+
+@ sintaxis: orden de redirecciones
+ls doesnotexist . 2>&1 >/dev/null
+
+@ sintaxis: varias redirecciones de salida
+echo 1 >out >&2 2>err
+
+@ sintaxis: cerrar stdin
+cat <&- abc
+
+@ sintaxis: cerrar stdout en un pipeline
+echo out >&- | echo out2
+
+@ salida: barra invertida al final de -c
+echo foo\
+
+@ salida: barras invertidas dentro de comillas dobles
+echo "\\'abcd\\'"
+
+@ salida: comilla simple escapada
+echo \'
+
+@ sintaxis: comilla doble sin cerrar
+echo "abc
+
+@ sintaxis: comilla simple sin cerrar
+echo 'abc
+
+@ salida: asignaciones temporales
+a=hello b=world; b=42 echo ${a}_${b} && echo ${b}
+
+@ salida: && y || encadenados
+false && echo foo || echo bar
+true || echo foo && echo bar
+
+@ salida: exit en un pipeline no termina el shell
+exit 1 | exit 2 | exit 3; echo "stayin' alive"

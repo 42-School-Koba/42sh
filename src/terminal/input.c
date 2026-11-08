@@ -84,8 +84,10 @@
 		shell.ast = parse(input, more_input, 0, filename, 1);
 		if (shell.mode != MD_STDIN) close(fd);
 
-		ast_print(shell.ast);
-		printf("\n");
+		if (getenv("SH42_DEBUG_AST")) {
+			ast_print(shell.ast);
+			printf("\n");
+		}
 
 		shell.is_eval = 0;
 		return (0);

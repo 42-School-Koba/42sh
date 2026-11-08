@@ -1,0 +1,111 @@
+Fallos verificados en el diagnóstico de plan.md, apartado 2.1.
+
+@ sintaxis: ${#PATH} es válido
+echo ${#PATH}
+
+@ salida: comentario detrás de un argumento entrecomillado
+echo "x" # c
+
+@ salida: # dentro de una palabra no es comentario
+echo x#y
+
+@ salida: &> redirige stdout y stderr
+echo hola &> out
+
+@ salida: redirección detrás de un subshell
+(echo a) > out
+
+@ salida: } como argumento dentro de un grupo
+{ echo }; }
+
+@ salida: un dígito entrecomillado no es un descriptor
+echo "2">f
+
+@ sintaxis: paréntesis dentro de $(( ))
+echo $((1 + (2 * 3)))
+
+@ salida: paréntesis dentro de $(( ))
+echo $((1 + (2 * 3)))
+
+@ sintaxis: case dentro de $( )
+echo $(case x in x) echo y;; esac)
+
+@ salida: case dentro de $( )
+echo $(case x in x) echo y;; esac)
+
+@ sintaxis: línea vacía detrás de |
+echo a |
+
+cat
+
+@ salida: línea vacía detrás de |
+echo a |
+
+cat
+
+@ sintaxis: dos | seguidos
+echo a | | b
+
+@ sintaxis: subshell vacío
+()
+
+@ sintaxis: | al final de un subshell
+(echo a|)
+
+@ sintaxis: redirección sin fichero
+echo >
+
+@ sintaxis: ) suelto
+echo a ) b
+
+@ sintaxis script: error en la línea 3 de un script
+echo uno
+echo dos
+echo a )
+echo tres
+
+@ salida script: un error en la línea 3 deja ejecutadas las líneas 1 y 2
+echo uno
+echo dos
+echo a )
+echo tres
+
+@ salida stdin: un error en la línea 3 de stdin deja ejecutadas las líneas 1 y 2
+echo uno
+echo dos
+echo a )
+echo tres
+
+@ salida: $? vale 2 tras un error de sintaxis en eval
+eval 'echo )'; echo $?
+
+@ sintaxis: terminador ;;& en case
+case a in a) echo 1;;& *) echo 2;; esac
+
+@ sintaxis: &>> añade stdout y stderr
+echo a &>> f
+
+@ sintaxis: heredoc
+cat << EOF
+hola
+EOF
+
+@ sintaxis: heredoc con <<-
+cat <<- EOF
+	hola
+	EOF
+
+@ sintaxis: palabras reservadas
+if true; then echo a; elif false; then echo b; else echo c; fi
+
+@ sintaxis: negación de un pipeline
+! true | false
+
+@ sintaxis: función
+f() { echo f; }; f
+
+@ sintaxis gen: línea de 20 000 caracteres
+printf 'echo %s\n' "$(head -c 20000 /dev/zero | tr '\0' a)"
+
+@ sintaxis gen: línea de 100 000 caracteres
+printf 'echo %s\n' "$(head -c 100000 /dev/zero | tr '\0' a)"

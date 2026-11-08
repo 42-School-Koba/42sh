@@ -287,9 +287,38 @@ fclean:
 	@printf "\r%50s\r\t$(CYAN)Deleted     $(GREEN)✓ $(YELLOW)$(NAME)$(NC)\n"
 	@find $(BLD_DIR) -type d -empty -delete >/dev/null 2>&1 || true
 	@find  -type d -empty -delete >/dev/null 2>&1 || true
+	@rm -rf $(ASAN_BLD_DIR) $(ASAN_NAME)
 
 	@$(MAKE) -s _progress; printf "\n"
 	@$(MAKE) -s _show_cursor
+
+# ────────── #
+# ── ASAN ── #
+# ────────── #
+
+# Binario aparte con AddressSanitizer y UBSan, porque valgrind no siempre está disponible.
+# Usa su propio directorio de objetos para no mezclarse con la compilación normal.
+
+ASAN_NAME			= 42sh-asan
+ASAN_BLD_DIR		= build/asan/
+ASAN_FLAGS			= -Wall -Wextra -Werror -g -O0 -fsanitize=address,undefined -fno-omit-frame-pointer
+
+asan:
+	@$(MAKE) -s NAME=$(ASAN_NAME) BLD_DIR=$(ASAN_BLD_DIR) FLAGS="$(ASAN_FLAGS)"
+
+# ─────────── #
+# ── TESTS ── #
+# ─────────── #
+
+test: all
+	@tests/parser/run.sh
+
+test_asan: asan
+	@SH42=./$(ASAN_NAME) tests/parser/run.sh
+
+# Necesita el entorno virtual: python3 -m venv tests/editor/venv && tests/editor/venv/bin/pip install pyte wcwidth
+test_editor: all
+	@tests/editor/venv/bin/python tests/editor/run.py
 
 # ───────────────────────────────────────────────────────────── #
 # ───────────────────────── FUNCTIONS ───────────────────────── #
@@ -340,7 +369,7 @@ _delete_objects:
 
 wipe:
 	@rm -rf $(BLD_DIR)
-	@rm -rf $(NAME)
+	@rm -rf $(NAME) $(ASAN_NAME)
 
 # ─────────────────── #
 # ── PROGRESS LINE ── #
@@ -354,4 +383,4 @@ _progress:
 # ── PHONY ── #
 # ─────────── #
 
-.PHONY: all clean fclean re wipe _show_title _title _hide_cursor _show_cursor _delete_objects _progress
+.PHONY: all clean fclean re wipe asan test test_asan test_editor _show_title _title _hide_cursor _show_cursor _delete_objects _progress

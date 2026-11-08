@@ -1,0 +1,199 @@
+Inventario de bash 5.2 de plan.md, apartado 3.1.1. Todo lo que el parser tiene que aceptar o rechazar.
+
+@ sintaxis: redirecciones básicas con descriptor
+cat <f 2>g 3>>h 4>|i 5<>j
+
+@ sintaxis: descriptor de varias cifras
+echo a 10>f
+
+@ sintaxis: &>, >& con fichero y &>>
+echo a &>f; echo b >&g; echo c &>>h
+
+@ sintaxis: duplicar, cerrar y mover descriptores
+echo a 3>&1 4<&0 >&- <&- 2>&1- 0<&3-
+
+@ sintaxis: here-string
+cat <<< "hola $HOME" 3<<< x
+
+@ sintaxis: |& equivale a 2>&1 |
+ls nada |& cat
+
+@ sintaxis: comando que es solo una redirección
+> f
+
+@ sintaxis: solo redirecciones de entrada y salida
+< /dev/null > f
+
+@ sintaxis: {var} delante de redirecciones
+exec {fd}>f {in}<g {dup}>&1 {fd}>&-
+
+@ sintaxis: heredocs con descriptor y varios en una línea
+cat 3<<A <<-'B' <<"C"
+uno
+A
+	dos
+	B
+tres
+C
+
+@ sintaxis: heredoc en un compuesto y en $( )
+{ cat <<EOF; }
+a
+EOF
+echo $(cat <<EOF
+b
+EOF
+)
+
+@ sintaxis: redirección con < sin fichero
+cat <
+
+@ sintaxis: redirección seguida de un operador
+echo a > | cat
+
+@ sintaxis: redirección seguida de ;
+echo a >> ;
+
+@ sintaxis: subshell y grupo con redirecciones
+(echo a) >f 2>&1; { echo b; } <g >>h
+
+@ sintaxis: grupo vacío
+{ }
+
+@ sintaxis: grupo sin ; antes de }
+{ echo a }
+
+@ sintaxis: comando aritmético
+(( 1 + 2 * 3 )) && echo si
+
+@ sintaxis: (( que en realidad son dos subshells
+((echo a); (echo b))
+
+@ salida: (( que en realidad son dos subshells
+((echo a); (echo b))
+
+@ sintaxis: for aritmético
+for (( i = 0; i < 3; i++ )); do echo $i; done
+
+@ sintaxis: [[ ]] con <, > y paréntesis
+[[ ( a < b ) && ! ( c > d ) ]] && echo si
+
+@ sintaxis: [[ ]] con =~ y paréntesis en el patrón
+[[ ab =~ ^(a|b)b$ ]] && echo si
+
+@ sintaxis: expansiones de parámetros
+echo ${x:-"a}b"} ${#PATH} ${PATH:0:4} ${PATH//:/ } ${y:-$(echo sub)} ${x@Q} ${x^^} ${!x*} ${a[@]} ${!a[@]}
+
+@ salida: llave de cierre entre comillas dentro de ${ }
+echo ${x:-"a}b"}
+
+@ sintaxis: ${ sin cerrar
+echo ${HOME
+
+@ sintaxis: sustitución de comandos anidada
+echo $(echo $(echo a) $(echo b))
+
+@ sintaxis: $( sin cerrar
+echo $(echo a
+
+@ sintaxis: backticks anidados
+echo `echo \`echo anidado\``
+
+@ salida: backticks anidados
+echo `echo \`echo anidado\``
+
+@ sintaxis: backtick sin cerrar
+echo `echo a
+
+@ sintaxis: $(( que en realidad es $( (
+echo $((echo a); (echo b))
+
+@ salida: $(( que en realidad es $( (
+echo $((echo a); (echo b))
+
+@ sintaxis: aritmética antigua $[ ]
+echo $[1+2]
+
+@ salida: aritmética antigua $[ ]
+echo $[1+2]
+
+@ sintaxis: sustitución de procesos
+cat <(echo a) > >(cat) <(echo $(echo b))
+
+@ sintaxis: cadenas ANSI-C y de traducción
+echo $'a\tb\'c' $"hola"
+
+@ salida: cadenas ANSI-C
+echo $'a\tb\'c'
+
+@ sintaxis: expansión de llaves
+echo {a,b}{1..3} {a..e..2} {x,{y,z}}
+
+@ salida: expansión de llaves
+echo {a,b}{1..3} {a..e..2}
+
+@ salida: { como argumento no es palabra reservada
+echo { a }
+
+@ sintaxis: arrays
+a=(1 2 "tres" $(echo cuatro)); a[5]=x; a+=(y); declare -a b=(1 2)
+
+@ sintaxis: ( suelto detrás de una palabra
+echo a (b)
+
+@ sintaxis script: extglob activado en la línea anterior
+shopt -s extglob
+echo @(a|b) *(c) +(d) ?(e) !(f)
+
+@ sintaxis: extglob activado en la misma línea no vale
+shopt -s extglob; echo @(a|b)
+
+@ sintaxis: funciones con todas las formas
+f() { echo f; }
+function g { echo g; }
+function h() ( echo h )
+i() if true; then echo i; fi
+j() { echo j; } > out
+
+@ sintaxis: palabras reservadas como argumentos
+echo if then else fi do done case esac { } !
+
+@ sintaxis: case completo
+case $x in
+	(a|b) echo ab ;;
+	c) echo c ;&
+	d) echo d ;;&
+	if|then) echo reservadas ;;
+	*) echo otro
+esac
+
+@ sintaxis: case sin cerrar
+case a in a) echo a;;
+
+@ sintaxis: while, until y for con saltos de línea
+while false
+do echo a
+done
+until true; do echo b; done
+for i in 1 2
+do
+	echo $i
+done
+for i
+do echo $i; done
+
+@ sintaxis: if sin fi
+if true; then echo a
+
+@ sintaxis: then sin if
+then echo a
+
+@ sintaxis: time, select y coproc
+time -p echo a
+select x in a b; do break; done
+coproc cat
+
+@ sintaxis: comentarios en varias posiciones
+# al principio
+echo a # detrás
+echo b#c '#d' "#e" \#f
