@@ -4,6 +4,7 @@
 	#include "terminal/readinput/history.h"
 	#include "terminal/readinput/prompt.h"
 	#include "terminal/readinput/readinput.h"
+	#include "executor/executor.h"
 	#include "parser/parser.h"
 	#include "internal/shell.h"
 	#include "utils/utils.h"
@@ -12,20 +13,23 @@
 
 #pragma region "Sources"
 
-	// El lexer pide las líneas de una en una, cuando las necesita. Cada una conserva su '\n',
-	// salvo la última de una cadena o de un fichero que no lo tenga
+	// El parser pide las líneas de una en una, cuando las necesita. Cada una conserva su '\n',
+	// salvo la última de una cadena o de un fichero que no lo tenga. Cada fuente lleva su propio
+	// contexto, así un eval dentro de un script no pisa la lectura del script
 
-	static const char	*g_string;			// -c y eval
-	static size_t		g_offset;
-	static int			g_fd = -1;			// scripts y stdin
-	static t_text		g_full_input;		// texto completo de la orden en modo interactivo
+	typedef struct s_string_source {
+		const char	*string;
+		size_t		offset;
+	} t_string_source;
 
 	#pragma region "String"
 
-		static char *read_string_line(void) {
-			if (!g_string || !g_string[g_offset]) return (NULL);
+		// -c y eval
+		static char *read_string_line(void *context) {
+			t_string_source *source = context;
+			if (!source->string[source->offset]) return (NULL);
 
-			const char	*start = g_string + g_offset;
+			const char	*start = source->string + source->offset;
 			const char	*newline = strchr(start, '\n');
 			size_t		len = strlen(start);
 
@@ -34,7 +38,7 @@
 
 			memcpy(line, start, len);
 			line[len] = '\0';
-			g_offset += len;
+			source->offset += len;
 
 			return (line);
 		}
@@ -43,8 +47,9 @@
 
 	#pragma region "File"
 
-		static char *read_fd_line(void) {
-			char *line = get_next_line(g_fd);
+		// Scripts y stdin
+		static char *read_fd_line(void *context) {
+			char *line = get_next_line(*(int *)context);
 
 			if (line && shell.options.histexpand) expand_history(&line, 0);
 			return (line);
@@ -67,8 +72,10 @@
 			return (line);
 		}
 
-		static char *read_interactive_line(void) {
-			char *input = readinput(prompt_PS2);
+		// Líneas de continuación con PS2. El contexto acumula la orden entera para el historial
+		static char *read_interactive_line(void *context) {
+			t_text	*full_input = context;
+			char	*input = readinput(prompt_PS2);
 
 			if (terminal.signal == 2) {
 				free(input);
@@ -76,8 +83,8 @@
 			}
 			if (!input) return (NULL);
 
-			text_append_char(&g_full_input, '\n');
-			text_append(&g_full_input, input, strlen(input));
+			text_append_char(full_input, '\n');
+			text_append(full_input, input, strlen(input));
 			return (with_newline(input));
 		}
 
@@ -85,47 +92,64 @@
 
 #pragma endregion
 
+#pragma region "Run"
+
+	static void run_node(const t_node *node) {
+		if (!node) return;
+
+		if (getenv("SH42_DEBUG_AST")) node_dump(node);
+		execute_node(node);
+	}
+
+	// Analiza y ejecuta las órdenes de una en una, como bash: un alias definido en una línea vale
+	// desde la siguiente, y un error de sintaxis deja ejecutadas las órdenes anteriores
+	static void run_commands(t_parser *parser) {
+		while (!shell.exit) {
+			t_node			*node = NULL;
+			t_parse_status	status = parser_next(parser, &node);
+
+			if (status == PARSE_ERROR)	shell.exit_code = 2;
+			if (status != PARSE_OK)		return;
+			run_node(node);
+		}
+	}
+
+#pragma endregion
+
 #pragma region "No Interactive"
 
-	// -c, eval, un script o stdin. Se lee la entrada entera, como hacía el parser anterior
+	// -c, eval, un script o stdin
 	int no_interactive_input(char *value) {
-		const char	*filename = NULL;
-		t_read_line	read_line = read_fd_line;
-		int			from_file = 0;
+		t_string_source	string_source = { value, 0 };
+		int				fd = STDIN_FILENO;
+		t_input_source		source = SOURCE_STDIN;
+		const char		*filename = NULL;
+		t_read_line		read_line = read_fd_line;
+		void			*context = &fd;
 
-		if (shell.mode == MD_ARGUMENT || shell.is_eval) {
-			if (!value) {
-				shell.is_eval = 0;
-				return (1);
-			}
-			g_string = value;
-			g_offset = 0;
-			read_line = read_string_line;
-		} else if (shell.mode == MD_FILE) {
-			if (!value || (g_fd = open(value, O_RDONLY)) == -1) {
-				shell.is_eval = 0;
-				return (1);
-			}
-			filename = value;
-			from_file = 1;
-		} else {
-			g_fd = STDIN_FILENO;
-		}
-
-		char *first_line = read_line();
-		if (getenv("SH42_DEBUG_TOKENS")) {
-			int result = parse_dump_tokens(first_line, read_line, 0, filename, 1);
-			if (result) shell.exit_code = result;
-		} else if (first_line) {
-			shell.ast = parse(first_line, read_line, 0, filename, 1);
-			if (getenv("SH42_DEBUG_AST")) ast_print(shell.ast);
-		}
-
-		if (from_file) close(g_fd);
-		g_fd = -1;
-		g_string = NULL;
-		terminal.input = ft_strdup("");
+		if (shell.is_eval)					source = SOURCE_EVAL;
+		else if (shell.mode == MD_ARGUMENT)	source = SOURCE_ARGUMENT;
+		else if (shell.mode == MD_FILE)		source = SOURCE_FILE;
 		shell.is_eval = 0;
+
+		if (source == SOURCE_EVAL || source == SOURCE_ARGUMENT) {
+			if (!value) return (1);
+			read_line = read_string_line;
+			context = &string_source;
+		}
+		if (source == SOURCE_FILE) {
+			if (!value || (fd = open(value, O_RDONLY)) == -1) return (1);
+			filename = value;
+		}
+
+		t_parser parser;
+		parser_init(&parser, read_line(context), read_line, context, source, filename);
+
+		if (getenv("SH42_DEBUG_TOKENS"))	shell.exit_code = parser_dump_tokens(&parser);
+		else								run_commands(&parser);
+
+		parser_free(&parser);
+		if (source == SOURCE_FILE) close(fd);
 		return (0);
 	}
 
@@ -139,12 +163,22 @@
 		if (!input)					return (1);
 		if (ft_isspace_s(input))	return (free(input), 0);
 
-		text_append(&g_full_input, input, strlen(input));
-		shell.ast = parse(with_newline(input), read_interactive_line, 1, NULL, 1);
+		t_text full_input = {0};
+		text_append(&full_input, input, strlen(input));
 
-		char *full_input = text_take(&g_full_input);
-		history_add(full_input, 0);
-		terminal.input = full_input;
+		t_parser		parser;
+		t_node			*node = NULL;
+		parser_init(&parser, with_newline(input), read_interactive_line, &full_input, SOURCE_INTERACTIVE, NULL);
+		t_parse_status	status = parser_next(&parser, &node);
+
+		// Como en bash, la orden entra en el historial al terminar de leerla, antes de ejecutarla
+		char *full = text_take(&full_input);
+		history_add(full, 0);
+		free(full);
+
+		if (status == PARSE_ERROR)	shell.exit_code = 2;
+		else						run_node(node);
+		parser_free(&parser);
 
 		return (0);
 	}

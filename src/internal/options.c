@@ -430,7 +430,7 @@
 		shell.options.shift_verbose				= 0;
 		shell.options.gnu_errfmt				= 0;
 		shell.options.xpg_echo					= 0;
-		shell.options.interactive_comments		= 0;
+		shell.options.interactive_comments		= 1;
 	}
 
 #pragma endregion

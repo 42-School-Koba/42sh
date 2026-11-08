@@ -147,7 +147,7 @@
 		hash_clear();
 		tmp_clear();
 		prompt_clear(BOTH);
-		ast_free(&shell.ast);
+		parser_free_all();
 		free(shell.dirs.cwd);
 		dirs_clear();
 

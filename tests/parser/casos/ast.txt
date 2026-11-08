@@ -1,0 +1,310 @@
+Volcado del AST (SH42_DEBUG_AST) para casos concretos. Se usan comandos que no son
+builtins para que su ejecución no escriba en stdout.
+
+@ ast: &> redirige stdout y stderr
+ls &> out
+@@
+simple
+  word ls
+  redir &> out
+
+@ ast: redirecciones detrás de un subshell
+(ls) > out 2>&1
+@@
+subshell
+  simple
+    word ls
+  redir > out
+  redir >& fd=2 1 (fd 1)
+
+@ ast: } como argumento dentro de un grupo
+{ ls }; }
+@@
+group
+  simple
+    word ls
+    word }
+
+@ ast: un dígito entrecomillado no es un descriptor
+ls "2">f
+@@
+simple
+  word ls
+  word "2"
+  redir > f
+
+@ ast: asignaciones, palabras y redirecciones en cualquier orden
+a=1 >f b=2 ls x 2>&1 y c=3 <in
+@@
+simple
+  assign a=1
+  assign b=2
+  word ls
+  word x
+  word y
+  word c=3
+  redir > f
+  redir >& fd=2 1 (fd 1)
+  redir < in
+
+@ ast: solo redirecciones
+> f
+@@
+simple
+  redir > f
+
+@ ast: solo asignaciones
+a=1 b=2
+@@
+simple
+  assign a=1
+  assign b=2
+
+@ ast: destinos de <& y >&
+ls 3>&- 4<&5- 2>&1 0<&3 >&out 2>&out >&$x >&"1" {fd}>&-
+@@
+simple
+  word ls
+  redir >& fd=3 - (close)
+  redir <& fd=4 5- (move 5)
+  redir >& fd=2 1 (fd 1)
+  redir <& fd=0 3 (fd 3)
+  redir &> out
+  redir >& fd=2 out (word)
+  redir >& $x (word)
+  redir >& "1" (word)
+  redir >& var=fd - (close)
+
+@ ast: descriptor de varias cifras y {var}
+ls 10>f {var}<g {v2}>>h
+@@
+simple
+  word ls
+  redir > fd=10 f
+  redir < var=var g
+  redir >> var=v2 h
+
+@ ast: lista con ; y &
+ls a; ls b & ls c
+@@
+list
+  item
+    simple
+      word ls
+      word a
+  item &
+    simple
+      word ls
+      word b
+  item
+    simple
+      word ls
+      word c
+
+@ ast: lista acabada en & y en ;
+ls a & ls b ;
+@@
+list
+  item &
+    simple
+      word ls
+      word a
+  item
+    simple
+      word ls
+      word b
+
+@ ast: && y || de izquierda a derecha
+ls a && ls b || ls c && ls d
+@@
+and
+  or
+    and
+      simple
+        word ls
+        word a
+      simple
+        word ls
+        word b
+    simple
+      word ls
+      word c
+  simple
+    word ls
+    word d
+
+@ ast: pipeline con | y |&
+ls | cat |& grep x
+@@
+pipeline
+  command
+    simple
+      word ls
+  command |&
+    simple
+      word cat
+  command
+    simple
+      word grep
+      word x
+
+@ ast: ! y time en cualquier orden
+! time -p ls | cat
+@@
+pipeline time -p !
+  command
+    simple
+      word ls
+  command
+    simple
+      word cat
+
+@ ast: dos ! se anulan
+! ! ls
+@@
+simple
+  word ls
+
+@ ast: ! solo es un pipeline vacío
+!
+@@
+pipeline !
+
+@ ast: saltos de línea detrás de |, && y ||
+ls |
+
+cat &&
+ls ||
+
+ls
+@@
+or
+  and
+    pipeline
+      command
+        simple
+          word ls
+      command
+        simple
+          word cat
+    simple
+      word ls
+  simple
+    word ls
+
+@ ast: subshell y grupo anidados
+( { ls; cat; } | (grep x) )
+@@
+subshell
+  pipeline
+    command
+      group
+        list
+          item
+            simple
+              word ls
+          item
+            simple
+              word cat
+    command
+      subshell
+        simple
+          word grep
+          word x
+
+@ ast: saltos de línea dentro de un grupo
+{
+ls
+
+cat
+}
+@@
+group
+  list
+    item
+      simple
+        word ls
+    item
+      simple
+        word cat
+
+@ ast: (( )) con redirecciones
+(( 1 + 2 )) > f
+@@
+arith  1 + 2 
+  redir > f
+
+@ ast: (( que en realidad son dos subshells
+((ls a); (ls b))
+@@
+subshell
+  list
+    item
+      subshell
+        simple
+          word ls
+          word a
+    item
+      subshell
+        simple
+          word ls
+          word b
+
+@ ast: funciones con ( ) y con function
+f() { ls; } > out; function g { ls; }; function h ( ls ); function i() ( ls )
+@@
+list
+  item
+    function f
+      group
+        simple
+          word ls
+        redir > out
+  item
+    function g
+      group
+        simple
+          word ls
+  item
+    function h
+      subshell
+        simple
+          word ls
+  item
+    function i
+      subshell
+        simple
+          word ls
+
+@ ast: cuerpo de función tras salto de línea
+f()
+{
+ls
+}
+@@
+function f
+  group
+    simple
+      word ls
+
+@ ast: varias órdenes, una por línea
+ls a
+ls b; ls c
+
+ls d
+@@
+simple
+  word ls
+  word a
+list
+  item
+    simple
+      word ls
+      word b
+  item
+    simple
+      word ls
+      word c
+simple
+  word ls
+  word d

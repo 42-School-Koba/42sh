@@ -27,6 +27,11 @@
 #					y ficheros creados en el directorio de trabajo.
 #		tokens		Volcado de tokens de 42sh (SH42_DEBUG_TOKENS) comparado con el que
 #					se escribe en el propio caso, detrás de una línea "@@". No usa bash.
+#		ast			Igual, con el volcado del AST (SH42_DEBUG_AST). Las órdenes se ejecutan,
+#					así que conviene que no escriban en stdout.
+#
+# En los modos script, la validez con bash -n no ejecuta nada: un shopt -s extglob
+# no tiene efecto. Esos casos tienen que ser de tipo salida.
 #
 # Modos:
 #		c		42sh -c '<cuerpo>' (por defecto)
@@ -103,7 +108,10 @@
 			local -a envv=(env -i PATH="$PATH" HOME="$dir" TERM=dumb LANG=C.UTF-8 LC_ALL=C.UTF-8 ${EXTRA_ENV:+"$EXTRA_ENV"})
 			case "$mode" in
 				c)		timeout -s KILL "$TIMEOUT" "${envv[@]}" "$@" "${check[@]}" -c "$(cat ../caso.sh)" < /dev/null ;;
-				script)	cp ../caso.sh caso.sh && timeout -s KILL "$TIMEOUT" "${envv[@]}" "$@" "${check[@]}" caso.sh < /dev/null; rm -f caso.sh ;;
+				script)	cp ../caso.sh caso.sh && timeout -s KILL "$TIMEOUT" "${envv[@]}" "$@" "${check[@]}" caso.sh < /dev/null
+						local rc=$?
+						rm -f caso.sh
+						exit "$rc" ;;
 				stdin)	timeout -s KILL "$TIMEOUT" "${envv[@]}" "$@" "${check[@]}" < ../caso.sh ;;
 			esac
 		) > "$dir/../$(basename "$dir").out" 2> "$dir/../$(basename "$dir").err"
@@ -161,7 +169,7 @@
 		mkdir -p "$case_dir/bash" "$case_dir/42sh"
 
 		local expected_dump=""
-		if [[ "$kind" == "tokens" ]]; then
+		if [[ "$kind" == "tokens" || "$kind" == "ast" ]]; then
 			expected_dump="${body#*$'\n'@@$'\n'}"
 			[[ "$body" == *$'\n'@@ ]] && expected_dump=""
 			body="${body%%$'\n'@@*}"
@@ -176,6 +184,8 @@
 
 		if [[ "$kind" == "tokens" ]]; then
 			EXTRA_ENV="SH42_DEBUG_TOKENS=1" run_shell "$case_dir/42sh" "$mode" run "$SH42"
+		elif [[ "$kind" == "ast" ]]; then
+			EXTRA_ENV="SH42_DEBUG_AST=1" run_shell "$case_dir/42sh" "$mode" run "$SH42"
 		else
 			run_shell "$case_dir/42sh" "$mode" run "$SH42"
 		fi
@@ -186,10 +196,10 @@
 			return
 		fi
 
-		if [[ "$kind" == "tokens" ]]; then
+		if [[ "$kind" == "tokens" || "$kind" == "ast" ]]; then
 			printf '%s\n' "$expected_dump" > "$case_dir/esperado"
 			if ! diff -u --label esperado --label 42sh "$case_dir/esperado" "$case_dir/42sh.out" > "$case_dir/diff"; then
-				report fail "$file" "$desc" "tokens distintos" "$case_dir"
+				report fail "$file" "$desc" "volcado distinto" "$case_dir"
 				return
 			fi
 			report ok
@@ -266,7 +276,7 @@
 					local kind="" mode="c" gen="" word
 					for word in $spec; do
 						case "$word" in
-							sintaxis|salida|tokens)	kind="$word" ;;
+							sintaxis|salida|tokens|ast)	kind="$word" ;;
 							c|script|stdin)		mode="$word" ;;
 							gen)				gen=1 ;;
 							*)					echo "$file: cabecera no válida: $header" >&2; exit 2 ;;

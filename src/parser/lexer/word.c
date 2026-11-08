@@ -13,7 +13,7 @@
 
 	// Construye la lista de segmentos de una palabra. Los caracteres literales seguidos con el
 	// mismo entrecomillado se juntan en un único segmento
-	typedef struct s_word {
+	typedef struct s_word_builder {
 		t_part		*head;
 		t_part		*tail;
 		int			flags;
@@ -22,11 +22,11 @@
 		int			pending_active;
 		int			has_empty;			// hubo "" o '' sin texto
 		t_quote		empty_quote;
-	} t_word;
+	} t_word_builder;
 
 	#pragma region "Add Part"
 
-		static void word_add_part(t_word *word, t_part_type type, t_quote quote, t_text *content) {
+		static void word_add_part(t_word_builder *word, t_part_type type, t_quote quote, t_text *content) {
 			size_t	len = content->len;
 			t_part	*part = lex_alloc(sizeof(t_part));
 
@@ -46,7 +46,7 @@
 	#pragma region "Flush"
 
 		// Un literal vacío no se guarda: solo hace falta si la palabra entera queda vacía
-		static void word_flush(t_word *word) {
+		static void word_flush(t_word_builder *word) {
 			if (!word->pending_active) return;
 
 			word->pending_active = 0;
@@ -57,7 +57,7 @@
 
 	#pragma region "Add Char"
 
-		static void word_add_char(t_word *word, t_quote quote, char c) {
+		static void word_add_char(t_word_builder *word, t_quote quote, char c) {
 			if (word->pending_active && word->pending_quote != quote) word_flush(word);
 
 			word->pending_active = 1;
@@ -65,7 +65,7 @@
 			text_append_char(&word->pending, c);
 		}
 
-		static void word_add_text(t_word *word, t_quote quote, const t_text *text) {
+		static void word_add_text(t_word_builder *word, t_quote quote, const t_text *text) {
 			for (size_t i = 0; i < text->len; ++i) word_add_char(word, quote, text->value[i]);
 		}
 
@@ -75,7 +75,7 @@
 
 		// "" y '' cuentan como palabra aunque no tengan texto. Si al final no hay ningún otro
 		// segmento, la palabra se queda con un literal vacío entrecomillado
-		static void word_add_empty(t_word *word, t_quote quote) {
+		static void word_add_empty(t_word_builder *word, t_quote quote) {
 			word->has_empty = 1;
 			word->empty_quote = quote;
 			if (word->pending_active && word->pending_quote == quote) return;
@@ -89,7 +89,7 @@
 
 	#pragma region "Add Expansion"
 
-		static void word_add_expansion(t_word *word, t_part_type type, t_quote quote, t_text *content) {
+		static void word_add_expansion(t_word_builder *word, t_part_type type, t_quote quote, t_text *content) {
 			word_flush(word);
 			word_add_part(word, type, quote, content);
 		}
@@ -107,7 +107,7 @@
 			}
 		}
 
-		static void word_free(t_word *word) {
+		static void builder_free(t_word_builder *word) {
 			part_free(word->head);
 			text_free(&word->pending);
 		}
@@ -118,12 +118,12 @@
 
 #pragma region "Quotes"
 
-	static int scan_dollar(t_lexer *lexer, t_word *word, t_quote quote);
-	static int scan_backtick(t_lexer *lexer, t_word *word, t_quote quote);
+	static int scan_dollar(t_lexer *lexer, t_word_builder *word, t_quote quote);
+	static int scan_backtick(t_lexer *lexer, t_word_builder *word, t_quote quote);
 
 	#pragma region "Single"
 
-		static int scan_single(t_lexer *lexer, t_word *word) {
+		static int scan_single(t_lexer *lexer, t_word_builder *word) {
 			int line = lexer->line;
 
 			lex_take(lexer);
@@ -146,7 +146,7 @@
 
 		// Dentro de comillas dobles la barra invertida solo escapa $, `, " y \.
 		// Las expansiones siguen activas y quedan marcadas como entrecomilladas
-		static int scan_double(t_lexer *lexer, t_word *word) {
+		static int scan_double(t_lexer *lexer, t_word_builder *word) {
 			int line = lexer->line;
 
 			lex_take(lexer);
@@ -182,7 +182,7 @@
 
 	#pragma region "ANSI-C"
 
-		static int scan_ansi(t_lexer *lexer, t_word *word) {
+		static int scan_ansi(t_lexer *lexer, t_word_builder *word) {
 			t_text	content = {0};
 			int		line = lexer->line;
 
@@ -219,7 +219,7 @@
 	#pragma region "Construct"
 
 		// Lee el contenido de una construcción cuya apertura ocupa open_len caracteres
-		static int scan_construct(t_lexer *lexer, t_word *word, int open_len, t_part_type type, t_quote quote, int (*scan_body)(t_lexer *, t_text *, int)) {
+		static int scan_construct(t_lexer *lexer, t_word_builder *word, int open_len, t_part_type type, t_quote quote, int (*scan_body)(t_lexer *, t_text *, int)) {
 			t_text	content = {0};
 			int		line = lexer->line;
 
@@ -236,7 +236,7 @@
 
 		// $((...)). Si resulta no ser aritmética, se devuelve lo leído a la entrada y se vuelve
 		// a leer como $( seguido de un subshell: $((echo a); (echo b))
-		static int scan_arithmetic(t_lexer *lexer, t_word *word, t_quote quote) {
+		static int scan_arithmetic(t_lexer *lexer, t_word_builder *word, t_quote quote) {
 			t_text	content = {0};
 			size_t	record_start = lexer->record.len;
 			int		line = lexer->line;
@@ -262,7 +262,7 @@
 	#pragma region "Parameter"
 
 		// $nombre, $1 y los parámetros especiales. Un $ que no empieza nada es literal
-		static int scan_parameter(t_lexer *lexer, t_word *word, t_quote quote) {
+		static int scan_parameter(t_lexer *lexer, t_word_builder *word, t_quote quote) {
 			t_text	name = {0};
 			int		next = lex_peek_at(lexer, 1);
 
@@ -286,7 +286,7 @@
 
 	#pragma region "Dollar"
 
-		static int scan_dollar(t_lexer *lexer, t_word *word, t_quote quote) {
+		static int scan_dollar(t_lexer *lexer, t_word_builder *word, t_quote quote) {
 			int next = lex_peek_at(lexer, 1);
 
 			if (quote == QUOTE_NONE && next == '\'') return (scan_ansi(lexer, word));
@@ -310,7 +310,7 @@
 
 	#pragma region "Backtick"
 
-		static int scan_backtick(t_lexer *lexer, t_word *word, t_quote quote) {
+		static int scan_backtick(t_lexer *lexer, t_word_builder *word, t_quote quote) {
 			t_text	content = {0};
 			int		line = lexer->line;
 
@@ -326,7 +326,7 @@
 	#pragma region "Extglob"
 
 		// Con extglob, @(a|b) y los demás patrones forman parte de la palabra aunque lleven | o paréntesis
-		static int scan_extglob(t_lexer *lexer, t_word *word) {
+		static int scan_extglob(t_lexer *lexer, t_word_builder *word) {
 			t_text	content = {0};
 			int		line = lexer->line;
 
@@ -348,7 +348,7 @@
 	// Lee una palabra entera con todos sus segmentos. Termina en un metacarácter sin comillas,
 	// salvo <( y >(, que son sustituciones de procesos dentro de la palabra
 	t_token *lex_word(t_lexer *lexer) {
-		t_word	word = {0};
+		t_word_builder	word = {0};
 		int		line = lexer->line;
 		int		extglob = shell.options.extglob;
 
@@ -381,7 +381,7 @@
 			else							word_add_char(&word, QUOTE_NONE, lex_advance(lexer));
 
 			if (error) {
-				word_free(&word);
+				builder_free(&word);
 				return (NULL);
 			}
 		}

@@ -9,53 +9,12 @@
 
 #pragma region "Read Input"
 
+	// Lee y ejecuta la entrada: en modo interactivo, una orden; en el resto, toda la entrada
 	int read_input(char *value) {
 		signals_set();
 
-		if (shell.mode == MD_INTERACTIVE  && interactive_input())			return (1);
-		if (shell.mode != MD_INTERACTIVE && no_interactive_input(value))	return (1);
- 
-		if (shell.ast) {
-			if (!strcmp(terminal.input, "$?"))	{
-				printf("%d\n", shell.exit_code % 255);
-				free(terminal.input);
-				terminal.input = NULL;
-				ast_free(&shell.ast);
-				return (0);
-			}
-			// else								printf("Input: %s\n", terminal.input);
-
-			free(terminal.input);
-			terminal.input = NULL;
-
-			int		argc = 0;
-			char	**argv = get_argv_from_ast(shell.ast, &argc);
-			ast_free(&shell.ast);
-
-			if (argc) {
-				int ret = builtin_exec(argc, argv);
-				if (!ret) {
-					char *resolved_path = resolve_path(argv[0]);
-					if (shell.options.autocd && is_directory(resolved_path)) {
-						print(STDOUT_FILENO, ft_strjoin_sep("cd -- ", argv[0], "\n", J_FREE_NONE), P_FREE_RESET_PRINT);
-						char *cd_argv[4] = {"cd", "--", argv[0], NULL};
-						ret = builtin_exec(3, cd_argv);
-						if (!ret) shell.exit_code = exit_error(E_CMD_NOT_FOUND, 127, cd_argv[0], NULL, EE_FREE_NONE, EE_RETURN);
-					} else {
-						shell.exit_code = exit_error(E_CMD_NOT_FOUND, 127, argv[0], NULL, EE_FREE_NONE, EE_RETURN);
-					}
-					free(resolved_path);
-				}
-
-				// printf("$? = %d\n", shell.exit_code % 255);
-			}
-			array_free(argv);
-		} else {
-			free(terminal.input);
-			terminal.input = NULL;
-		}
-
-		return (0);
+		if (shell.mode == MD_INTERACTIVE)	return (interactive_input());
+		return (no_interactive_input(value));
 	}
 
 #pragma endregion

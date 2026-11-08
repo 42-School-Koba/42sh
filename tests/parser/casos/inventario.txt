@@ -141,9 +141,9 @@ a=(1 2 "tres" $(echo cuatro)); a[5]=x; a+=(y); declare -a b=(1 2)
 @ sintaxis: ( suelto detrás de una palabra
 echo a (b)
 
-@ sintaxis script: extglob activado en la línea anterior
+@ salida script: extglob activado en la línea anterior
 shopt -s extglob
-echo @(a|b) *(c) +(d) ?(e) !(f)
+echo @(a|b)x
 
 @ sintaxis: extglob activado en la misma línea no vale
 shopt -s extglob; echo @(a|b)

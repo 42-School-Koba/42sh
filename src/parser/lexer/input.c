@@ -18,6 +18,7 @@
 			input->position = 0;
 			input->alias = alias;
 			input->alias_blank = 0;
+			input->replay = 0;
 			input->next = NULL;
 
 			return (input);
@@ -47,7 +48,7 @@
 		static int input_read_more(t_lexer *lexer) {
 			while (!lexer->source_end) {
 				char *line = NULL;
-				if (lexer->read_line) line = lexer->read_line();
+				if (lexer->read_line) line = lexer->read_line(lexer->context);
 				if (!line) {
 					lexer->source_end = 1;
 					break;
@@ -167,8 +168,16 @@
 		if (!lexer->input && !input_read_more(lexer)) return (LEX_END);
 
 		t_input	*input = lexer->input;
-		char	c = input->value[input->position++];
 
+		// Al empezar una línea de la entrada se guarda entera, sin el '\n', para los mensajes de error
+		if (!input->alias && !input->replay && input->position == 0) {
+			size_t len = input->len;
+			if (len && input->value[len - 1] == '\n') len--;
+			lexer->line_text.len = 0;
+			text_append(&lexer->line_text, input->value, len);
+		}
+
+		char c = input->value[input->position++];
 		if (!input->alias) {
 			lexer->input_read = 1;
 			lexer->ends_in_newline = (c == '\n');
@@ -211,6 +220,7 @@
 			input_pop(lexer);
 
 		t_input *input = input_new(value, len, NULL);
+		input->replay = 1;
 		input->next = lexer->input;
 		lexer->input = input;
 	}

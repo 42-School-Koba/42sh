@@ -10,153 +10,214 @@
 
 #pragma endregion
 
-#pragma region "Syntax Error"
+#pragma region "Variables"
 
-	// Mismo formato que bash según de dónde venga la entrada:
-	//
-	//   42sh: -c: line 1: mensaje
-	//   script.sh: line 3: mensaje
-	//   42sh: line 3: mensaje			(stdin)
-	//   42sh: eval: line 1: mensaje
-	//   42sh: mensaje					(interactivo)
-	void syntax_error_print(const char *filename, const char *message, int line) {
-		if (shell.is_eval)						dprintf(2, "%s: eval: line %d: %s\n", shell.name, line, message);
-		else if (shell.mode == MD_ARGUMENT)		dprintf(2, "%s: -c: line %d: %s\n", shell.name, line, message);
-		else if (shell.mode == MD_FILE)			dprintf(2, "%s: line %d: %s\n", filename, line, message);
-		else if (shell.mode == MD_STDIN)		dprintf(2, "%s: line %d: %s\n", shell.name, line, message);
-		else									dprintf(2, "%s: %s\n", shell.name, message);
-	}
+	// Parser activo más interno. Cada uno apunta al anterior, así un exit en mitad de un eval
+	// puede liberarlos todos
+	static t_parser *g_active;
 
 #pragma endregion
 
-#pragma region "Temporary Adapter"
+#pragma region "Lifecycle"
 
-	// Hasta la etapa 2 no hay parser: se lee la entrada entera con el lexer, se informa de sus
-	// errores y se convierte el primer comando simple en argv, sin expandir nada
+	#pragma region "Init"
 
-	#pragma region "Word To String"
-
-		static void append_wrapped(t_text *out, const char *open, const t_part *part, const char *close) {
-			text_append(out, open, strlen(open));
-			text_append(out, part->value, part->len);
-			text_append(out, close, strlen(close));
+		// first_line pasa a ser del parser. read_line da las líneas siguientes cuando hacen falta
+		void parser_init(t_parser *parser, char *first_line, t_read_line read_line, void *context, t_input_source source, const char *filename) {
+			memset(parser, 0, sizeof(t_parser));
+			lexer_init(&parser->lexer, first_line, read_line, context, source == SOURCE_INTERACTIVE);
+			parser->source = source;
+			parser->filename = filename;
+			parser->outer = g_active;
+			g_active = parser;
 		}
 
-		// Quita las comillas y deja las expansiones como están escritas
-		static char *word_to_string(const t_token *token) {
-			t_text out = {0};
+	#pragma endregion
 
-			for (const t_part *part = token->parts; part; part = part->next) {
-				switch (part->type) {
-					case PART_LITERAL:		text_append(&out, part->value, part->len);		break;
-					case PART_PARAMETER:	append_wrapped(&out, "$", part, "");			break;
-					case PART_BRACE:		append_wrapped(&out, "${", part, "}");			break;
-					case PART_COMMAND:		append_wrapped(&out, "$(", part, ")");			break;
-					case PART_BACKTICK:		append_wrapped(&out, "`", part, "`");			break;
-					case PART_ARITHMETIC:	append_wrapped(&out, "$((", part, "))");		break;
-					case PART_PROCESS_IN:	append_wrapped(&out, "<(", part, ")");			break;
-					case PART_PROCESS_OUT:	append_wrapped(&out, ">(", part, ")");			break;
+	#pragma region "Free"
+
+		void parser_free(t_parser *parser) {
+			token_free(parser->token);
+			node_free(parser->current);
+			lexer_free(&parser->lexer);
+			parser->token = NULL;
+			parser->current = NULL;
+
+			if (g_active == parser) {
+				g_active = parser->outer;
+				return;
+			}
+			for (t_parser *inner = g_active; inner; inner = inner->outer) {
+				if (inner->outer == parser) {
+					inner->outer = parser->outer;
+					return;
 				}
 			}
+		}
 
-			return (text_take(&out));
+		void parser_free_all(void) {
+			while (g_active) parser_free(g_active);
 		}
 
 	#pragma endregion
 
-	#pragma region "Add Arg"
+#pragma endregion
 
-		static void ast_add_arg(t_ast *ast, char *arg) {
-			char **argv = lex_alloc((ast->argc + 2) * sizeof(char *));
+#pragma region "Tokens"
 
-			memcpy(argv, ast->argv, ast->argc * sizeof(char *));
-			argv[ast->argc++] = arg;
-			argv[ast->argc] = NULL;
-			free(ast->argv);
-			ast->argv = argv;
+	#pragma region "Peek"
+
+		// El token adelantado se lee solo cuando se necesita. Así, tras el salto de línea que
+		// cierra una orden, no se pide otra línea al usuario
+		t_token *parser_peek(t_parser *parser) {
+			if (!parser->token) parser->token = lexer_next(&parser->lexer);
+			return (parser->token);
+		}
+
+		t_token_type parser_peek_type(t_parser *parser) {
+			return (parser_peek(parser)->type);
 		}
 
 	#pragma endregion
 
-	#pragma region "Is Redirection"
+	#pragma region "Take"
 
-		static int is_redirection(t_token_type type) {
-			return (type >= TOKEN_LESS && type <= TOKEN_AND_DGREAT);
+		// Devuelve el token actual, que pasa a ser del llamador
+		t_token *parser_take(t_parser *parser) {
+			t_token *token = parser_peek(parser);
+			parser->token = NULL;
+			return (token);
+		}
+
+		void parser_skip(t_parser *parser) {
+			token_free(parser_take(parser));
+		}
+
+		void parser_skip_newlines(t_parser *parser) {
+			while (parser_peek_type(parser) == TOKEN_NEWLINE) parser_skip(parser);
 		}
 
 	#pragma endregion
 
-	#pragma region "Parse"
+#pragma endregion
 
-		// En modo interactivo se lee hasta el final de la línea y en el resto hasta el final de la entrada
-		t_ast *parse(char *input, t_read_line read_line, int interactive, const char *filename, int line) {
-			t_lexer	lexer;
-			t_ast	*ast = ast_create();
-			int		collecting = 1;
-			int		skip_target = 0;
+#pragma region "Errors"
 
-			lexer_init(&lexer, input, read_line, interactive, line);
+	#pragma region "Print"
 
-			while (1) {
-				t_token *token = lexer_next(&lexer);
-				t_token_type type = token->type;
+		// Mismo formato que bash. Fuera del modo interactivo, la segunda línea repite la línea del error
+		static void print_error(const t_parser *parser, const char *message, int line, int show_line) {
+			char prefix[4096];
 
-				if (type == TOKEN_ERROR) {
-					if (!terminal.signal) syntax_error_print(filename, token->text, token->line);
-					shell.exit_code = 2;
-					ast_free(&ast);
-				}
-				if (type == TOKEN_ERROR || type == TOKEN_EOF || (type == TOKEN_NEWLINE && interactive)) {
-					token_free(token);
-					break;
-				}
-
-				if (collecting && skip_target) {
-					skip_target = 0;
-				} else if (collecting && type == TOKEN_WORD) {
-					if (ast->argc || !(token->flags & TOKEN_FLAG_ASSIGNMENT)) ast_add_arg(ast, word_to_string(token));
-				} else if (collecting && is_redirection(type)) {
-					skip_target = 1;
-				} else if (type != TOKEN_IO_NUMBER && type != TOKEN_IO_VARNAME) {
-					collecting = 0;
-				}
-				token_free(token);
+			switch (parser->source) {
+				case SOURCE_INTERACTIVE:	snprintf(prefix, sizeof(prefix), "%s", shell.name);						break;
+				case SOURCE_ARGUMENT:		snprintf(prefix, sizeof(prefix), "%s: -c: line %d", shell.name, line);		break;
+				case SOURCE_FILE:			snprintf(prefix, sizeof(prefix), "%s: line %d", parser->filename, line);	break;
+				case SOURCE_STDIN:			snprintf(prefix, sizeof(prefix), "%s: line %d", shell.name, line);			break;
+				case SOURCE_EVAL:			snprintf(prefix, sizeof(prefix), "%s: eval: line %d", shell.name, line);	break;
 			}
 
-			lexer_free(&lexer);
-			return (ast);
+			dprintf(2, "%s: %s\n", prefix, message);
+			if (!show_line || parser->source == SOURCE_INTERACTIVE) return;
+
+			const t_text *text = &parser->lexer.line_text;
+			const char *value = text->value;
+			if (!value) value = "";
+			dprintf(2, "%s: `%.*s'\n", prefix, (int)text->len, value);
 		}
 
 	#pragma endregion
+
+	#pragma region "Error"
+
+		// Informa del error en el token actual. Solo se muestra el primero, y devuelve NULL
+		// para poder escribir return (parser_error(parser))
+		void *parser_error(t_parser *parser) {
+			if (parser->error) return (NULL);
+			parser->error = 1;
+
+			const t_token *token = parser_peek(parser);
+			if (parser->source == SOURCE_INTERACTIVE && terminal.signal == 2) return (NULL);
+
+			if (token->type == TOKEN_ERROR) {
+				print_error(parser, token->text, token->line, 0);
+				return (NULL);
+			}
+			if (token->type == TOKEN_EOF) {
+				print_error(parser, "syntax error: unexpected end of file", token->line, 0);
+				return (NULL);
+			}
+
+			const char *text = token->text;
+			if (token->type == TOKEN_NEWLINE) text = "newline";
+
+			char *message = lex_alloc(strlen(text) + 64);
+			sprintf(message, "syntax error near unexpected token `%s'", text);
+			print_error(parser, message, token->line, 1);
+			free(message);
+
+			return (NULL);
+		}
+
+	#pragma endregion
+
+#pragma endregion
+
+#pragma region "Next"
+
+	// Lee la siguiente orden completa: una lista terminada en salto de línea o en el final de
+	// la entrada. El nodo sigue siendo del parser hasta la siguiente llamada o hasta parser_free
+	t_parse_status parser_next(t_parser *parser, t_node **node) {
+		*node = NULL;
+		node_free(parser->current);
+		parser->current = NULL;
+		if (parser->error) return (PARSE_ERROR);
+
+		// Una línea vacía o con solo un comentario. En modo interactivo no se sigue leyendo
+		if (parser->source == SOURCE_INTERACTIVE && parser_peek_type(parser) == TOKEN_NEWLINE) {
+			parser_skip(parser);
+			return (PARSE_OK);
+		}
+		parser_skip_newlines(parser);
+
+		t_token_type type = parser_peek_type(parser);
+		if (type == TOKEN_EOF) return (PARSE_EOF);
+		if (type == TOKEN_ERROR) return (parser_error(parser), PARSE_ERROR);
+
+		t_node *list = parse_list(parser);
+		if (!list) return (parser_error(parser), PARSE_ERROR);
+
+		type = parser_peek_type(parser);
+		if (type != TOKEN_NEWLINE && type != TOKEN_EOF) {
+			node_free(list);
+			return (parser_error(parser), PARSE_ERROR);
+		}
+		if (type == TOKEN_NEWLINE) parser_skip(parser);
+
+		parser->current = list;
+		*node = list;
+		return (PARSE_OK);
+	}
 
 #pragma endregion
 
 #pragma region "Dump Tokens"
 
-	// Volcado de depuración de todos los tokens de la entrada, con SH42_DEBUG_TOKENS.
-	// Devuelve 2 si el lexer encuentra un error, como haría un error de sintaxis
-	int parse_dump_tokens(char *input, t_read_line read_line, int interactive, const char *filename, int line) {
-		t_lexer	lexer;
-		int		result = 0;
-
-		lexer_init(&lexer, input, read_line, interactive, line);
-
+	// Volcado de todos los tokens de la entrada, con SH42_DEBUG_TOKENS.
+	// Devuelve 2 si el lexer encuentra un error, como un error de sintaxis
+	int parser_dump_tokens(t_parser *parser) {
 		while (1) {
-			t_token *token = lexer_next(&lexer);
-			t_token_type type = token->type;
+			t_token			*token = parser_take(parser);
+			t_token_type	type = token->type;
 
 			token_dump(token);
-			if (type == TOKEN_ERROR) {
-				syntax_error_print(filename, token->text, token->line);
-				result = 2;
-			}
+			fflush(stdout);
+			if (type == TOKEN_ERROR) print_error(parser, token->text, token->line, 0);
 			token_free(token);
-			if (type == TOKEN_ERROR || type == TOKEN_EOF) break;
-		}
 
-		fflush(stdout);
-		lexer_free(&lexer);
-		return (result);
+			if (type == TOKEN_ERROR) return (2);
+			if (type == TOKEN_EOF) return (0);
+		}
 	}
 
 #pragma endregion

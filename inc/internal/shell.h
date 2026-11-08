@@ -51,7 +51,6 @@
 			struct s_env	*parent;				// Previous execution environment (NULL for base environment)
 		} t_env;
 
-		typedef struct s_ast t_ast;
 		typedef struct s_shell {
 			t_mode			mode;					// Execution mode (MD_INTERACTIVE, SRC_NON_INTERACTIVE, MD_STDIN, MD_ARGUMENT, MD_FILE)
 			int				is_child;				// 
@@ -78,7 +77,6 @@
 			t_dirs			jobs;					// Template para jobs
 			t_hash			*hash[HASH_SIZE];		// 
 			t_options		options;				// 
-			t_ast			*ast;					// Abstract syntax tree of the current command
 			t_env			*env;					// Pointer to current execution environment
 		} t_shell;
 

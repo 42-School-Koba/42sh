@@ -5,6 +5,7 @@
 	#include "internal/shell.h"
 
 	#include <ctype.h>
+	#include <limits.h>
 	#include <stdlib.h>
 	#include <string.h>
 
@@ -15,11 +16,12 @@
 	#pragma region "Init"
 
 		// first_line pasa a ser del lexer. read_line da las líneas siguientes cuando hacen falta
-		void lexer_init(t_lexer *lexer, char *first_line, t_read_line read_line, int interactive, int line) {
+		void lexer_init(t_lexer *lexer, char *first_line, t_read_line read_line, void *context, int interactive) {
 			memset(lexer, 0, sizeof(t_lexer));
 			lexer->read_line = read_line;
+			lexer->context = context;
 			lexer->interactive = interactive;
-			lexer->line = line;
+			lexer->line = 1;
 			lexer->last_type = TOKEN_NEWLINE;
 			lexer->before_last_type = TOKEN_NEWLINE;
 			lexer->command_position = 1;
@@ -31,6 +33,7 @@
 				input->position = 0;
 				input->alias = NULL;
 				input->alias_blank = 0;
+				input->replay = 0;
 				input->next = NULL;
 				lexer->input = input;
 			} else {
@@ -52,6 +55,7 @@
 			}
 
 			text_free(&lexer->record);
+			text_free(&lexer->line_text);
 			free(lexer->error);
 			lexer->error = NULL;
 		}
@@ -77,14 +81,16 @@
 
 	#pragma region "IO Number"
 
-		// 2 en 2>f y {fd} en {fd}>f, solo pegados a < o >
+		// 2 en 2>f y {fd} en {fd}>f, solo pegados a < o >. Un número que no cabe en un int
+		// es una palabra, como en bash
 		static t_token_type io_type(t_lexer *lexer, const char *text) {
 			int next = lex_peek(lexer);
 			if (!text || lexer->redirect_target || (next != '<' && next != '>')) return (TOKEN_WORD);
 
-			size_t i = 0;
-			while (isdigit((unsigned char)text[i])) i++;
-			if (i && !text[i]) return (TOKEN_IO_NUMBER);
+			size_t	i = 0;
+			long	value = 0;
+			while (isdigit((unsigned char)text[i]) && value <= INT_MAX) value = value * 10 + (text[i++] - '0');
+			if (i && !text[i] && value <= INT_MAX) return (TOKEN_IO_NUMBER);
 
 			size_t len = strlen(text);
 			if (len < 3 || text[0] != '{' || text[len - 1] != '}') return (TOKEN_WORD);
@@ -349,11 +355,15 @@
 			int c = lex_peek(lexer);
 			int failed = 0;
 
-			if (c == LEX_END) {
-				int line = lexer->line;
-				if (lexer->input_read && !lexer->ends_in_newline) line++;
-				return (token_new(lexer, TOKEN_EOF, line));
+			// Si la entrada no acaba en '\n', bash da antes un salto de línea: echo > falla
+			// en `newline' y el final de la entrada cuenta como una línea más
+			if (c == LEX_END && lexer->input_read && !lexer->ends_in_newline && !lexer->virtual_newline) {
+				lexer->virtual_newline = 1;
+				lexer->ends_in_newline = 1;
+				text_append_char(&lexer->record, '\n');
+				return (token_new(lexer, TOKEN_NEWLINE, lexer->line++));
 			}
+			if (c == LEX_END) return (token_new(lexer, TOKEN_EOF, lexer->line));
 
 			t_token *token = NULL;
 			int arithmetic = (c == '(' && lex_peek_at(lexer, 1) == '(');

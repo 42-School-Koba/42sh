@@ -8,6 +8,7 @@ echo a"b$x"'c' "$x" ""$y x\ y
 1 WORD "$x" = "param{x}
 1 WORD ""$y = param{y}
 1 WORD x\\ y = lit{x} 'lit{ } lit{y}
+1 NEWLINE \n
 2 EOF
 
 @ tokens: todos los operadores, por coincidencia más larga
@@ -39,6 +40,7 @@ m
 1 WORD l
 1 NEWLINE \n
 2 WORD m
+2 NEWLINE \n
 3 EOF
 
 @ tokens: todas las redirecciones
@@ -69,6 +71,7 @@ c <a >b >>c >|d <>e <<f <<-g <<<h <&i >&j &>k &>>l
 1 WORD k
 1 AND_DGREAT &>>
 1 WORD l
+1 NEWLINE \n
 2 EOF
 
 @ tokens: número de descriptor solo pegado a < o >
@@ -96,6 +99,7 @@ echo 2>a 2 >b "2">c 10<&- x2>d {fd}>&1 {1x}>e
 1 WORD {1x}
 1 GREAT >
 1 WORD e
+1 NEWLINE \n
 2 EOF
 
 @ tokens: el destino de una redirección no es descriptor
@@ -106,6 +110,7 @@ echo > 2>f
 1 WORD 2
 1 GREAT >
 1 WORD f
+1 NEWLINE \n
 2 EOF
 
 @ tokens: palabras reservadas solo en posición de comando
@@ -129,6 +134,7 @@ if true; then echo if; fi; > f if; x=1 if; echo }
 1 SEMI ;
 1 WORD echo
 1 WORD }
+1 NEWLINE \n
 2 EOF
 
 @ tokens: grupo y } reservada tras ;
@@ -139,6 +145,7 @@ if true; then echo if; fi; > f if; x=1 if; echo }
 1 WORD }
 1 SEMI ;
 1 RBRACE }
+1 NEWLINE \n
 2 EOF
 
 @ tokens: in y do como tercera palabra
@@ -170,6 +177,7 @@ for i in do; do echo; done; for j do :; done; select k in a; do :; done
 1 WORD :
 1 SEMI ;
 1 DONE done
+1 NEWLINE \n
 2 EOF
 
 @ tokens: function con cualquier compuesto
@@ -191,6 +199,7 @@ function f { :; }; function g if true; then :; fi
 1 WORD :
 1 SEMI ;
 1 FI fi
+1 NEWLINE \n
 2 EOF
 
 @ tokens: patrones de case
@@ -220,6 +229,7 @@ case $x in (a|if) echo if;; b) :;& esac) :;;& *) :; esac
 1 WORD :
 1 SEMI ;
 1 ESAC esac
+1 NEWLINE \n
 2 EOF
 
 @ tokens: asignaciones solo antes del comando
@@ -231,6 +241,7 @@ a=1 b+=2 x[i+1]=3 "c"=4 cmd d=5
 1 WORD "c"=4 = "lit{c} lit{=4}
 1 WORD cmd
 1 WORD d=5
+1 NEWLINE \n
 2 EOF
 
 @ tokens: comentarios
@@ -244,6 +255,7 @@ echo b#c \#d "#e"
 2 WORD b#c
 2 WORD \\#d = 'lit{#} lit{d}
 2 WORD "#e" = "lit{#e}
+2 NEWLINE \n
 3 EOF
 
 @ tokens: continuación con barra invertida
@@ -256,6 +268,7 @@ y'
 1 WORD ab
 2 WORD echo
 3 WORD 'x\\\ny' = 'lit{x\\\ny}
+4 NEWLINE \n
 5 EOF
 
 @ tokens: barra invertida al final de la entrada
@@ -263,6 +276,7 @@ echo foo\
 @@
 1 WORD echo
 1 WORD foo\\
+1 NEWLINE \n
 2 EOF
 
 @ tokens: expansiones con $
@@ -284,6 +298,7 @@ echo $1x $? $$ $@ $# $- $! $* $_a ${#PATH} ${x:-{a}} ${x:-"}"} $[1+2] $ a$
 1 WORD $[1+2] = arith{1+2}
 1 WORD $
 1 WORD a$
+1 NEWLINE \n
 2 EOF
 
 @ tokens: sustitución de comandos y aritmética
@@ -293,6 +308,7 @@ echo $(echo $(echo a) ")") $((1 + (2 * 3))) "$(echo "a b")"
 1 WORD $(echo $(echo a) ")") = cmd{echo $(echo a) ")"}
 1 WORD $((1 + (2 * 3))) = arith{1 + (2 * 3)}
 1 WORD "$(echo "a b")" = "cmd{echo "a b"}
+1 NEWLINE \n
 2 EOF
 
 @ tokens: $(( que es $( seguido de un subshell
@@ -300,6 +316,7 @@ echo $((echo a); (echo b))
 @@
 1 WORD echo
 1 WORD $((echo a); (echo b)) = cmd{(echo a); (echo b)}
+1 NEWLINE \n
 2 EOF
 
 @ tokens: (( en posición de comando
@@ -318,6 +335,7 @@ echo $((echo a); (echo b))
 1 WORD b
 1 RPAREN )
 1 RPAREN )
+1 NEWLINE \n
 2 EOF
 
 @ tokens: backticks con escapes
@@ -326,6 +344,7 @@ echo `echo \`echo a\`` "`echo \"x\"`"
 1 WORD echo
 1 WORD `echo \\`echo a\\`` = tick{echo `echo a`}
 1 WORD "`echo \\"x\\"`" = "tick{echo "x"}
+1 NEWLINE \n
 2 EOF
 
 @ tokens: comillas dobles con escapes
@@ -334,6 +353,7 @@ echo "\a\$\`\"\\" "$x$y"
 1 WORD echo
 1 WORD "\\a\\$\\`\\"\\\\" = "lit{\\a$`"\\}
 1 WORD "$x$y" = "param{x} "param{y}
+1 NEWLINE \n
 2 EOF
 
 @ tokens: cadenas ANSI-C
@@ -343,6 +363,7 @@ echo $'a\tb\x41\101\u00e9\cA' $'x\0y' $'\''
 1 WORD $'a\\tb\\x41\\101\\u00e9\\cA' = 'lit{a\tbAAé\x01}
 1 WORD $'x\\0y' = 'lit{x}
 1 WORD $'\\'' = 'lit{'}
+1 NEWLINE \n
 2 EOF
 
 @ tokens: cadena de traducción
@@ -350,6 +371,7 @@ echo $"hola $x"
 @@
 1 WORD echo
 1 WORD $"hola $x" = "lit{hola } "param{x}
+1 NEWLINE \n
 2 EOF
 
 @ tokens: sustitución de procesos dentro de una palabra
@@ -359,6 +381,7 @@ echo x<(true)y >(cat) <(a)>(b)
 1 WORD x<(true)y = lit{x} procin{true} lit{y}
 1 WORD >(cat) = procout{cat}
 1 WORD <(a)>(b) = procin{a} procout{b}
+1 NEWLINE \n
 2 EOF
 
 @ tokens: paréntesis pegado a una palabra
@@ -369,6 +392,7 @@ echo a(b)
 1 LPAREN (
 1 WORD b
 1 RPAREN )
+1 NEWLINE \n
 2 EOF
 
 @ tokens: comilla doble sin cerrar

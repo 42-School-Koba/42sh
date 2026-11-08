@@ -79,7 +79,7 @@
 	#pragma region "Escaped"
 
 		// Muestra los caracteres de control de forma visible para que el volcado ocupe una línea por token
-		static void dump_escaped(const char *value, size_t len, FILE *out) {
+		void dump_escaped(const char *value, size_t len, FILE *out) {
 			for (size_t i = 0; i < len; ++i) {
 				unsigned char c = value[i];
 				if (c == '\n')				fputs("\\n", out);

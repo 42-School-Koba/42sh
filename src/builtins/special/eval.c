@@ -101,64 +101,24 @@
 
 		char *command = NULL;
 		for (int i = 0; i < result->argc; ++i) {
-			command = ft_strjoin_sep(command, result->argv[i], " ", J_FREE_VAL_1);
+			if (!command)	command = ft_strdup(result->argv[i]);
+			else			command = ft_strjoin_sep(command, " ", result->argv[i], J_FREE_VAL_1);
 			if (!command) {
 				exit_error(E_NO_MEMORY, 1, "eval", NULL, EE_FREE_NONE, EE_RETURN);
 				return (free_options(result), 1);
 			}
 		}
 
+		// Se lee como un script más: órdenes completas de una en una, con los errores con el prefijo eval
+		int exit_code = 0;
 		if (command) {
 			shell.is_eval = 1;
-			if (no_interactive_input(command)) {
-				free(command);
-				return (free_options(result), 1);
-			}
-
+			no_interactive_input(command);
+			exit_code = shell.exit_code;
 			free(command);
-
-			if (shell.ast) {
-				if (!strcmp(terminal.input, "$?"))	{
-					printf("%d\n", shell.exit_code % 255);
-					free(terminal.input);
-					terminal.input = NULL;
-					ast_free(&shell.ast);
-					return (0);
-				}
-				// else								printf("Input: %s\n", terminal.input);
-
-				free(terminal.input);
-				terminal.input = NULL;
-
-				int	 cmd_argc = 0;
-				char **cmd_argv = get_argv_from_ast(shell.ast, &cmd_argc);
-				ast_free(&shell.ast);
-
-				if (cmd_argc) {
-					int ret = builtin_exec(cmd_argc, cmd_argv);
-					if (!ret) {
-						char *resolved_path = resolve_path(argv[0]);
-						if (shell.options.autocd && is_directory(resolved_path)) {
-							print(STDOUT_FILENO, ft_strjoin_sep("cd -- ", cmd_argv[0], "\n", J_FREE_NONE), P_FREE_RESET_PRINT);
-							char *cd_argv[4] = {"cd", "--", cmd_argv[0], NULL};
-							ret = builtin_exec(3, cd_argv);
-							if (!ret) shell.exit_code = exit_error(E_CMD_NOT_FOUND, 127, cd_argv[0], NULL, EE_FREE_NONE, EE_RETURN);
-						} else {
-							shell.exit_code = exit_error(E_CMD_NOT_FOUND, 127, cmd_argv[0], NULL, EE_FREE_NONE, EE_RETURN);
-						}
-						free(resolved_path);
-					}
-
-					// printf("$? = %d\n", shell.exit_code % 255);
-				}
-				array_free(cmd_argv);
-			} else {
-				free(terminal.input);
-				terminal.input = NULL;
-			}
 		}
 
-		return (free_options(result), 0);
+		return (free_options(result), exit_code);
 	}
 
 #pragma endregion

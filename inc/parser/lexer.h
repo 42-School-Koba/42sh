@@ -3,6 +3,7 @@
 #pragma region "Includes"
 
 	#include <stddef.h>
+	#include <stdio.h>
 
 #pragma endregion
 
@@ -131,21 +132,25 @@
 			size_t			position;
 			char			*alias;				// nombre del alias expandido, o NULL si es entrada
 			int				alias_blank;		// el valor del alias acaba en blanco
+			int				replay;				// texto devuelto por lex_unread
 			struct s_input	*next;
 		} t_input;
 
 		// Devuelve la siguiente línea de la entrada con su '\n', o NULL al final
-		typedef char *(*t_read_line)(void);
+		typedef char *(*t_read_line)(void *context);
 
 		typedef struct s_lexer {
 			t_input			*input;
 			t_read_line		read_line;
+			void			*context;			// se pasa a read_line
 			int				source_end;			// read_line ya ha devuelto NULL
 			int				interactive;
 			int				line;				// línea del siguiente carácter de la entrada
 			int				ends_in_newline;	// el último carácter leído de la entrada es '\n'
 			int				input_read;			// se ha leído algo de la entrada
+			int				virtual_newline;	// ya se ha dado el salto de línea que falta al final
 			t_text			record;				// texto original del token en curso
+			t_text			line_text;			// línea física de la entrada que se está leyendo, para los errores
 			int				recording;
 			int				force_command;		// el siguiente $( no se prueba como $((
 
@@ -172,7 +177,7 @@
 	#define LEX_END		-1
 
 	// Lexer
-	void		lexer_init(t_lexer *lexer, char *first_line, t_read_line read_line, int interactive, int line);
+	void		lexer_init(t_lexer *lexer, char *first_line, t_read_line read_line, void *context, int interactive);
 	void		lexer_free(t_lexer *lexer);
 	t_token		*lexer_next(t_lexer *lexer);
 
@@ -181,6 +186,7 @@
 	void		token_free(t_token *token);
 	const char	*token_type_name(t_token_type type);
 	void		token_dump(const t_token *token);
+	void		dump_escaped(const char *value, size_t len, FILE *out);
 
 	// Input
 	int			lex_peek(t_lexer *lexer);
