@@ -1,342 +1,162 @@
 #pragma region "Includes"
 
-	#include "terminal/readinput/history.h"
 	#include "parser/parser.h"
 	#include "internal/shell.h"
-	#include "utils/utils.h"
+	#include "terminal/terminal.h"
 
-	#include "terminal/terminal.h"	// borrar
-
-#pragma endregion
-
-#pragma region "Variables"
-
-	t_parser *g_parser;
+	#include <stdio.h>
+	#include <stdlib.h>
+	#include <string.h>
 
 #pragma endregion
 
 #pragma region "Syntax Error"
 
-	void syntax_error(int type, const char *msg) {
-		if (g_parser && g_parser->token) {
-			if (shell.mode == MD_INTERACTIVE) {
-				if (type == 1) {
-					if (g_parser->prev_token) dprintf(2, "42sh: -c: line %d: unexpected EOF while looking for matching `%s'\n", g_parser->prev_token->line, msg);
-					if (g_parser->token) dprintf(2, "42sh: -c: line %d: syntax error: unexpected end of file\n", g_parser->token->line);
-				}
-			}
-			if (shell.mode == MD_ARGUMENT) {
-				if (type == 1) {
-					if (g_parser->prev_token) dprintf(2, "42sh: -c: line %d: unexpected EOF while looking for matching `%s'\n", g_parser->prev_token->line, msg);
-					if (g_parser->token) dprintf(2, "42sh: -c: line %d: syntax error: unexpected end of file\n", g_parser->token->line);
-				}
-			}
-			else {
-				if (g_parser->token->filename)	dprintf(2, "  at %s:%d\n", g_parser->token->filename, g_parser->token->line);
-				if (g_parser->token->full_line)	dprintf(2, "  %s\n", g_parser->token->full_line);
-				dprintf(2, "  Error: %s\n", msg);
-			}
-		}
+	// Mismo formato que bash según de dónde venga la entrada:
+	//
+	//   42sh: -c: line 1: mensaje
+	//   script.sh: line 3: mensaje
+	//   42sh: line 3: mensaje			(stdin)
+	//   42sh: eval: line 1: mensaje
+	//   42sh: mensaje					(interactivo)
+	void syntax_error_print(const char *filename, const char *message, int line) {
+		if (shell.is_eval)						dprintf(2, "%s: eval: line %d: %s\n", shell.name, line, message);
+		else if (shell.mode == MD_ARGUMENT)		dprintf(2, "%s: -c: line %d: %s\n", shell.name, line, message);
+		else if (shell.mode == MD_FILE)			dprintf(2, "%s: line %d: %s\n", filename, line, message);
+		else if (shell.mode == MD_STDIN)		dprintf(2, "%s: line %d: %s\n", shell.name, line, message);
+		else									dprintf(2, "%s: %s\n", shell.name, message);
 	}
 
 #pragma endregion
 
-#pragma region "Next token"
+#pragma region "Temporary Adapter"
 
-	t_token *token_advance() {
-		if (!g_parser) return (NULL);
+	// Hasta la etapa 2 no hay parser: se lee la entrada entera con el lexer, se informa de sus
+	// errores y se convierte el primer comando simple en argv, sin expandir nada
 
-		token_free(g_parser->prev_token);
-		g_parser->prev_token = g_parser->token;
-		g_parser->token = token_get(&g_parser->lexer);
+	#pragma region "Word To String"
 
-		return (g_parser->token);
-	}
-
-#pragma endregion
-
-#pragma region "SubParser"
-
-	static char *get_content(int type, char *value) {
-		switch (type) {
-			case TOKEN_BACKTICK:
-				if (ft_strlen(value) >= 2) {
-					char *content = ft_substr(value, 1, ft_strlen(value) - 2);
-					return (free(value), content);
-				}
-			case TOKEN_ARITH:
-				if (ft_strlen(value) >= 4) {
-					char *content = ft_substr(value, 2, ft_strlen(value) - 4);
-					return (free(value), content);
-				}
-			case TOKEN_ARITH_SUB:
-				if (ft_strlen(value) >= 5) {
-					char *content = ft_substr(value, 3, ft_strlen(value) - 5);
-					return (free(value), content);
-				}
-			case TOKEN_SUBSHELL:
-				if (ft_strlen(value) >= 2) {
-					char *content = ft_substr(value, 1, ft_strlen(value) - 2);
-					return (free(value), content);
-				}
-			case TOKEN_CMD_SUB:
-				if (ft_strlen(value) >= 3) {
-					char *content = ft_substr(value, 2, ft_strlen(value) - 3);
-					return (free(value), content);
-				}
-			case TOKEN_PROCESS_SUB_IN:
-				if (ft_strlen(value) >= 3) {
-					char *content = ft_substr(value, 2, ft_strlen(value) - 3);
-					return (free(value), content);
-				}
-			case TOKEN_PROCESS_SUB_OUT:
-				if (ft_strlen(value) >= 3) {
-					char *content = ft_substr(value, 2, ft_strlen(value) - 3);
-					return (free(value), content);
-				}
-			case TOKEN_GROUP:
-				if (ft_strlen(value) >= 2) {
-					char *content = ft_substr(value, 1, ft_strlen(value) - 2);
-					return (free(value), content);
-				}
-			case TOKEN_CONDITIONAL:
-				if (ft_strlen(value) >= 4) {
-					char *content = ft_substr(value, 2, ft_strlen(value) - 4);
-					return (free(value), content);
-				}
+		static void append_wrapped(t_text *out, const char *open, const t_part *part, const char *close) {
+			text_append(out, open, strlen(open));
+			text_append(out, part->value, part->len);
+			text_append(out, close, strlen(close));
 		}
 
-		free(value);
-		return (NULL);
-	}
+		// Quita las comillas y deja las expansiones como están escritas
+		static char *word_to_string(const t_token *token) {
+			t_text out = {0};
 
-	t_ast *sub_parse(int type, char *value) {
-		t_parser	parser;
-		t_parser	*old_parser = g_parser;
-
-		parser.prev_token = NULL;
-		parser.token = NULL;
-		parser.interactive = 0;
-		g_parser = &parser;
-		
-		char *content = get_content(type, value);
-		if (!content) {
-			g_parser = old_parser;
-			return (NULL);
-		}
-
-		lexer_init(&parser.lexer, content, NULL, 0, NULL, -1);
-
-		token_advance();
-
-		t_ast *ast = NULL;
-		switch (type) {
-			case TOKEN_BACKTICK:		ast = parse_list();		break;
-			case TOKEN_ARITH:									break;
-			case TOKEN_ARITH_SUB:								break;
-			case TOKEN_SUBSHELL:		ast = parse_list();		break;
-			case TOKEN_CMD_SUB:			ast = parse_list();		break;
-			case TOKEN_PROCESS_SUB_IN:	ast = parse_list();		break;
-			case TOKEN_PROCESS_SUB_OUT:	ast = parse_list();		break;
-			case TOKEN_GROUP:			ast = parse_list();		break;
-			case TOKEN_CONDITIONAL:								break;
-		}
-
-		token_free(parser.prev_token);
-		token_free(parser.token);
-		lexer_free(&parser.lexer);
-		g_parser = old_parser;
-
-		return (ast);
-	}
-
-#pragma endregion
-
-#pragma region "Parse Command"
-
-	t_ast *parse_command() {
-		if (!g_parser->token || !g_parser->token->segment) return (NULL);
-
-		if (g_parser->token->type >= TOKEN_BACKTICK && g_parser->token->type <= TOKEN_CONDITIONAL) {
-			// Flatten segments (will be process again in subparser, fuck optimization XD)
-			char *value = segment_flatten(g_parser->token->segment);
-			int type = g_parser->token->type;
-
-			t_ast *node = ast_create(g_parser->token->type);
-			token_advance();
-
-			if (stack_top(&g_parser->lexer) && !g_parser->lexer.input) {
-				syntax_error(1, stack_get(&g_parser->lexer));
-				ast_free(&node);
-				return (NULL);
+			for (const t_part *part = token->parts; part; part = part->next) {
+				switch (part->type) {
+					case PART_LITERAL:		text_append(&out, part->value, part->len);		break;
+					case PART_PARAMETER:	append_wrapped(&out, "$", part, "");			break;
+					case PART_BRACE:		append_wrapped(&out, "${", part, "}");			break;
+					case PART_COMMAND:		append_wrapped(&out, "$(", part, ")");			break;
+					case PART_BACKTICK:		append_wrapped(&out, "`", part, "`");			break;
+					case PART_ARITHMETIC:	append_wrapped(&out, "$((", part, "))");		break;
+					case PART_PROCESS_IN:	append_wrapped(&out, "<(", part, ")");			break;
+					case PART_PROCESS_OUT:	append_wrapped(&out, ">(", part, ")");			break;
+				}
 			}
 
-			node->child = sub_parse(type, value);
-			if (!node->child) ast_free(&node);
-
-			return (node);
+			return (text_take(&out));
 		}
 
-		return (parse_simple_command());
-	}
+	#pragma endregion
 
-#pragma endregion
+	#pragma region "Add Arg"
 
-#pragma region "Parse Pipeline"
+		static void ast_add_arg(t_ast *ast, char *arg) {
+			char **argv = lex_alloc((ast->argc + 2) * sizeof(char *));
 
-	t_ast *parse_pipeline() {
-		t_ast *left = parse_command();
-		if (!left) return (NULL);
-
-		while (g_parser->token->type == TOKEN_PIPE || g_parser->token->type == TOKEN_PIPE_ALL) {
-			t_ast *node = ast_create(g_parser->token->type);
-			token_advance();
-
-			g_parser->lexer.can_expand_alias = 1;
-			g_parser->lexer.command_position = 1;
-
-			node->left = left;
-			node->right = parse_command();
-			if (!node->right) {
-				ast_free(&node);
-				return (NULL);
-			}
-			left = node;
+			memcpy(argv, ast->argv, ast->argc * sizeof(char *));
+			argv[ast->argc++] = arg;
+			argv[ast->argc] = NULL;
+			free(ast->argv);
+			ast->argv = argv;
 		}
 
-		return (left);
-	}
+	#pragma endregion
 
-#pragma endregion
+	#pragma region "Is Redirection"
 
-#pragma region "Parse And Or"
-
-	t_ast *parse_and_or() {
-		t_ast *left = parse_pipeline();
-		if (!left) return (NULL);
-
-		while (g_parser->token->type == TOKEN_AND || g_parser->token->type == TOKEN_OR) {
-			t_ast *node = ast_create(g_parser->token->type);
-
-			g_parser->lexer.can_expand_alias = 1;
-			g_parser->lexer.command_position = 1;
-			token_advance();
-
-			while (g_parser->token->type == TOKEN_NEWLINE) {
-				g_parser->lexer.can_expand_alias = 1;
-				g_parser->lexer.command_position = 1;
-				token_advance();
-			}
-
-	        if (g_parser->token->type == TOKEN_AND || 
-				g_parser->token->type == TOKEN_OR ||
-				g_parser->token->type == TOKEN_PIPE ||
-				g_parser->token->type == TOKEN_PIPE_ALL ||
-				g_parser->token->type == TOKEN_SEMICOLON ||
-				g_parser->token->type == TOKEN_BACKGROUND) {
-				ast_free(&left);
-				ast_free(&node);
-				syntax_error(0, "unexpected token after operator");
-				return (NULL);
-			}
-
-			node->left = left;
-			node->right = parse_pipeline();
-			if (!node->right) {
-				ast_free(&node);
-				return (NULL);
-			}
-			left = node;
+		static int is_redirection(t_token_type type) {
+			return (type >= TOKEN_LESS && type <= TOKEN_AND_DGREAT);
 		}
 
-		return (left);
-	}
+	#pragma endregion
 
-#pragma endregion
+	#pragma region "Parse"
 
-#pragma region "Parse List"
+		// En modo interactivo se lee hasta el final de la línea y en el resto hasta el final de la entrada
+		t_ast *parse(char *input, t_read_line read_line, int interactive, const char *filename, int line) {
+			t_lexer	lexer;
+			t_ast	*ast = ast_create();
+			int		collecting = 1;
+			int		skip_target = 0;
 
-	t_ast *parse_list() {
-		t_ast *left = parse_and_or();
-		if (!left) return (NULL);
+			lexer_init(&lexer, input, read_line, interactive, line);
 
-		while (1) {
-			while (g_parser->token->type == TOKEN_NEWLINE) token_advance();
+			while (1) {
+				t_token *token = lexer_next(&lexer);
+				t_token_type type = token->type;
 
-			if (g_parser->token->type != TOKEN_SEMICOLON && g_parser->token->type != TOKEN_BACKGROUND) break;
-
-			t_ast *node = ast_create(g_parser->token->type);
-
-			g_parser->lexer.can_expand_alias = 1;
-			g_parser->lexer.command_position = 1;
-			token_advance();
-
-			while (g_parser->token->type == TOKEN_NEWLINE) {
-				g_parser->lexer.can_expand_alias = 1;
-				g_parser->lexer.command_position = 1;
-				token_advance();
-			}
-
-			node->left = left;
-			node->right = parse_and_or();
-			left = node;
-		}
-
-		return (left);
-	}
-
-#pragma endregion
-
-#pragma region "Parser"
-
-	t_ast *parse(char *input, t_callback callback, int interactive, char *filename, int line) {
-		t_parser	parser;
-		t_ast		*full_ast = NULL;
-		t_ast		*current = NULL;
-
-		parser.prev_token = NULL;
-		parser.token = NULL;
-		parser.interactive = interactive;
-		parser.lexer.can_expand_alias = 1;
-		parser.lexer.command_position = 1;
-		g_parser = &parser;
-
-		lexer_init(&parser.lexer, input, callback, interactive, filename, line);
-		token_advance();
-
-		if (!interactive) {
-			while (g_parser->token->type != TOKEN_EOF) {
-				while (g_parser->token->type == TOKEN_NEWLINE) token_advance();
-				if (g_parser->token->type == TOKEN_EOF) break;
-
-				t_ast *ast = parse_list();
-				if (!ast) {
-					ast_free(&full_ast);
+				if (type == TOKEN_ERROR) {
+					if (!terminal.signal) syntax_error_print(filename, token->text, token->line);
+					shell.exit_code = 2;
+					ast_free(&ast);
+				}
+				if (type == TOKEN_ERROR || type == TOKEN_EOF || (type == TOKEN_NEWLINE && interactive)) {
+					token_free(token);
 					break;
 				}
 
-				if (!full_ast) {
-					full_ast = ast;
-					current = ast;
-				} else {
-					t_ast *separator = ast_create(TOKEN_SEMICOLON);
-					separator->left = current;
-					separator->right = ast;
-					current = separator;
-					full_ast = current;
+				if (collecting && skip_target) {
+					skip_target = 0;
+				} else if (collecting && type == TOKEN_WORD) {
+					if (ast->argc || !(token->flags & TOKEN_FLAG_ASSIGNMENT)) ast_add_arg(ast, word_to_string(token));
+				} else if (collecting && is_redirection(type)) {
+					skip_target = 1;
+				} else if (type != TOKEN_IO_NUMBER && type != TOKEN_IO_VARNAME) {
+					collecting = 0;
 				}
+				token_free(token);
 			}
-		} else full_ast = parse_list();
 
-		token_free(g_parser->prev_token);
-		token_free(g_parser->token);
+			lexer_free(&lexer);
+			return (ast);
+		}
 
-		if (interactive && full_ast && full_ast->type != TOKEN_EOF) history_add(parser.lexer.full_input, 0);
-		if (interactive)	terminal.input = ft_strdup(parser.lexer.full_input);	// borrar
-		else				terminal.input = ft_strdup("");							// borrar
+	#pragma endregion
 
-		lexer_free(&parser.lexer);
-		return (full_ast);
+#pragma endregion
+
+#pragma region "Dump Tokens"
+
+	// Volcado de depuración de todos los tokens de la entrada, con SH42_DEBUG_TOKENS.
+	// Devuelve 2 si el lexer encuentra un error, como haría un error de sintaxis
+	int parse_dump_tokens(char *input, t_read_line read_line, int interactive, const char *filename, int line) {
+		t_lexer	lexer;
+		int		result = 0;
+
+		lexer_init(&lexer, input, read_line, interactive, line);
+
+		while (1) {
+			t_token *token = lexer_next(&lexer);
+			t_token_type type = token->type;
+
+			token_dump(token);
+			if (type == TOKEN_ERROR) {
+				syntax_error_print(filename, token->text, token->line);
+				result = 2;
+			}
+			token_free(token);
+			if (type == TOKEN_ERROR || type == TOKEN_EOF) break;
+		}
+
+		fflush(stdout);
+		lexer_free(&lexer);
+		return (result);
 	}
 
 #pragma endregion

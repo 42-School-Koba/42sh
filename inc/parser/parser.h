@@ -7,31 +7,10 @@
 
 #pragma endregion
 
-#pragma region "Variables"
-
-	#pragma region "Structures"
-
-		typedef struct e_parser {
-			t_lexer	lexer;
-			t_token	*prev_token;
-			t_token	*token;
-			int		interactive;
-		} t_parser;
-
-	#pragma endregion
-
-	extern t_parser *g_parser;
-
-#pragma endregion
-
 #pragma region "Methods"
 
-	void	syntax_error(int type, const char *msg);
-	t_token	*token_advance();
-
-	t_ast	*sub_parse(int type, char *content);
-	t_ast	*parse_simple_command();
-	t_ast	*parse_list();
-	t_ast	*parse(char *input, t_callback callback, int interactive, char *filename, int line);
+	t_ast	*parse(char *input, t_read_line read_line, int interactive, const char *filename, int line);
+	int		parse_dump_tokens(char *input, t_read_line read_line, int interactive, const char *filename, int line);
+	void	syntax_error_print(const char *filename, const char *message, int line);
 
 #pragma endregion

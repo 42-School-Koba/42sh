@@ -25,6 +25,8 @@
 #					dar los mismos mensajes de error de sintaxis y salir con 2.
 #		salida		Comparación completa con bash: stdout, stderr, código de salida
 #					y ficheros creados en el directorio de trabajo.
+#		tokens		Volcado de tokens de 42sh (SH42_DEBUG_TOKENS) comparado con el que
+#					se escribe en el propio caso, detrás de una línea "@@". No usa bash.
 #
 # Modos:
 #		c		42sh -c '<cuerpo>' (por defecto)
@@ -98,7 +100,7 @@
 
 		(
 			cd "$dir" || exit 99
-			local -a envv=(env -i PATH="$PATH" HOME="$dir" TERM=dumb LANG=C.UTF-8 LC_ALL=C.UTF-8)
+			local -a envv=(env -i PATH="$PATH" HOME="$dir" TERM=dumb LANG=C.UTF-8 LC_ALL=C.UTF-8 ${EXTRA_ENV:+"$EXTRA_ENV"})
 			case "$mode" in
 				c)		timeout -s KILL "$TIMEOUT" "${envv[@]}" "$@" "${check[@]}" -c "$(cat ../caso.sh)" < /dev/null ;;
 				script)	cp ../caso.sh caso.sh && timeout -s KILL "$TIMEOUT" "${envv[@]}" "$@" "${check[@]}" caso.sh < /dev/null; rm -f caso.sh ;;
@@ -158,6 +160,13 @@
 		local case_dir="$TMP_ROOT/$(basename "$file" .txt)-$index"
 		mkdir -p "$case_dir/bash" "$case_dir/42sh"
 
+		local expected_dump=""
+		if [[ "$kind" == "tokens" ]]; then
+			expected_dump="${body#*$'\n'@@$'\n'}"
+			[[ "$body" == *$'\n'@@ ]] && expected_dump=""
+			body="${body%%$'\n'@@*}"
+		fi
+
 		if [[ -n "$gen" ]]; then
 			"$BASH_REF" -c "$body" > "$case_dir/caso.sh"
 		else
@@ -165,11 +174,25 @@
 			[[ "$mode" != "c" ]] && printf '\n' >> "$case_dir/caso.sh"
 		fi
 
-		run_shell "$case_dir/42sh" "$mode" run "$SH42"
+		if [[ "$kind" == "tokens" ]]; then
+			EXTRA_ENV="SH42_DEBUG_TOKENS=1" run_shell "$case_dir/42sh" "$mode" run "$SH42"
+		else
+			run_shell "$case_dir/42sh" "$mode" run "$SH42"
+		fi
 		local problem
 		if problem="$(memory_problem "$case_dir/42sh")"; then
 			sed 's/^/42sh stderr: /' "$case_dir/42sh.err" | head -40 > "$case_dir/diff"
 			report fail "$file" "$desc" "$problem" "$case_dir"
+			return
+		fi
+
+		if [[ "$kind" == "tokens" ]]; then
+			printf '%s\n' "$expected_dump" > "$case_dir/esperado"
+			if ! diff -u --label esperado --label 42sh "$case_dir/esperado" "$case_dir/42sh.out" > "$case_dir/diff"; then
+				report fail "$file" "$desc" "tokens distintos" "$case_dir"
+				return
+			fi
+			report ok
 			return
 		fi
 
@@ -243,7 +266,7 @@
 					local kind="" mode="c" gen="" word
 					for word in $spec; do
 						case "$word" in
-							sintaxis|salida)	kind="$word" ;;
+							sintaxis|salida|tokens)	kind="$word" ;;
 							c|script|stdin)		mode="$word" ;;
 							gen)				gen=1 ;;
 							*)					echo "$file: cabecera no válida: $header" >&2; exit 2 ;;

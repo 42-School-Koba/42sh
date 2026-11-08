@@ -1,0 +1,406 @@
+#pragma region "Includes"
+
+	#include "parser/lexer.h"
+	#include "internal/alias.h"
+	#include "internal/shell.h"
+
+	#include <ctype.h>
+	#include <stdlib.h>
+	#include <string.h>
+
+#pragma endregion
+
+#pragma region "Initialize"
+
+	#pragma region "Init"
+
+		// first_line pasa a ser del lexer. read_line da las líneas siguientes cuando hacen falta
+		void lexer_init(t_lexer *lexer, char *first_line, t_read_line read_line, int interactive, int line) {
+			memset(lexer, 0, sizeof(t_lexer));
+			lexer->read_line = read_line;
+			lexer->interactive = interactive;
+			lexer->line = line;
+			lexer->last_type = TOKEN_NEWLINE;
+			lexer->before_last_type = TOKEN_NEWLINE;
+			lexer->command_position = 1;
+
+			if (first_line && *first_line) {
+				t_input *input = lex_alloc(sizeof(t_input));
+				input->value = first_line;
+				input->len = strlen(first_line);
+				input->position = 0;
+				input->alias = NULL;
+				input->alias_blank = 0;
+				input->next = NULL;
+				lexer->input = input;
+			} else {
+				free(first_line);
+			}
+		}
+
+	#pragma endregion
+
+	#pragma region "Free"
+
+		void lexer_free(t_lexer *lexer) {
+			while (lexer->input) {
+				t_input *next = lexer->input->next;
+				free(lexer->input->value);
+				free(lexer->input->alias);
+				free(lexer->input);
+				lexer->input = next;
+			}
+
+			text_free(&lexer->record);
+			free(lexer->error);
+			lexer->error = NULL;
+		}
+
+	#pragma endregion
+
+#pragma endregion
+
+#pragma region "Classify"
+
+	#pragma region "Plain Word"
+
+		// Texto de una palabra que es un único literal sin comillas ni expansiones, o NULL
+		static const char *plain_text(const t_token *token) {
+			const t_part *part = token->parts;
+
+			if (token->flags & TOKEN_FLAG_QUOTED) return (NULL);
+			if (!part || part->next || part->type != PART_LITERAL || part->quote != QUOTE_NONE) return (NULL);
+			return (part->value);
+		}
+
+	#pragma endregion
+
+	#pragma region "IO Number"
+
+		// 2 en 2>f y {fd} en {fd}>f, solo pegados a < o >
+		static t_token_type io_type(t_lexer *lexer, const char *text) {
+			int next = lex_peek(lexer);
+			if (!text || lexer->redirect_target || (next != '<' && next != '>')) return (TOKEN_WORD);
+
+			size_t i = 0;
+			while (isdigit((unsigned char)text[i])) i++;
+			if (i && !text[i]) return (TOKEN_IO_NUMBER);
+
+			size_t len = strlen(text);
+			if (len < 3 || text[0] != '{' || text[len - 1] != '}') return (TOKEN_WORD);
+			if (!isalpha((unsigned char)text[1]) && text[1] != '_') return (TOKEN_WORD);
+			for (i = 2; i < len - 1; ++i) {
+				if (!isalnum((unsigned char)text[i]) && text[i] != '_') return (TOKEN_WORD);
+			}
+			return (TOKEN_IO_VARNAME);
+		}
+
+	#pragma endregion
+
+	#pragma region "Assignment"
+
+		// nombre=, nombre+= y nombre[índice]= al principio de la palabra, sin comillas en el nombre
+		static int is_assignment(const char *text) {
+			size_t i = 0;
+
+			if (!isalpha((unsigned char)text[0]) && text[0] != '_') return (0);
+			while (isalnum((unsigned char)text[i]) || text[i] == '_') i++;
+
+			if (text[i] == '[') {
+				int depth = 0;
+				while (text[i]) {
+					if (text[i] == '[') depth++;
+					if (text[i] == ']' && --depth == 0) break;
+					i++;
+				}
+				if (text[i] != ']') return (0);
+				i++;
+			}
+
+			if (text[i] == '+') i++;
+			return (text[i] == '=');
+		}
+
+	#pragma endregion
+
+	#pragma region "Reserved"
+
+		typedef struct s_reserved {
+			const char		*word;
+			t_token_type	type;
+		} t_reserved;
+
+		static const t_reserved g_reserved[] = {
+			{ "if", TOKEN_IF },				{ "then", TOKEN_THEN },			{ "else", TOKEN_ELSE },
+			{ "elif", TOKEN_ELIF },			{ "fi", TOKEN_FI },				{ "do", TOKEN_DO },
+			{ "done", TOKEN_DONE },			{ "case", TOKEN_CASE },			{ "esac", TOKEN_ESAC },
+			{ "while", TOKEN_WHILE },		{ "until", TOKEN_UNTIL },		{ "for", TOKEN_FOR },
+			{ "select", TOKEN_SELECT },		{ "in", TOKEN_IN },				{ "function", TOKEN_FUNCTION },
+			{ "time", TOKEN_TIME },			{ "coproc", TOKEN_COPROC },		{ "{", TOKEN_LBRACE },
+			{ "}", TOKEN_RBRACE },			{ "!", TOKEN_BANG },			{ "[[", TOKEN_DLBRACKET },
+			{ NULL, TOKEN_WORD },
+		};
+
+		static t_token_type reserved_lookup(const char *text) {
+			for (int i = 0; g_reserved[i].word; ++i) {
+				if (!strcmp(g_reserved[i].word, text)) return (g_reserved[i].type);
+			}
+
+			return (TOKEN_WORD);
+		}
+
+		// Una palabra reservada solo lo es como primera palabra de un comando, sin asignaciones ni
+		// redirecciones delante. Además, in y do valen como tercera palabra de for, select y case,
+		// cualquiera vale como cuerpo de function nombre, y en los patrones de case solo esac es reservada
+		static t_token_type reserved_type(t_lexer *lexer, const char *text) {
+			if (!text || lexer->redirect_target) return (TOKEN_WORD);
+
+			t_token_type type = reserved_lookup(text);
+			if (type == TOKEN_WORD) return (TOKEN_WORD);
+
+			int third_word = (lexer->last_type == TOKEN_WORD);
+			int after_name = (lexer->before_last_type == TOKEN_FOR || lexer->before_last_type == TOKEN_SELECT);
+
+			if (lexer->case_pattern && type == TOKEN_ESAC)	return (TOKEN_ESAC);
+			if (lexer->case_pattern)				return (TOKEN_WORD);
+			if (type == TOKEN_IN && third_word && (after_name || lexer->before_last_type == TOKEN_CASE)) return (TOKEN_IN);
+			if (type == TOKEN_DO && third_word && after_name)	return (TOKEN_DO);
+			if (third_word && lexer->before_last_type == TOKEN_FUNCTION && type != TOKEN_IN)	return (type);
+			if (type == TOKEN_IN)					return (TOKEN_WORD);
+			if (lexer->command_position && !lexer->prefix_seen)	return (type);
+
+			return (TOKEN_WORD);
+		}
+
+	#pragma endregion
+
+	#pragma region "Alias"
+
+		// Devuelve 1 si la palabra era un alias y su valor ya está en la entrada
+		static int expand_alias(t_lexer *lexer, const char *text) {
+			if (!text || !shell.options.expand_aliases) return (0);
+			if (lexer->redirect_target || lexer->case_pattern) return (0);
+			if (!lexer->command_position && !lexer->alias_next) return (0);
+			if (lex_alias_active(lexer, text)) return (0);
+
+			const char *value = alias_get_value(text);
+			if (!value) return (0);
+
+			lex_push_alias(lexer, text, value);
+			lexer->alias_next = 0;
+			return (1);
+		}
+
+	#pragma endregion
+
+#pragma endregion
+
+#pragma region "Position"
+
+	// Actualiza lo que puede ser la siguiente palabra a partir del token que se acaba de leer
+	static void update_position(t_lexer *lexer, const t_token *token) {
+		t_token_type type = token->type;
+		int after_case = (type == TOKEN_IN && lexer->before_last_type == TOKEN_CASE);
+
+		if (type != TOKEN_IO_NUMBER && type != TOKEN_IO_VARNAME) {
+			lexer->before_last_type = lexer->last_type;
+			lexer->last_type = type;
+		}
+
+		switch (type) {
+			case TOKEN_WORD:
+				lexer->alias_next = 0;
+				if (lexer->redirect_target) {
+					lexer->redirect_target = 0;
+					if (lexer->command_position) lexer->prefix_seen = 1;
+				} else if (lexer->command_position && (token->flags & TOKEN_FLAG_ASSIGNMENT)) {
+					lexer->prefix_seen = 1;
+				} else {
+					lexer->command_position = 0;
+					lexer->prefix_seen = 0;
+				}
+				return;
+
+			case TOKEN_IO_NUMBER: case TOKEN_IO_VARNAME:
+				return;
+
+			case TOKEN_LESS: case TOKEN_GREAT: case TOKEN_DGREAT: case TOKEN_CLOBBER: case TOKEN_LESSGREAT:
+			case TOKEN_DLESS: case TOKEN_DLESSDASH: case TOKEN_TLESS: case TOKEN_LESSAND: case TOKEN_GREATAND:
+			case TOKEN_AND_GREAT: case TOKEN_AND_DGREAT:
+				lexer->redirect_target = 1;
+				return;
+
+			// En los patrones de case, ( y | no cambian de contexto y ) da paso a los comandos
+			case TOKEN_LPAREN: case TOKEN_PIPE: case TOKEN_NEWLINE:
+				if (lexer->case_pattern) return;
+				break;
+			case TOKEN_RPAREN:
+				lexer->case_pattern = 0;
+				break;
+			case TOKEN_DSEMI: case TOKEN_SEMI_AMP: case TOKEN_DSEMI_AMP:
+				lexer->case_pattern = 1;
+				break;
+			case TOKEN_IN:
+				if (after_case) lexer->case_pattern = 1;
+				lexer->command_position = 0;
+				return;
+			case TOKEN_ESAC:
+				lexer->case_pattern = 0;
+				lexer->command_position = 0;
+				return;
+
+			// Detrás de estas palabras viene un nombre, una palabra o un operador, no un comando
+			case TOKEN_FI: case TOKEN_DONE: case TOKEN_RBRACE: case TOKEN_DRBRACKET: case TOKEN_ARITH_COMMAND:
+			case TOKEN_CASE: case TOKEN_FOR: case TOKEN_SELECT: case TOKEN_FUNCTION:
+				lexer->command_position = 0;
+				lexer->prefix_seen = 0;
+				return;
+
+			default:
+				break;
+		}
+
+		lexer->command_position = 1;
+		lexer->prefix_seen = 0;
+	}
+
+#pragma endregion
+
+#pragma region "Next"
+
+	#pragma region "Skip"
+
+		// Blancos y comentarios entre tokens. El comentario llega hasta el salto de línea, que no
+		// consume, y en él no hay continuaciones
+		static void skip_blanks_and_comments(t_lexer *lexer) {
+			int comments = (!lexer->interactive || shell.options.interactive_comments);
+
+			while (1) {
+				int c = lex_peek(lexer);
+				if (c == ' ' || c == '\t') {
+					lex_advance(lexer);
+					continue;
+				}
+				if (c != '#' || !comments) return;
+
+				while ((c = lex_peek_raw(lexer)) != '\n' && c != LEX_END)
+					lex_advance(lexer);
+			}
+		}
+
+	#pragma endregion
+
+	#pragma region "Arithmetic Command"
+
+		// (( expr )) en posición de comando. Si no cierra como )), lo leído vuelve a la entrada
+		// y queda un ( seguido de un subshell: ((echo a); (echo b))
+		static t_token *arithmetic_command(t_lexer *lexer, int *failed) {
+			t_text	content = {0};
+			int		line = lexer->line;
+
+			*failed = 0;
+			lex_take(lexer);
+			lex_take(lexer);
+
+			int result = scan_arithmetic_body(lexer, &content, line);
+			if (result < 0) {
+				*failed = 1;
+				return (text_free(&content), NULL);
+			}
+			if (result > 0) {
+				text_free(&content);
+				lex_unread(lexer, 0, line);
+				return (NULL);
+			}
+
+			size_t	len = content.len;
+			t_part	*part = lex_alloc(sizeof(t_part));
+			part->type = PART_ARITHMETIC;
+			part->quote = QUOTE_NONE;
+			part->value = text_take(&content);
+			part->len = len;
+			part->next = NULL;
+
+			t_token *token = token_new(lexer, TOKEN_ARITH_COMMAND, line);
+			token->parts = part;
+			return (token);
+		}
+
+	#pragma endregion
+
+	#pragma region "Error Token"
+
+		static t_token *error_token(t_lexer *lexer) {
+			text_free(&lexer->record);
+
+			t_token *token = token_new(lexer, TOKEN_ERROR, lexer->error_line);
+			free(token->text);
+			token->text = lexer->error;
+			lexer->error = NULL;
+
+			return (token);
+		}
+
+	#pragma endregion
+
+	#pragma region "Read Token"
+
+		static t_token *read_token(t_lexer *lexer) {
+			int c = lex_peek(lexer);
+			int failed = 0;
+
+			if (c == LEX_END) {
+				int line = lexer->line;
+				if (lexer->input_read && !lexer->ends_in_newline) line++;
+				return (token_new(lexer, TOKEN_EOF, line));
+			}
+
+			t_token *token = NULL;
+			int arithmetic = (c == '(' && lex_peek_at(lexer, 1) == '(');
+			if (arithmetic && lexer->command_position && !lexer->prefix_seen && !lexer->case_pattern)
+				token = arithmetic_command(lexer, &failed);
+			if (!token && !failed) token = lex_operator(lexer);
+			if (!token && !failed) token = lex_word(lexer);
+
+			return (token);
+		}
+
+	#pragma endregion
+
+	#pragma region "Next"
+
+		// Devuelve el siguiente token. Los alias se sustituyen aquí mismo: su valor se mete en
+		// la entrada y se sigue leyendo
+		t_token *lexer_next(t_lexer *lexer) {
+			while (1) {
+				skip_blanks_and_comments(lexer);
+
+				lexer->record.len = 0;
+				lexer->recording = 1;
+				t_token *token = read_token(lexer);
+				lexer->recording = 0;
+
+				if (!token) return (error_token(lexer));
+
+				if (token->type == TOKEN_WORD) {
+					const char *text = plain_text(token);
+					t_token_type type = io_type(lexer, text);
+
+					if (type == TOKEN_WORD) type = reserved_type(lexer, text);
+					if (type == TOKEN_WORD && expand_alias(lexer, text)) {
+						token_free(token);
+						continue;
+					}
+					if (type == TOKEN_WORD && !lexer->redirect_target && lexer->command_position && is_assignment(token->text))
+						token->flags |= TOKEN_FLAG_ASSIGNMENT;
+					token->type = type;
+				}
+
+				update_position(lexer, token);
+				return (token);
+			}
+		}
+
+	#pragma endregion
+
+#pragma endregion

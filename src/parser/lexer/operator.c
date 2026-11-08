@@ -1,85 +1,83 @@
 #pragma region "Includes"
 
 	#include "parser/lexer.h"
-	#include "utils/utils.h"
+
+	#include <string.h>
+
+#pragma endregion
+
+#pragma region "Table"
+
+	typedef struct s_operator {
+		const char		*text;
+		t_token_type	type;
+	} t_operator;
+
+	// Ordenada de mayor a menor longitud: gana siempre la coincidencia más larga
+	static const t_operator g_operators[] = {
+		{ "<<<",	TOKEN_TLESS },
+		{ "<<-",	TOKEN_DLESSDASH },
+		{ "&>>",	TOKEN_AND_DGREAT },
+		{ ";;&",	TOKEN_DSEMI_AMP },
+		{ "<<",		TOKEN_DLESS },
+		{ ">>",		TOKEN_DGREAT },
+		{ "<&",		TOKEN_LESSAND },
+		{ ">&",		TOKEN_GREATAND },
+		{ "<>",		TOKEN_LESSGREAT },
+		{ ">|",		TOKEN_CLOBBER },
+		{ "&&",		TOKEN_AND_IF },
+		{ "||",		TOKEN_OR_IF },
+		{ "|&",		TOKEN_PIPE_AMP },
+		{ ";;",		TOKEN_DSEMI },
+		{ ";&",		TOKEN_SEMI_AMP },
+		{ "&>",		TOKEN_AND_GREAT },
+		{ "<",		TOKEN_LESS },
+		{ ">",		TOKEN_GREAT },
+		{ "&",		TOKEN_AMP },
+		{ "|",		TOKEN_PIPE },
+		{ ";",		TOKEN_SEMI },
+		{ "(",		TOKEN_LPAREN },
+		{ ")",		TOKEN_RPAREN },
+		{ "\n",		TOKEN_NEWLINE },
+		{ NULL,		TOKEN_EOF },
+	};
+
+#pragma endregion
+
+#pragma region "Metachar"
+
+	// Caracteres que terminan una palabra sin comillas
+	int lex_is_metachar(int c) {
+		return (c == LEX_END || (c && strchr(" \t\n;&|()<>", c)));
+	}
 
 #pragma endregion
 
 #pragma region "Operator"
 
-	t_token *operator(t_lexer *lexer) {
-		int			line = (lexer->input == lexer->user_buffer) ? lexer->line : -1;
-		char		*full_line = (lexer->input) ? ft_strdup(lexer->input->value) : NULL;
-		char		c = peek(lexer, 0);
-		
-		t_segment *segment = segment_new(NULL);
+	// Devuelve el operador que empieza en el cursor, o NULL si no hay ninguno.
+	// <( y >( no son operadores: empiezan una palabra con sustitución de procesos
+	t_token *lex_operator(t_lexer *lexer) {
+		int c = lex_peek(lexer);
+		if ((c == '<' || c == '>') && lex_peek_at(lexer, 1) == '(') return (NULL);
 
-		if (c == '&' && peek(lexer, 1) == '&') {
-			segment_append(segment, advance(lexer));
-			segment_append(segment, advance(lexer));
-			if (!lexer->input || ft_isspace_s(lexer->input->value + lexer->input->position)) lexer->append_inline = 2;
-			return (token_create(lexer, TOKEN_AND, segment, line, full_line));
-		}
-		if (c == '&') {
-			segment_append(segment, advance(lexer));
-			if (!lexer->input || ft_isspace_s(lexer->input->value + lexer->input->position)) lexer->append_inline = 2;
-			return (token_create(lexer, TOKEN_BACKGROUND, segment, line, full_line));
-		}
+		for (int i = 0; g_operators[i].text; ++i) {
+			const char	*text = g_operators[i].text;
+			size_t		len = strlen(text);
+			size_t		matched = 0;
 
-		if (c == '|' && peek(lexer, 1) == '|') {
-			segment_append(segment, advance(lexer));
-			segment_append(segment, advance(lexer));
-			if (!lexer->input || ft_isspace_s(lexer->input->value + lexer->input->position)) lexer->append_inline = 2;
-			return (token_create(lexer, TOKEN_OR, segment, line, full_line));
-		}
-		if (c == '|' && peek(lexer, 1) == '&') {
-			segment_append(segment, advance(lexer));
-			segment_append(segment, advance(lexer));
-			if (!lexer->input || ft_isspace_s(lexer->input->value + lexer->input->position)) lexer->append_inline = 2;
-			return (token_create(lexer, TOKEN_PIPE_ALL, segment, line, full_line));
-		}
-		if (c == '|') {
-			segment_append(segment, advance(lexer));
-			if (!lexer->input || ft_isspace_s(lexer->input->value + lexer->input->position)) lexer->append_inline = 2;
-			return (token_create(lexer, TOKEN_PIPE, segment, line, full_line));
+			while (matched < len && lex_peek_at(lexer, matched) == (unsigned char)text[matched]) matched++;
+			if (matched < len) continue;
+
+			int line = lexer->line;
+			for (size_t j = 0; j < len; ++j) {
+				lex_peek(lexer);
+				lex_advance(lexer);
+			}
+			return (token_new(lexer, g_operators[i].type, line));
 		}
 
-		if (c == ';' && peek(lexer, 1) == ';' && peek(lexer, 1) == '&') {
-			segment_append(segment, advance(lexer));
-			segment_append(segment, advance(lexer));
-			segment_append(segment, advance(lexer));
-			return (token_create(lexer, TOKEN_CONTINUE, segment, line, full_line));
-		}
-		if (c == ';' && peek(lexer, 1) == '&') {
-			segment_append(segment, advance(lexer));
-			segment_append(segment, advance(lexer));
-			return (token_create(lexer, TOKEN_FALLTHROUGH, segment, line, full_line));
-		}
-		if (c == ';' && peek(lexer, 1) == ';') {
-			segment_append(segment, advance(lexer));
-			segment_append(segment, advance(lexer));
-			return (token_create(lexer, TOKEN_TERMINATOR, segment, line, full_line));
-		}
-		if (c == ';') {
-			segment_append(segment, advance(lexer));
-			return (token_create(lexer, TOKEN_SEMICOLON, segment, line, full_line));
-		}
-
-		free(full_line);
-		segment_free(segment);
 		return (NULL);
 	}
 
 #pragma endregion
-
-// OPERATOR
-//
-// &		background
-// &&		and
-// ||		or
-// |		pipe
-// ;		semicolon
-// #		comentario
-// ;;		case terminator
-// ;&		case fallthrough
-// ;;&		case continue

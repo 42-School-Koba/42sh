@@ -1,8 +1,3 @@
-// Sintax tests
-//
-//	alias echo=date c=lala d=lolo b='lele ' f=lili g=h h='j b d ' j='h'
-//	c ; d ; (g) d d | f $(( (b) $(echo `b g` $((b * 3)) ) + $(b b 3 | wc -l) )) || d
-
 #pragma region "Includes"
 
 	#include "terminal/terminal.h"
@@ -15,80 +10,121 @@
 
 #pragma endregion
 
-#pragma region "Variables"
+#pragma region "Sources"
 
-	static int fd;
+	// El lexer pide las líneas de una en una, cuando las necesita. Cada una conserva su '\n',
+	// salvo la última de una cadena o de un fichero que no lo tenga
 
-#pragma endregion
+	static const char	*g_string;			// -c y eval
+	static size_t		g_offset;
+	static int			g_fd = -1;			// scripts y stdin
+	static t_text		g_full_input;		// texto completo de la orden en modo interactivo
 
-#pragma region "More Input"
+	#pragma region "String"
 
-	static char *more_input() {
-		char *input = NULL;
+		static char *read_string_line(void) {
+			if (!g_string || !g_string[g_offset]) return (NULL);
 
-		if (shell.mode == MD_INTERACTIVE && !shell.is_eval) {
-			input = readinput(prompt_PS2);
-		} else {
-			input = get_next_line(fd);
-			if (shell.options.histexpand) expand_history(&input, 0);
+			const char	*start = g_string + g_offset;
+			const char	*newline = strchr(start, '\n');
+			size_t		len = strlen(start);
+
+			if (newline) len = (size_t)(newline - start) + 1;
+			char *line = lex_alloc(len + 1);
+
+			memcpy(line, start, len);
+			line[len] = '\0';
+			g_offset += len;
+
+			return (line);
 		}
 
-		if (terminal.signal == 2) {
+	#pragma endregion
+
+	#pragma region "File"
+
+		static char *read_fd_line(void) {
+			char *line = get_next_line(g_fd);
+
+			if (line && shell.options.histexpand) expand_history(&line, 0);
+			return (line);
+		}
+
+	#pragma endregion
+
+	#pragma region "Interactive"
+
+		// readinput devuelve la línea sin '\n'. Se le añade para que el lexer vea el final de línea
+		static char *with_newline(char *input) {
+			size_t	len = strlen(input);
+			char	*line = lex_alloc(len + 2);
+
+			memcpy(line, input, len);
+			line[len] = '\n';
+			line[len + 1] = '\0';
 			free(input);
-			return (NULL);
+
+			return (line);
 		}
 
-		return (input);
-	}
+		static char *read_interactive_line(void) {
+			char *input = readinput(prompt_PS2);
+
+			if (terminal.signal == 2) {
+				free(input);
+				return (NULL);
+			}
+			if (!input) return (NULL);
+
+			text_append_char(&g_full_input, '\n');
+			text_append(&g_full_input, input, strlen(input));
+			return (with_newline(input));
+		}
+
+	#pragma endregion
 
 #pragma endregion
 
 #pragma region "No Interactive"
 
+	// -c, eval, un script o stdin. Se lee la entrada entera, como hacía el parser anterior
 	int no_interactive_input(char *value) {
-		char *filename = NULL;
-		fd = STDIN_FILENO;
+		const char	*filename = NULL;
+		t_read_line	read_line = read_fd_line;
+		int			from_file = 0;
 
-		if (shell.mode == MD_FILE) {
-			if (value) fd = open(value, O_RDONLY);
-			if (!value || fd == -1) {
-				// error
+		if (shell.mode == MD_ARGUMENT || shell.is_eval) {
+			if (!value) {
+				shell.is_eval = 0;
+				return (1);
+			}
+			g_string = value;
+			g_offset = 0;
+			read_line = read_string_line;
+		} else if (shell.mode == MD_FILE) {
+			if (!value || (g_fd = open(value, O_RDONLY)) == -1) {
 				shell.is_eval = 0;
 				return (1);
 			}
 			filename = value;
+			from_file = 1;
+		} else {
+			g_fd = STDIN_FILENO;
 		}
 
-		if (shell.mode == MD_ARGUMENT || shell.is_eval) {
-			int fd_pipe[2];
-			if (!value || pipe(fd_pipe) == -1) {
-				// error
-				shell.is_eval = 0;
-				return (1);
-			}
-			fd = fd_pipe[0];
-			write(fd_pipe[1], value, ft_strlen(value));
-			close(fd_pipe[1]);
+		char *first_line = read_line();
+		if (getenv("SH42_DEBUG_TOKENS")) {
+			int result = parse_dump_tokens(first_line, read_line, 0, filename, 1);
+			if (result) shell.exit_code = result;
+		} else if (first_line) {
+			shell.ast = parse(first_line, read_line, 0, filename, 1);
+			if (getenv("SH42_DEBUG_AST")) ast_print(shell.ast);
 		}
 
-		char *input = get_next_line(fd);
-		if (!input) {
-			// error
-			if (shell.mode != MD_STDIN) close(fd);
-			shell.is_eval = 0;
-			return (1);
-		}
-
-		if (shell.options.histexpand) expand_history(&input, 0);
-
-		shell.ast = parse(input, more_input, 0, filename, 1);
-		if (shell.mode != MD_STDIN) close(fd);
-
-		if (getenv("SH42_DEBUG_AST")) {
-			ast_print(shell.ast);
-			printf("\n");
-		}
-
+		if (from_file) close(g_fd);
+		g_fd = -1;
+		g_string = NULL;
+		terminal.input = ft_strdup("");
 		shell.is_eval = 0;
 		return (0);
 	}
@@ -98,17 +134,17 @@
 #pragma region "Interactive"
 
 	int interactive_input() {
-		char *input = NULL;
-
 		prompt_set(PS1, NULL);
-		input = readinput(prompt_PS1);
-		if (!input)							return(1);
-		if (ft_isspace_s(input))			return(free(input), 0);
+		char *input = readinput(prompt_PS1);
+		if (!input)					return (1);
+		if (ft_isspace_s(input))	return (free(input), 0);
 
-		shell.ast = parse(input, more_input, 1, NULL, 1);
+		text_append(&g_full_input, input, strlen(input));
+		shell.ast = parse(with_newline(input), read_interactive_line, 1, NULL, 1);
 
-		// ast_print(shell.ast);
-		// printf("\n");
+		char *full_input = text_take(&g_full_input);
+		history_add(full_input, 0);
+		terminal.input = full_input;
 
 		return (0);
 	}

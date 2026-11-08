@@ -2,138 +2,398 @@
 
 	#include "parser/lexer.h"
 	#include "internal/shell.h"
-	#include "utils/utils.h"
+
+	#include <ctype.h>
+	#include <stdlib.h>
+	#include <string.h>
 
 #pragma endregion
 
-#pragma region "Expand Alias"
+#pragma region "Word Builder"
 
-	static int expand_alias(t_lexer *lexer, char *alias_name) {
-		if (!alias_name || !lexer->can_expand_alias || !shell.options.expand_aliases) return (0);
+	// Construye la lista de segmentos de una palabra. Los caracteres literales seguidos con el
+	// mismo entrecomillado se juntan en un único segmento
+	typedef struct s_word {
+		t_part		*head;
+		t_part		*tail;
+		int			flags;
+		t_text		pending;			// literal en construcción
+		t_quote		pending_quote;
+		int			pending_active;
+		int			has_empty;			// hubo "" o '' sin texto
+		t_quote		empty_quote;
+	} t_word;
 
-		t_buff *buffer = lexer->input;
-		while (buffer) {
-			if (buffer->alias_name && !strcmp(buffer->alias_name, alias_name)) return (0);
-			buffer = buffer->next;
+	#pragma region "Add Part"
+
+		static void word_add_part(t_word *word, t_part_type type, t_quote quote, t_text *content) {
+			size_t	len = content->len;
+			t_part	*part = lex_alloc(sizeof(t_part));
+
+			part->type = type;
+			part->quote = quote;
+			part->value = text_take(content);
+			part->len = len;
+			part->next = NULL;
+
+			if (word->tail)	word->tail->next = part;
+			else			word->head = part;
+			word->tail = part;
 		}
 
-		if (!alias_get_value(alias_name)) return (0);
-		
-		return (1);
-	}
+	#pragma endregion
 
-#pragma endregion
+	#pragma region "Flush"
 
-#pragma region "Return Word"
+		// Un literal vacío no se guarda: solo hace falta si la palabra entera queda vacía
+		static void word_flush(t_word *word) {
+			if (!word->pending_active) return;
 
-	t_token *return_word(t_lexer *lexer, t_segment *segment, char *full_line, int line) {
-		if (!segment) return (NULL);
-
-		if (!segment->string.len && !segment->quoted) {
-			free(full_line);
-			segment_free(segment);
-			if (is_operator(peek(lexer, 0))) return (token_create(lexer, TOKEN_EOF, NULL, lexer->line + 1, NULL));;
-			return (token_get(lexer));
+			word->pending_active = 0;
+			if (word->pending.len) word_add_part(word, PART_LITERAL, word->pending_quote, &word->pending);
 		}
 
-		char *value = segment_last_value(segment);
+	#pragma endregion
 
-		if (expand_alias(lexer, value)) {
-			char *alias_content = alias_get_value(value);
-			if (alias_content) {
-				int expand_next = 0;
-				if (*alias_content) expand_next = isspace(alias_content[ft_strlen(alias_content) - 1]);
-				buffer_push(lexer, alias_content, value);
-				segment_free(segment);
-				free(full_line);
-				t_token *token = token_get(lexer);
-				lexer->can_expand_alias = expand_next;
-				return (token);
+	#pragma region "Add Char"
+
+		static void word_add_char(t_word *word, t_quote quote, char c) {
+			if (word->pending_active && word->pending_quote != quote) word_flush(word);
+
+			word->pending_active = 1;
+			word->pending_quote = quote;
+			text_append_char(&word->pending, c);
+		}
+
+		static void word_add_text(t_word *word, t_quote quote, const t_text *text) {
+			for (size_t i = 0; i < text->len; ++i) word_add_char(word, quote, text->value[i]);
+		}
+
+	#pragma endregion
+
+	#pragma region "Add Empty"
+
+		// "" y '' cuentan como palabra aunque no tengan texto. Si al final no hay ningún otro
+		// segmento, la palabra se queda con un literal vacío entrecomillado
+		static void word_add_empty(t_word *word, t_quote quote) {
+			word->has_empty = 1;
+			word->empty_quote = quote;
+			if (word->pending_active && word->pending_quote == quote) return;
+
+			word_flush(word);
+			word->pending_active = 1;
+			word->pending_quote = quote;
+		}
+
+	#pragma endregion
+
+	#pragma region "Add Expansion"
+
+		static void word_add_expansion(t_word *word, t_part_type type, t_quote quote, t_text *content) {
+			word_flush(word);
+			word_add_part(word, type, quote, content);
+		}
+
+	#pragma endregion
+
+	#pragma region "Free"
+
+		void part_free(t_part *part) {
+			while (part) {
+				t_part *next = part->next;
+				free(part->value);
+				free(part);
+				part = next;
 			}
 		}
 
-		lexer->can_expand_alias = 0;
-		lexer->command_position = 0;
-		return (token_create(lexer, TOKEN_WORD, segment, line, full_line));
-	}
+		static void word_free(t_word *word) {
+			part_free(word->head);
+			text_free(&word->pending);
+		}
+
+	#pragma endregion
+
+#pragma endregion
+
+#pragma region "Quotes"
+
+	static int scan_dollar(t_lexer *lexer, t_word *word, t_quote quote);
+	static int scan_backtick(t_lexer *lexer, t_word *word, t_quote quote);
+
+	#pragma region "Single"
+
+		static int scan_single(t_lexer *lexer, t_word *word) {
+			int line = lexer->line;
+
+			lex_take(lexer);
+			word->flags |= TOKEN_FLAG_QUOTED;
+			word_add_empty(word, QUOTE_SINGLE);
+
+			while (1) {
+				int c = lex_peek_raw(lexer);
+				if (c == LEX_END)	return (lex_set_error(lexer, "unexpected EOF while looking for matching `''", line));
+
+				lex_advance(lexer);
+				if (c == '\'') return (0);
+				word_add_char(word, QUOTE_SINGLE, c);
+			}
+		}
+
+	#pragma endregion
+
+	#pragma region "Double"
+
+		// Dentro de comillas dobles la barra invertida solo escapa $, `, " y \.
+		// Las expansiones siguen activas y quedan marcadas como entrecomilladas
+		static int scan_double(t_lexer *lexer, t_word *word) {
+			int line = lexer->line;
+
+			lex_take(lexer);
+			word->flags |= TOKEN_FLAG_QUOTED;
+			word_add_empty(word, QUOTE_DOUBLE);
+
+			while (1) {
+				int c = lex_peek(lexer);
+				int error = 0;
+
+				if (c == LEX_END) return (lex_set_error(lexer, "unexpected EOF while looking for matching `\"'", line));
+				if (c == '"') {
+					lex_advance(lexer);
+					word_add_empty(word, QUOTE_DOUBLE);
+					return (0);
+				}
+
+				if (c == '\\') {
+					lex_advance(lexer);
+					int next = lex_peek_raw(lexer);
+					if (next == '$' || next == '`' || next == '"' || next == '\\')	word_add_char(word, QUOTE_DOUBLE, lex_advance(lexer));
+					else															word_add_char(word, QUOTE_DOUBLE, '\\');
+				}
+				else if (c == '$')	error = scan_dollar(lexer, word, QUOTE_DOUBLE);
+				else if (c == '`')	error = scan_backtick(lexer, word, QUOTE_DOUBLE);
+				else				word_add_char(word, QUOTE_DOUBLE, lex_advance(lexer));
+
+				if (error) return (-1);
+			}
+		}
+
+	#pragma endregion
+
+	#pragma region "ANSI-C"
+
+		static int scan_ansi(t_lexer *lexer, t_word *word) {
+			t_text	content = {0};
+			int		line = lexer->line;
+
+			lex_take(lexer);
+			lex_take(lexer);
+			word->flags |= TOKEN_FLAG_QUOTED;
+
+			if (scan_ansi_body(lexer, &content, line)) return (text_free(&content), -1);
+
+			word_add_empty(word, QUOTE_SINGLE);
+			word_add_text(word, QUOTE_SINGLE, &content);
+			text_free(&content);
+			return (0);
+		}
+
+	#pragma endregion
+
+#pragma endregion
+
+#pragma region "Expansions"
+
+	#pragma region "Is Name"
+
+		static int is_name_start(int c) {
+			return (c == '_' || (c > 0 && c < 128 && isalpha(c)));
+		}
+
+		static int is_name_char(int c) {
+			return (c == '_' || (c > 0 && c < 128 && isalnum(c)));
+		}
+
+	#pragma endregion
+
+	#pragma region "Construct"
+
+		// Lee el contenido de una construcción cuya apertura ocupa open_len caracteres
+		static int scan_construct(t_lexer *lexer, t_word *word, int open_len, t_part_type type, t_quote quote, int (*scan_body)(t_lexer *, t_text *, int)) {
+			t_text	content = {0};
+			int		line = lexer->line;
+
+			for (int i = 0; i < open_len; ++i) lex_take(lexer);
+			if (scan_body(lexer, &content, line)) return (text_free(&content), -1);
+
+			word_add_expansion(word, type, quote, &content);
+			return (0);
+		}
+
+	#pragma endregion
+
+	#pragma region "Arithmetic"
+
+		// $((...)). Si resulta no ser aritmética, se devuelve lo leído a la entrada y se vuelve
+		// a leer como $( seguido de un subshell: $((echo a); (echo b))
+		static int scan_arithmetic(t_lexer *lexer, t_word *word, t_quote quote) {
+			t_text	content = {0};
+			size_t	record_start = lexer->record.len;
+			int		line = lexer->line;
+
+			for (int i = 0; i < 3; ++i) lex_take(lexer);
+
+			int result = scan_arithmetic_body(lexer, &content, line);
+			if (result == 0) {
+				word_add_expansion(word, PART_ARITHMETIC, quote, &content);
+				return (0);
+			}
+
+			text_free(&content);
+			if (result < 0) return (-1);
+
+			lex_unread(lexer, record_start, line);
+			lexer->force_command = 1;
+			return (scan_dollar(lexer, word, quote));
+		}
+
+	#pragma endregion
+
+	#pragma region "Parameter"
+
+		// $nombre, $1 y los parámetros especiales. Un $ que no empieza nada es literal
+		static int scan_parameter(t_lexer *lexer, t_word *word, t_quote quote) {
+			t_text	name = {0};
+			int		next = lex_peek_at(lexer, 1);
+
+			if (!is_name_start(next) && !isdigit(next) && !(next > 0 && strchr("@*#?-$!", next))) {
+				word_add_char(word, quote, lex_take(lexer));
+				return (0);
+			}
+
+			lex_take(lexer);
+			if (is_name_start(next)) {
+				while (is_name_char(lex_peek(lexer))) text_append_char(&name, lex_take(lexer));
+			} else {
+				text_append_char(&name, lex_take(lexer));
+			}
+
+			word_add_expansion(word, PART_PARAMETER, quote, &name);
+			return (0);
+		}
+
+	#pragma endregion
+
+	#pragma region "Dollar"
+
+		static int scan_dollar(t_lexer *lexer, t_word *word, t_quote quote) {
+			int next = lex_peek_at(lexer, 1);
+
+			if (quote == QUOTE_NONE && next == '\'') return (scan_ansi(lexer, word));
+			if (quote == QUOTE_NONE && next == '"') {
+				lex_take(lexer);
+				return (scan_double(lexer, word));
+			}
+
+			if (next == '(' && lex_peek_at(lexer, 2) == '(' && !lexer->force_command) return (scan_arithmetic(lexer, word, quote));
+			if (next == '(') {
+				lexer->force_command = 0;
+				return (scan_construct(lexer, word, 2, PART_COMMAND, quote, scan_command_body));
+			}
+			if (next == '{') return (scan_construct(lexer, word, 2, PART_BRACE, quote, scan_brace_body));
+			if (next == '[') return (scan_construct(lexer, word, 2, PART_ARITHMETIC, quote, scan_bracket_body));
+
+			return (scan_parameter(lexer, word, quote));
+		}
+
+	#pragma endregion
+
+	#pragma region "Backtick"
+
+		static int scan_backtick(t_lexer *lexer, t_word *word, t_quote quote) {
+			t_text	content = {0};
+			int		line = lexer->line;
+
+			lex_take(lexer);
+			if (scan_backtick_body(lexer, &content, quote == QUOTE_DOUBLE, line)) return (text_free(&content), -1);
+
+			word_add_expansion(word, PART_BACKTICK, quote, &content);
+			return (0);
+		}
+
+	#pragma endregion
+
+	#pragma region "Extglob"
+
+		// Con extglob, @(a|b) y los demás patrones forman parte de la palabra aunque lleven | o paréntesis
+		static int scan_extglob(t_lexer *lexer, t_word *word) {
+			t_text	content = {0};
+			int		line = lexer->line;
+
+			text_append_char(&content, lex_take(lexer));
+			text_append_char(&content, lex_take(lexer));
+			if (scan_extglob_body(lexer, &content, line)) return (text_free(&content), -1);
+
+			word_add_text(word, QUOTE_NONE, &content);
+			text_free(&content);
+			return (0);
+		}
+
+	#pragma endregion
 
 #pragma endregion
 
 #pragma region "Word"
 
-	t_token *word(t_lexer *lexer) {
-		int		line = (lexer->input == lexer->user_buffer) ? lexer->line : -1;
-		char	*full_line = (lexer->input) ? ft_strdup(lexer->input->value) : NULL;
-		char	c;
-		int		create_new = 0;
+	// Lee una palabra entera con todos sus segmentos. Termina en un metacarácter sin comillas,
+	// salvo <( y >(, que son sustituciones de procesos dentro de la palabra
+	t_token *lex_word(t_lexer *lexer) {
+		t_word	word = {0};
+		int		line = lexer->line;
+		int		extglob = shell.options.extglob;
 
-		t_segment *segment = segment_new(NULL);
+		while (1) {
+			// Solo se mira el carácter siguiente cuando hace falta: mirar más allá del '\n' final
+			// pediría otra línea al usuario
+			int c = lex_peek(lexer);
+			int needs_next = (c == '<' || c == '>' || (extglob && c > 0 && strchr("?*+@!", c)));
+			int next = 0;
+			int error = 0;
 
-		while ((c = peek(lexer, 0))) {
-			if (create_new) {
-				create_new = 0;
-				segment_new(segment);
+			if (needs_next) next = lex_peek_at(lexer, 1);
+			if (c == '<' && next == '(')		error = scan_construct(lexer, &word, 2, PART_PROCESS_IN, QUOTE_NONE, scan_command_body);
+			else if (c == '>' && next == '(')	error = scan_construct(lexer, &word, 2, PART_PROCESS_OUT, QUOTE_NONE, scan_command_body);
+			else if (lex_is_metachar(c))	break;
+			else if (c == '\\') {
+				lex_advance(lexer);
+				if (lex_peek_raw(lexer) == LEX_END) {
+					word_add_char(&word, QUOTE_NONE, '\\');
+				} else {
+					word.flags |= TOKEN_FLAG_QUOTED;
+					word_add_char(&word, QUOTE_SINGLE, lex_advance(lexer));
+				}
 			}
+			else if (c == '\'')				error = scan_single(lexer, &word);
+			else if (c == '"')				error = scan_double(lexer, &word);
+			else if (c == '$')				error = scan_dollar(lexer, &word, QUOTE_NONE);
+			else if (c == '`')				error = scan_backtick(lexer, &word, QUOTE_NONE);
+			else if (extglob && next == '(' && strchr("?*+@!", c))	error = scan_extglob(lexer, &word);
+			else							word_add_char(&word, QUOTE_NONE, lex_advance(lexer));
 
-			if (c == '\'' || c == '"') {
-				if (*segment_last_value(segment)) segment_new(segment);
-				handle_quotes(lexer, segment, 0);
-				if (!is_operator(peek(lexer, 0)) || (peek(lexer, 0) == '{' && !isspace(peek(lexer, 1)) && peek(lexer, 1) != '\0')) segment_new(segment);
-				continue;
+			if (error) {
+				word_free(&word);
+				return (NULL);
 			}
-
-			if (c == '\\' && peek(lexer, 1) == '\n' && peek(lexer, 2) == '\0') {
-				advance(lexer);
-				advance(lexer);
-				lexer->append_inline = 1;
-				lexer_append(lexer);
-				continue;
-			} else if (c == '\\' && peek(lexer, 1) == '\0') {
-				advance(lexer);
-				lexer->append_inline = 1;
-				lexer_append(lexer);
-				continue;
-			} else if (c == '\\') {
-				if (*segment_last_value(segment)) segment_new(segment);
-				advance(lexer);
-				segment_append(segment, advance(lexer));
-				segment_set_quoted(segment, '\'');
-				if (!is_operator(peek(lexer, 0)) || (peek(lexer, 0) == '{' && !isspace(peek(lexer, 1)) && peek(lexer, 1) != '\0')) segment_new(segment);
-				continue;
-			}
-
-			t_token *token = NULL;
-			if (!token) token = variable(lexer);
-			if (!token) token = expansion(lexer);
-			if (token) {
-				if (*segment_last_value(segment)) segment_new(segment);
-				char *value = segment_flatten(token->segment);
-
-				t_segment *curr = segment_last(segment);
-				free(curr->string.value);
-				curr->type = token->type;
-				curr->string.value = value;
-				curr->string.len = ft_strlen(curr->string.value);
-				curr->string.capacity = (value) ? curr->string.len + 1 : 0;
-				token_free(token);
-				if (!is_operator(peek(lexer, 0))) create_new = 1;
-				continue;
-			}
-
-			if (is_operator(c) && !(c == '{' && !isspace(peek(lexer, 1)) && peek(lexer, 1) != '\0')) {
-				return (return_word(lexer, segment, full_line, line));
-			}
-
-			segment_append(segment, advance(lexer));
 		}
 
-		if (!segment_empty(segment)) {
-			return (return_word(lexer, segment, full_line, line));
-		}
+		word_flush(&word);
+		if (!word.head && word.has_empty) word_add_part(&word, PART_LITERAL, word.empty_quote, &word.pending);
+		text_free(&word.pending);
 
-		segment_free(segment);
-		return (token_create(lexer, TOKEN_EOF, NULL, line, full_line));
+		t_token *token = token_new(lexer, TOKEN_WORD, line);
+		token->parts = word.head;
+		token->flags = word.flags;
+		return (token);
 	}
 
 #pragma endregion
-

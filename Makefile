@@ -70,18 +70,14 @@ SRCS	=	main.c											\
 			terminal/readinput/common/termcaps.c			\
 			terminal/readinput/common/undo.c				\
 															\
-			parser/lexer/container.c						\
-			parser/lexer/expansion.c						\
-			parser/lexer/group.c							\
+			parser/lexer/construct.c						\
 			parser/lexer/input.c							\
-			parser/lexer/keyword.c							\
+			parser/lexer/lexer.c							\
 			parser/lexer/operator.c							\
-			parser/lexer/redirection.c						\
+			parser/lexer/text.c								\
 			parser/lexer/token.c							\
-			parser/lexer/utils.c							\
 			parser/lexer/word.c								\
 			parser/parser/ast.c								\
-			parser/parser/command.c							\
 			parser/parser/parser.c							\
 															\
 			expansion/arithmetic.c							\
