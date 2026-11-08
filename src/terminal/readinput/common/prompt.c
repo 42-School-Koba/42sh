@@ -40,32 +40,6 @@
 
 #pragma region "Set"
 
-	#pragma region "Remove Forbidden Chars"
-
-		void remove_forbidden_chars(char *new_prompt) {
-			if (!new_prompt) return;
-
-			char *tmp = malloc(ft_strlen(new_prompt) + 1);
-			size_t i = 0, j = 0;
-
-			while (new_prompt[i]) {
-				int len = char_size(new_prompt[i]);
-
-				if (i + len > ft_strlen(new_prompt)) break;
-				if (len == 0) { i++; continue; }
-
-				if (char_width(i, new_prompt) < 2) {
-					memcpy(&tmp[j], &new_prompt[i], len);
-					j += len;
-				} i += len;
-			} tmp[j] = '\0';
-
-			ft_strlcpy(new_prompt, tmp, ft_strlen(tmp) + 1);
-			free(tmp);
-		}
-
-	#pragma endregion
-
 	#pragma region "Set"
 
 		void prompt_set(int type, char *new_prompt) {
@@ -86,8 +60,6 @@
 				if (type == PS2) tmp_prompt = backslashes(ft_strdup(PS2_DFLT));	//	"\\$USER-\u"
 				//	Procesa barras, variables ($var & \u)
 			}
-
-			if (!shell.options.multiwidth_chars) remove_forbidden_chars(tmp_prompt);
 
 			if (type == PS1) prompt_PS1 = tmp_prompt;
 			if (type == PS2) prompt_PS2 = tmp_prompt;

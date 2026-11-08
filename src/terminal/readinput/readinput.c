@@ -1,17 +1,7 @@
-//	Auto-Complete
-//	Prompt
-//	Command with char position (los comandos de vi que dependen de una posicion... duh)
-//	Revistar check_tty
-
-//	Current issues:
-//
-//	Incomplete support for multi-width characters (missing logic to handle them at column edges).		SOLUTION: Multi-width characters are ignored.
-//	When the input has more lines than the terminal, the cursor movement logic breaks.					SOLUTION: Do not write long lines.
-//	Historial de varias lineas no se pega a la columna 0 (no se a que me referia exactamente).
-
 #pragma region "Includes"
 
 	#include "terminal/terminal.h"
+	#include "terminal/readinput/display.h"
 	#include "terminal/readinput/history.h"
 	#include "terminal/readinput/prompt.h"
 	#include "terminal/readinput/readinput.h"
@@ -56,7 +46,7 @@
 		void disable_raw_mode() {
 			if (raw_mode) {
 				raw_mode = 0;
-				cursor_show();
+				display_flush();
 				tcsetattr(STDIN_FILENO, TCSAFLUSH, &terminal.term);
 				free(term_prompt); term_prompt = NULL;
 			}
@@ -67,118 +57,147 @@
 #pragma endregion
 
 #pragma region "ReadInput"
-	void home() {
-		if (!buffer.length || buffer.position > buffer.length) return;
 
-		while (buffer.position > 0) {
-			do { (buffer.position)--; } while (buffer.position > 0 && (buffer.value[buffer.position] & 0xC0) == 0x80);
-			cursor_left(0);
+	#pragma region "Redisplay"
+
+		// Tras cada tecla se pinta lo que haya cambiado: la búsqueda con Ctrl+R o la línea
+		static void redisplay() {
+			if (hist_searching)	history_search_redisplay();
+			else				display_refresh();
 		}
-	}
 
-	char *readinput(char *prompt) {
-		if (!isatty(STDIN_FILENO)) return (NULL);
-		int result = 0;
-		buffer.size = 1024;
-		buffer.position = buffer.length = vi_mode = 0;
-		buffer.value = calloc(buffer.size, sizeof(char));
-		buffer.CTRL = buffer.ALT = buffer.SHIFT = 0;
+	#pragma endregion
 
-		enable_raw_mode();
+	#pragma region "New Line"
 
-		free(term_prompt);
-		term_prompt = ft_strdup(prompt);
-		if (term_prompt) write(STDOUT_FILENO, term_prompt, strlen(term_prompt));
+		// Vuelve a empezar la edición en una línea nueva con el prompt y el buffer actual
+		static void restart_line() {
+			display_start(term_prompt);
+			display_refresh();
+		}
 
-		cursor_get();
-		while (!result) {
-			cursor_show();
-			int readed = read(STDIN_FILENO, &buffer.c, 1);
+	#pragma endregion
 
-			if (readed < 0) {
-				if (shell.error == EINTR) {
-					if (shell.exit) {
-						disable_raw_mode();
-						write(STDOUT_FILENO, "\n", 1);
-						if (buffer.value) free(buffer.value);
-						buffer.value = NULL;
-						return (NULL);
+	#pragma region "Reset Buffer"
+
+		static void reset_buffer() {
+			free(buffer.value);
+			buffer.size = 1024;
+			buffer.position = buffer.length = 0;
+			buffer.value = calloc(buffer.size, sizeof(char));
+		}
+
+	#pragma endregion
+
+	#pragma region "History Expansion"
+
+		// Expande !! y compañía al aceptar la línea. Devuelve 1 si hay que seguir editando
+		static int history_expansion() {
+			if (!shell.options.histexpand || !buffer.value || !buffer.value[0]) return (0);
+
+			char	*original = ft_strdup(buffer.value);
+			int		result;
+
+			// Con histverify, la línea expandida se vuelve a editar en lugar de ejecutarse
+			if (shell.options.histverify) {
+				result = expand_history(&buffer.value, 0);
+				if (result == 1) {
+					free(original);
+					buffer.position = buffer.size = buffer.length = ft_strlen(buffer.value);
+					restart_line();
+					return (1);
+				}
+			} else {
+				result = expand_history(&buffer.value, 1);
+				write(STDOUT_FILENO, "\r", 1);
+			}
+
+			if (result != 2) {
+				free(original);
+				return (0);
+			}
+
+			// Evento no encontrado: con histreedit se recupera la línea para corregirla
+			write(STDOUT_FILENO, "\r", 1);
+			if (shell.options.histreedit) {
+				free(buffer.value);
+				buffer.value = original;
+				buffer.position = buffer.size = buffer.length = ft_strlen(buffer.value);
+			} else {
+				free(original);
+				reset_buffer();
+			}
+			restart_line();
+			return (1);
+		}
+
+	#pragma endregion
+
+	#pragma region "ReadInput"
+
+		char *readinput(char *prompt) {
+			if (!isatty(STDIN_FILENO)) return (NULL);
+			int result = 0;
+			buffer.size = 1024;
+			buffer.position = buffer.length = vi_mode = 0;
+			buffer.value = calloc(buffer.size, sizeof(char));
+			buffer.CTRL = buffer.ALT = buffer.SHIFT = 0;
+
+			enable_raw_mode();
+
+			free(term_prompt);
+			term_prompt = ft_strdup(prompt);
+			restart_line();
+
+			while (!result) {
+				int readed = read(STDIN_FILENO, &buffer.c, 1);
+
+				if (readed < 0) {
+					if (shell.error == EINTR) {
+						if (shell.exit) {
+							display_finish("");
+							disable_raw_mode();
+							if (buffer.value) free(buffer.value);
+							buffer.value = NULL;
+							return (NULL);
+						}
+						continue;
 					}
+					return (NULL);
+				}
+
+				if (!isatty(STDIN_FILENO)) return (NULL);
+
+				if (hist_searching && history_search()) {
+					redisplay();
 					continue;
 				}
-				return (NULL);
-			}
 
-			if (!isatty(STDIN_FILENO)) return (NULL);
-			cursor_hide();		
+				if		(shell.options.emacs)	result = readline(readed);
+				else if	(shell.options.vi)		result = vi();
+				else							result = dumb(readed);
 
-			if (hist_searching && history_search()) continue;
-
-			if		(shell.options.emacs)	result = readline(readed);
-			else if	(shell.options.vi)	result = vi();
-			else					result = dumb(readed);
-
-			if (result == 2) {
-				result = 0;
-				if (term_prompt) write(STDOUT_FILENO, term_prompt, strlen(term_prompt));
-				continue;
-			}
-
-			if (result && buffer.value && buffer.value[0]) {
-				int ret;
-				char *buffer_cpy = ft_strdup(buffer.value);
-				if (shell.options.histexpand) {
-					if (shell.options.histverify) {
-						if ((ret = expand_history(&buffer.value, 0)) == 1) {
-							if (term_prompt) write(STDOUT_FILENO, term_prompt, strlen(term_prompt));
-							buffer.position = buffer.size = buffer.length = ft_strlen(buffer.value);
-							write(STDOUT_FILENO, buffer.value, buffer.length);
-							cursor_get();
-							result = 0;
-							free(buffer_cpy);
-							continue;
-						}
-					} else {
-						ret = expand_history(&buffer.value, 1);
-						cursor_start_column();
-					}
-
-					if (ret == 2) {
-						if (shell.options.histreedit) {
-							cursor_start_column();
-							if (term_prompt) write(STDOUT_FILENO, term_prompt, strlen(term_prompt));
-							free(buffer.value);
-							buffer.value = buffer_cpy;
-							buffer.position = buffer.size = buffer.length = ft_strlen(buffer.value);
-							write(STDOUT_FILENO, buffer.value, buffer.length);
-							cursor_get();
-							result = 0;
-							continue;;
-						} else {
-							cursor_start_column();
-							if (term_prompt) write(STDOUT_FILENO, term_prompt, strlen(term_prompt));
-							free(buffer.value);
-							free(buffer_cpy);
-							buffer.size = 1024;
-							buffer.position = buffer.length = 0;
-							buffer.value = calloc(buffer.size, sizeof(char));
-							cursor_get();
-							result = 0;
-							continue;;
-						}
-					}
+				if (result == 2) {
+					result = 0;
+					restart_line();
+					continue;
 				}
-				free(buffer_cpy);
+				if (!result) {
+					redisplay();
+					continue;
+				}
+
+				if (history_expansion()) result = 0;
 			}
 
+			history_set_pos_last();
+			undo_clear();
+
+			disable_raw_mode();
+
+			return (buffer.value);
 		}
 
-		history_set_pos_last();
-		undo_clear();
-
-		disable_raw_mode();
-
-		return (buffer.value);
-	}
+	#pragma endregion
 
 #pragma endregion

@@ -5,6 +5,8 @@
 	#include "internal/shell.h"
 	#include "utils/utils.h"
 
+	#include <locale.h>
+
 #pragma endregion
 
 #pragma region "Read Input"
@@ -22,6 +24,8 @@
 #pragma region "Main"
 
 	int main(int argc, const char **argv, const char **envp) {
+		// Los anchos de los caracteres del editor salen de wcwidth, que depende del locale
+		setlocale(LC_ALL, "");
 		initialize(argc, argv, envp);
 
 		if (argc == 2 && !strcmp(argv[1], "-c")) {

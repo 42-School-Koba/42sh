@@ -1,6 +1,7 @@
 #pragma region "Includes"
 
 	#include "terminal/terminal.h"
+	#include "terminal/readinput/display.h"
 	#include "terminal/readinput/history.h"
 	#include "terminal/readinput/prompt.h"
 	#include "terminal/readinput/readinput.h"
@@ -35,12 +36,11 @@
 
 			static int ctrl_d() {
 				if (buffer.c == 4) {
+					display_finish("");
 					if (!buffer.length) {
 						free(buffer.value); buffer.value = NULL;
-						write(STDOUT_FILENO, "\r\n", 2);
 					} else {
 						buffer.value[buffer.length] = '\0';
-						write(STDOUT_FILENO, "\r\n", 2);
 					}
 					return (1);
 				} return (0);
@@ -52,10 +52,10 @@
 
 			static int ctrl_c() {
 				if (buffer.c == 3) {
-					buffer.value[0] = '\0'; buffer.position = 0; buffer.length = 0;
+					if (shell.options.hide_ctrl_chars)	display_finish("");
+					else								display_finish("^C");
 
-					if (shell.options.hide_ctrl_chars)	write(STDOUT_FILENO, "\r\n", 2);
-					else								write(STDOUT_FILENO, "^C\r\n", 4);
+					buffer.value[0] = '\0'; buffer.position = 0; buffer.length = 0;
 
 					shell.exit_code = 130; terminal.signal = 2;
 					return (1);
@@ -69,8 +69,7 @@
 			static int enter() {
 				if (buffer.c == '\r' || buffer.c == '\n') {	
 					buffer.value[buffer.length] = '\0';
-
-					write(STDOUT_FILENO, "\r\n", 2);
+					display_finish("");
 
 					return (1);
 				} return (0);
@@ -83,23 +82,16 @@
 			#pragma region "Char"						("BackSpace")
 
 				static void backspace(int push) {
-					if (!buffer.length || !buffer.position || buffer.position > buffer.length) { beep(); return; }
+					if (!buffer.length || !buffer.position || buffer.position > buffer.length) { display_beep(); return; }
 
 					if (buffer.position > 0) {
 						if (push) undo_push(0);
 						
 						size_t back_pos = 1;
 						while (buffer.position - back_pos > 0 && (buffer.value[buffer.position - back_pos] & 0xC0) == 0x80) back_pos++;
-						int c_width = char_width(buffer.position - back_pos, buffer.value);
 						if (buffer.position < buffer.length) memmove(&buffer.value[buffer.position - back_pos], &buffer.value[buffer.position], buffer.length - buffer.position);
 						buffer.position -= back_pos; buffer.length -= back_pos;
 						buffer.value[buffer.length] = '\0';
-
-						cursor_left(c_width);
-						write_value(STDOUT_FILENO, &buffer.value[buffer.position], buffer.length - buffer.position);
-						write_value(STDOUT_FILENO, "  ", c_width); cursor_left(c_width);
-
-						cursor_move(buffer.length, buffer.position);
 					}
 				}
 
@@ -112,20 +104,10 @@
 					
 					undo_push(0);
 
-					int total_chars = chars_width(buffer.position, 0, buffer.value);
-
 					memmove(&buffer.value[0], &buffer.value[buffer.position], buffer.length - buffer.position);
-					buffer.length -= buffer.position; buffer.position = buffer.length;
+					buffer.length -= buffer.position;
+					buffer.position = 0;
 					buffer.value[buffer.length] = '\0';
-
-					cursor_left(total_chars);
-					write_value(STDOUT_FILENO, buffer.value, buffer.length);
-					if (total_chars) {
-						int tmp = total_chars;
-						while (tmp--) write_value(STDOUT_FILENO, " ", 1);
-						cursor_left(total_chars);
-						home();
-					}
 				}
 
 			#pragma endregion
@@ -146,18 +128,14 @@
 				
 						memmove(&buffer.value[buffer.position], &buffer.value[buffer.position + back_pos], buffer.length - (buffer.position + back_pos));
 						buffer.length -= back_pos;
-
-						write_value(STDOUT_FILENO, &buffer.value[buffer.position], buffer.length - buffer.position);
-						write_value(STDOUT_FILENO, "  ", 2); cursor_left(2);
-						cursor_move(buffer.length, buffer.position);
+						buffer.value[buffer.length] = '\0';
 
 						if (vi_mode == EDIT && buffer.position == buffer.length && push) {
 							if (buffer.position) {
 								do { (buffer.position)--; } while (buffer.position > 0 && (buffer.value[buffer.position] & 0xC0) == 0x80);
-								cursor_left(0);
 							}
 						}
-					} else if (push) beep();
+					} else if (push) display_beep();
 				}
 
 			#pragma endregion
@@ -181,18 +159,11 @@
 					if (delete_len > 0) {
 						memmove(&buffer.value[buffer.position], &buffer.value[end_pos], buffer.length - end_pos + 1);
 						buffer.length -= delete_len;
-				
-						write_value(STDOUT_FILENO, &buffer.value[buffer.position], buffer.length - buffer.position);
-						for (size_t i = 0; i < delete_len; i++) write_value(STDOUT_FILENO, " ", 1);
-						cursor_left(delete_len);
-						cursor_move(buffer.length, buffer.position);
-
 					}		
 					
 					if (vi_mode == EDIT && buffer.position == buffer.length) {
 						if (buffer.position) {
 							do { (buffer.position)--; } while (buffer.position > 0 && (buffer.value[buffer.position] & 0xC0) == 0x80);
-							cursor_left(0);
 						}
 					}
 				}
@@ -206,23 +177,14 @@
 					
 					if (push) undo_push(0);
 
-					int total_chars = chars_width(buffer.position, buffer.length, buffer.value);
-
+					size_t deleted = buffer.length - buffer.position;
 					if (buffer.position < buffer.length) {
 						memset(&buffer.value[buffer.position], 0, buffer.length - buffer.position);
-						buffer.length -= buffer.length - buffer.position;
+						buffer.length = buffer.position;
 					}
 
-					if (total_chars) {
-						int tmp = total_chars;
-						while (tmp--) write_value(STDOUT_FILENO, " ", 1);
-						cursor_left(total_chars);
-						
-						if (vi_mode == EDIT && buffer.position && buffer.position == buffer.length && push) {
-							do { (buffer.position)--; } while (buffer.position > 0 && (buffer.value[buffer.position] & 0xC0) == 0x80);
-							cursor_left(0);
-						}
-					}
+					if (deleted && vi_mode == EDIT && buffer.position && push)
+						buffer.position = char_prev(buffer.position, buffer.value);
 				}
 
 			#pragma endregion
@@ -236,10 +198,7 @@
 				static void home() {
 					if (!buffer.length || buffer.position > buffer.length) return;
 
-					while (buffer.position > 0) {
-						do { (buffer.position)--; } while (buffer.position > 0 && (buffer.value[buffer.position] & 0xC0) == 0x80);
-						cursor_left(0);
-					}
+					buffer.position = 0;
 				}
 
 			#pragma endregion
@@ -252,10 +211,7 @@
 					size_t length = buffer.length;
 					if (vi_mode == EDIT) length = char_prev(buffer.length, buffer.value);
 
-					while (buffer.position < length) {
-						cursor_right(0);
-						do { (buffer.position)++; } while (buffer.position < length && (buffer.value[buffer.position] & 0xC0) == 0x80);
-					}
+					if (buffer.position < length) buffer.position = length;
 				}
 
 			#pragma endregion
@@ -269,10 +225,10 @@
 					int hist_pos = history_position() - (number - 1);
 					if (hist_pos < 0) hist_pos = 0;
 					if (number > 1) history_set_pos(hist_pos);
-					if (!history_length()) { beep(); return; }
+					if (!history_length()) { display_beep(); return; }
 					char *new_line = history_prev();
 
-					if (!new_line) { beep(); return; }
+					if (!new_line) { display_beep(); return; }
 					if (!tmp_line) tmp_line = ft_substr(buffer.value, 0, buffer.length);
 
 					home(); delete_end(0);
@@ -283,7 +239,6 @@
 					strcpy(buffer.value, new_line);
 					buffer.length = ft_strlen(buffer.value);
 					buffer.position = buffer.length;
-					write_value(STDOUT_FILENO, buffer.value, buffer.length);
 
 					if (vi_mode) {
 						home();
@@ -301,12 +256,12 @@
 
 					int hist_pos = history_position() + (number - 1);
 					if (number > 1) history_set_pos(hist_pos);
-					if (!history_length()) { beep(); return; }
+					if (!history_length()) { display_beep(); return; }
 
 					char *new_line = history_next();
 					int free_line = 0;
 
-					if (!tmp_line && history_position() == history_length() - 1) { beep(); return; }
+					if (!tmp_line && history_position() == history_length() - 1) { display_beep(); return; }
 					if (!new_line && history_position() == history_length() - 1) {
 						new_line = tmp_line;
 						tmp_line = NULL;
@@ -321,7 +276,6 @@
 					strcpy(buffer.value, new_line);
 					buffer.length = ft_strlen(buffer.value);
 					buffer.position = buffer.length;
-					write_value(STDOUT_FILENO, buffer.value, buffer.length);
 
 					if (vi_mode) {
 						home();
@@ -350,17 +304,14 @@
 							if (buffer.CTRL) {
 								while (buffer.position > 0 && (isspace(buffer.value[buffer.position - 1]) || ispunct(buffer.value[buffer.position - 1]))) {
 									do { (buffer.position)--; } while (buffer.position > 0 && (buffer.value[buffer.position] & 0xC0) == 0x80);
-									cursor_left(char_width(buffer.position, buffer.value));
 								}
 								while (buffer.position > 0 && !isspace(buffer.value[buffer.position - 1]) && !ispunct(buffer.value[buffer.position - 1])) {
 									do { (buffer.position)--; } while (buffer.position > 0 && (buffer.value[buffer.position] & 0xC0) == 0x80);
-									cursor_left(char_width(buffer.position, buffer.value));
 								}
 							} else if (buffer.position) {
 								do { (buffer.position)--; } while (buffer.position > 0 && (buffer.value[buffer.position] & 0xC0) == 0x80);
-								cursor_left(char_width(buffer.position, buffer.value));
-							} else beep();
-						} else beep();
+							} else display_beep();
+						} else display_beep();
 					}
 				}
 
@@ -385,19 +336,17 @@
 						if (!buffer.ALT && !buffer.SHIFT && buffer.position < length) {
 							if (buffer.CTRL) {
 								while (buffer.position < length && (isspace(buffer.value[buffer.position]) || ispunct(buffer.value[buffer.position]))) {
-									cursor_right(0); (buffer.position)++;
+									(buffer.position)++;
 								}
 								while (buffer.position < length && !isspace(buffer.value[buffer.position]) && !ispunct(buffer.value[buffer.position])) {
-									cursor_right(0);
 									do { (buffer.position)++; } while (buffer.position < length && (buffer.value[buffer.position] & 0xC0) == 0x80);
 								}
 							} else {
 								if (buffer.position < length) {
-									cursor_right(0);
 									do { (buffer.position)++; } while (buffer.position < length && (buffer.value[buffer.position] & 0xC0) == 0x80);
-								} else beep();
+								} else display_beep();
 							}
-						} else beep();
+						} else display_beep();
 					}
 				}
 
@@ -449,21 +398,12 @@
 					buffer.length += c_size;
 					buffer.value[buffer.length] = '\0';
 
-					write_value(STDOUT_FILENO, &buffer.value[buffer.position - c_size], buffer.length - (buffer.position - c_size));
-
 					// Replacement Char/Mode
-					if (replacement_char || replacement_mode) {
-						//int c_width = char_width(0, new_char);
-						write_value(STDOUT_FILENO, "  ", 2); cursor_left(2);
-						if (replacement_char && rep_n == 1) buffer.position = prev_pos;
-					}
-					
-					cursor_move(buffer.length, buffer.position);
+					if (replacement_char && rep_n == 1) buffer.position = prev_pos;
 				} while (replacement_char && --rep_n && buffer.position < buffer.length);
 
 				if (replacement_char && buffer.position == buffer.length) {
 					do { (buffer.position)--; } while (buffer.position > 0 && (buffer.value[buffer.position] & 0xC0) == 0x80);
-					cursor_left(0);
 				}
 
 				return (1);
@@ -510,13 +450,12 @@
 						int number = get_n();
 						if (!vi_mode) number = 1;
 
-						if (buffer.position == 0) { beep(); return; }
+						if (buffer.position == 0) { display_beep(); return; }
 						while (number-- && buffer.position > 0) {
 							size_t pos = buffer.position;
 							do { pos--; } while (pos > 0 && (buffer.value[pos] & 0xC0) == 0x80);
 
 							while (isspace(buffer.value[pos])) {
-								cursor_left(1);
 								buffer.position = pos;
 								if (pos == 0) return;
 								do { pos--; } while (pos > 0 && (buffer.value[pos] & 0xC0) == 0x80);
@@ -525,14 +464,12 @@
 							int isalpha = (isalnum(buffer.value[pos]) || buffer.value[pos] == '_');
 							if (isalpha) {
 								while ((isalnum(buffer.value[pos]) || buffer.value[pos] == '_') && !isspace(buffer.value[pos])) {
-									cursor_left(char_width(pos, buffer.value));
 									buffer.position = pos;
 									if (pos == 0) return;
 									do { pos--; } while (pos > 0 && (buffer.value[pos] & 0xC0) == 0x80);
 								}
 							} else {
 								while (!isalnum(buffer.value[pos]) && buffer.value[pos] != '_' && !isspace(buffer.value[pos])) {
-									cursor_left(char_width(pos, buffer.value));
 									buffer.position = pos;
 									if (pos == 0) return;
 									do { pos--; } while (pos > 0 && (buffer.value[pos] & 0xC0) == 0x80);
@@ -552,10 +489,9 @@
 						size_t length = buffer.length;
 						if (vi_mode == EDIT) length = char_prev(buffer.length, buffer.value);
 
-						if (buffer.position >= length) { beep(); return; }
+						if (buffer.position >= length) { display_beep(); return; }
 						while (number-- && buffer.position < length) {
 							while (isspace(buffer.value[buffer.position])) {
-								cursor_right(1);
 								buffer.position++;
 							}
 
@@ -578,7 +514,6 @@
 							}
 
 							while (isspace(buffer.value[buffer.position])) {
-								cursor_right(1);
 								buffer.position++;
 							}
 							if (pos == buffer.length) break;
@@ -596,11 +531,10 @@
 						size_t length = buffer.length;
 						if (vi_mode == EDIT) length = char_prev(buffer.length, buffer.value);
 
-						if (buffer.position >= length) { beep(); return; }
+						if (buffer.position >= length) { display_beep(); return; }
 						while (number-- && buffer.position < length) {
 							arrow_right();
 							while (isspace(buffer.value[buffer.position])) {
-								cursor_right(1);
 								buffer.position++;
 							}
 
@@ -643,20 +577,18 @@
 						int number = get_n();
 						if (!vi_mode) number = 1;
 
-						if (buffer.position == 0) { beep(); return; }
+						if (buffer.position == 0) { display_beep(); return; }
 						while (number-- && buffer.position > 0) {
 							size_t pos = buffer.position;
 							do { pos--; } while (pos > 0 && (buffer.value[pos] & 0xC0) == 0x80);
 
 							while (isspace(buffer.value[pos])) {
-								cursor_left(1);
 								buffer.position = pos;
 								if (pos == 0) return;
 								do { pos--; } while (pos > 0 && (buffer.value[pos] & 0xC0) == 0x80);
 							}
 
 							while (!isspace(buffer.value[pos])) {
-								cursor_left(char_width(pos, buffer.value));
 								buffer.position = pos;
 								if (pos == 0) return;
 								do { pos--; } while (pos > 0 && (buffer.value[pos] & 0xC0) == 0x80);
@@ -675,10 +607,9 @@
 						size_t length = buffer.length;
 						if (vi_mode == EDIT) length = char_prev(buffer.length, buffer.value);
 
-						if (buffer.position >= length) { beep(); return; }
+						if (buffer.position >= length) { display_beep(); return; }
 						while (number-- && buffer.position < length) {
 							while (isspace(buffer.value[buffer.position])) {
-								cursor_right(1);
 								buffer.position++;
 							}
 
@@ -691,7 +622,6 @@
 							}
 
 							while (isspace(buffer.value[buffer.position])) {
-								cursor_right(1);
 								buffer.position++;
 							}
 							if (pos == buffer.length) break;
@@ -709,11 +639,10 @@
 						size_t length = buffer.length;
 						if (vi_mode == EDIT) length = char_prev(buffer.length, buffer.value);
 
-						if (buffer.position >= length) { beep(); return; }
+						if (buffer.position >= length) { display_beep(); return; }
 						while (number-- && buffer.position < length) {
 							arrow_right();
 							while (isspace(buffer.value[buffer.position])) {
-								cursor_right(1);
 								buffer.position++;
 							}
 
@@ -770,7 +699,7 @@
 							}
 						}
 
-						if (buffer.position == last_match) beep();
+						if (buffer.position == last_match) display_beep();
 						while (buffer.position > last_match) arrow_left();
 						while (buffer.position < last_match) arrow_right();
 					}
@@ -822,7 +751,7 @@
 			#pragma region "Char"						("CTRL + T")
 
 				static void swap_char() {
-					if (buffer.position == 0 || chars_width(0, buffer.length, buffer.value) < 2) { beep(); return; }
+					if (buffer.position == 0 || chars_width(0, buffer.length, buffer.value) < 2) { display_beep(); return; }
 					if (buffer.position > 0) {
 						undo_push(0);
 						char temp[8];
@@ -837,9 +766,6 @@
 							memmove(&buffer.value[buffer.position - back_pos1], &buffer.value[buffer.position], back_pos2);
 							buffer.position -= back_pos1; buffer.position += back_pos2;
 							memmove(&buffer.value[buffer.position], temp, back_pos1);
-
-							cursor_left(char_width(0, temp));
-							write_value(STDOUT_FILENO, &buffer.value[buffer.position - back_pos2], back_pos1 + back_pos2);
 							buffer.position += back_pos1;
 						} else {
 							size_t back_pos1 = 1, back_pos2 = 1;
@@ -852,11 +778,6 @@
 							memmove(&buffer.value[buffer.position - back_pos2], &buffer.value[buffer.position], back_pos1);
 							buffer.position -= back_pos2; buffer.position += back_pos1;
 							memmove(&buffer.value[buffer.position], temp, back_pos2);
-
-							cursor_left(char_width(0, temp));
-							cursor_left(char_width(buffer.position - back_pos1, buffer.value));
-
-							write_value(STDOUT_FILENO, &buffer.value[buffer.position - back_pos1], back_pos1 + back_pos2);
 							buffer.position += back_pos2;
 						}
 						if (vi_mode == EDIT && buffer.position > char_prev(buffer.length, buffer.value)) arrow_left();
@@ -884,7 +805,7 @@
 			#pragma region "[N] Delete Char"			("s, x")
 
 				static void n_delete_char() {
-					if (buffer.position == buffer.length) { beep(); return; }
+					if (buffer.position == buffer.length) { display_beep(); return; }
 					int number = get_n();
 
 					undo_push(0);
@@ -894,7 +815,6 @@
 					if (vi_mode == EDIT && buffer.position == buffer.length) {
 						if (buffer.position) {
 							do { (buffer.position)--; } while (buffer.position > 0 && (buffer.value[buffer.position] & 0xC0) == 0x80);
-							cursor_left(0);
 						}
 					}
 				}
@@ -949,27 +869,12 @@
 					buffer.length += ft_strlen(clipboard);
 					buffer.value[buffer.length] = '\0';
 
-					write(STDOUT_FILENO, &buffer.value[buffer.position], buffer.length - buffer.position);
 					buffer.position += ft_strlen(clipboard);
-
-					// Adjust the cursor position in the terminal
-					size_t move_back = 0;
-					for (size_t i = buffer.position; i < buffer.length; ) {
-						if (char_width(i, buffer.value) == 2) move_back++;
-						if ((unsigned char)buffer.value[i] >= 0xC0) {
-							if ((unsigned char)buffer.value[i] >= 0xF0)			i += 4;	// 4 bytes
-							else if ((unsigned char)buffer.value[i] >= 0xE0)	i += 3;	// 3 bytes
-							else												i += 2;	// 2 bytes
-						} else													i++;	// 1 byte
-						move_back++;
-					}
-					while (move_back--) cursor_left(1);
 
 					if (!reverse) {
 						vi_mode = EDIT;
 						if (buffer.position) {
 							do { (buffer.position)--; } while (buffer.position > 0 && (buffer.value[buffer.position] & 0xC0) == 0x80);
-							cursor_left(0);
 						}
 					}
 				}
@@ -979,24 +884,12 @@
 
 		#pragma region "Undo"							("u, U")
 
-			static void n_undo(int all) {			
-				int len = chars_width(0, buffer.position, buffer.value);
-				if (len > 0) cursor_left(len);
-				
-				len = chars_width(0, buffer.length, buffer.value);
-				for (int i = len; i > 0; --i) write_value(STDOUT_FILENO, " ", 1);
-				if (len > 0) cursor_left(len);
-				
+			static void n_undo(int all) {
 				if (all) undo_all();
 				else {
 					int number = get_n();
 					while (number--) undo_pop();
 				}
-
-				write_value(STDOUT_FILENO, buffer.value, buffer.length);
-
-				len = chars_width(buffer.position, buffer.length, buffer.value);
-				if (len > 0) cursor_left(len);
 			}
 
 		#pragma endregion
@@ -1015,9 +908,9 @@
 				buffer.length++;
 
 				buffer.value[buffer.length] = '\0';
-				write(STDOUT_FILENO, buffer.value, buffer.length);
-				write(STDOUT_FILENO, "\r\n", 2);
-				
+				buffer.position = buffer.length;
+				display_finish("");
+
 				return (2);
 			}
 
@@ -1027,9 +920,9 @@
 
 			static int edit_input() {
 				history_add(buffer.value, 1);
+				display_finish("");
 				free(buffer.value);
 				buffer.value = ft_strdup("fc");
-				write(STDOUT_FILENO, "\r\n", 2);
 
 				return (2);
 			}
@@ -1042,23 +935,11 @@
 
 				static int num_mode_off() {
 					number_mode = 0;
-					int num_len = 8 + ft_strlen(n) + chars_width(0, buffer.position, buffer.value);
-					if (num_len > 0) cursor_left(num_len);
-					num_len = 8 + ft_strlen(n) + chars_width(0, buffer.length, buffer.value);
-					for (int i = num_len; i > 0; --i) write_value(STDOUT_FILENO, " ", 1);
-					if (num_len > 0) cursor_left(num_len);
-					if (term_prompt) {
-						write(STDOUT_FILENO, term_prompt, ft_strlen(term_prompt));
-						cursor_update(nocolor_length(term_prompt));
-					}
-					write_value(STDOUT_FILENO, buffer.value, buffer.length);
-
-					num_len = chars_width(buffer.position, buffer.length, buffer.value);
-					if (num_len > 0) cursor_left(num_len);
+					display_set_prompt(term_prompt);
 
 					if (buffer.c == 27) return (0);
 					if (!strchr("csdxXrRypPbBwWeEfFtT;,|kjhlu ", buffer.c)) {
-						if (buffer.c != 3 && buffer.c != 4 && buffer.c != '\r' && buffer.c != '\n') beep();
+						if (buffer.c != 3 && buffer.c != 4 && buffer.c != '\r' && buffer.c != '\n') display_beep();
 						return (1);
 					}
 					return (0);
@@ -1091,29 +972,12 @@
 						return;
 					}
 					n[pos] = buffer.c;
-					if (number_mode == 0) {
-						number_mode = 1;
-						char *prompt = remove_colors(term_prompt);
-						int num_len = chars_width(0, ft_strlen(prompt), prompt);
-						free(prompt);
-						num_len += chars_width(0, buffer.position, buffer.value);
-						if (num_len > 0) cursor_left(num_len);
-						num_len += chars_width(buffer.position, buffer.length, buffer.value);
-						for (int i = num_len; i > 0; --i) write_value(STDOUT_FILENO, " ", 1);
-						if (num_len > 0) cursor_left(num_len);
-					} else {
-						int num_len = 7 + ft_strlen(n) + chars_width(0, buffer.position, buffer.value);
-						if (num_len > 0) cursor_left(num_len);
-						num_len = 7 + ft_strlen(n) + chars_width(0, buffer.position, buffer.value);
-						for (int i = num_len; i > 0; --i) write_value(STDOUT_FILENO, " ", 1);
-						if (num_len > 0) cursor_left(num_len);
-					}
-					write_value(STDOUT_FILENO, "(arg: ", 6);
-					write_value(STDOUT_FILENO, n, ft_strlen(n));
-					write_value(STDOUT_FILENO, ") ", 2);
-					write_value(STDOUT_FILENO, buffer.value, buffer.length);
-					int num_len = chars_width(buffer.position, buffer.length, buffer.value);
-					if (num_len > 0) cursor_left(num_len);
+					number_mode = 1;
+
+					// Como readline, el número se muestra en lugar del prompt
+					char argument[32];
+					snprintf(argument, sizeof(argument), "(arg: %s) ", n);
+					display_set_prompt(argument);
 				}
 
 			#pragma endregion
@@ -1181,7 +1045,6 @@
 							vi_mode = EDIT;														//	Esc				Edit mode
 							if (buffer.position) {
 								do { (buffer.position)--; } while (buffer.position > 0 && (buffer.value[buffer.position] & 0xC0) == 0x80);
-								cursor_left(0);
 							}
 						} return (1);
 					} return (0);
@@ -1198,6 +1061,7 @@
 				else if (buffer.c == 8 && !vi_mode)			{ backspace(1);					}	//	[CTRL + H]	Delete the previous character									(Only in insertion mode)
 				else if (buffer.c == 9)						{ autocomplete();				}	//	[Tab]		Auto-Complete
 				else if (buffer.c == 10)					{ enter();						}	//	[CTRL + J]	Enter
+				else if (buffer.c == 12)					{ display_clear_screen();		}	//	[CTRL + L]	Clear screen
 				else if (buffer.c == 18)					{ history_search();				}	//	[CTRL + R]	History incremental search
 				else if (buffer.c == 20)					{ swap_char();					}	//	[CTRL + T]	Swap the current character with the previous one
 				else if (buffer.c == 21)					{ backspace_start();			}	//	[CTRL + U]	Backspace from cursor to the start of the line
@@ -1297,8 +1161,7 @@
 			if (replacement_mode) { replacement_mode = 0;
 				if (buffer.position && !result) {
 					do { (buffer.position)--; } while (buffer.position > 0 && (buffer.value[buffer.position] & 0xC0) == 0x80);
-					cursor_left(0);
-					if (buffer.c != 27) beep();
+					if (buffer.c != 27) display_beep();
 				}
 			}
 

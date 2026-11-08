@@ -368,7 +368,7 @@
 		shell.options.emacs						= 1;
 		shell.options.vi						= 0;
 		shell.options.hide_ctrl_chars			= 0;
-		shell.options.multiwidth_chars			= 0;
+		shell.options.multiwidth_chars			= 1;
 
 		//	=== HISTORY ===
 		shell.options.history					= 0;

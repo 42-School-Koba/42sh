@@ -184,7 +184,6 @@
 	static void sigwinch_handler(int sig) {
 		(void) sig;
 		terminal_initialize();
-		if (raw_mode) cursor_get();
 	}
 
 #pragma endregion

@@ -1,5 +1,6 @@
 #pragma region "Includes"
 
+	#include "terminal/readinput/display.h"
 	#include "terminal/readinput/readinput.h"
 	#include "terminal/readinput/termcaps.h"
 	#include "utils/utils.h"
@@ -40,7 +41,7 @@
 #pragma region "Undo"
 
 	void undo_pop() {
-		if (!stack) { beep(); return; }
+		if (!stack) { display_beep(); return; }
 		t_undo *top = stack;
 
 		free(buffer.value);

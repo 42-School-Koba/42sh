@@ -35,6 +35,7 @@
 	int			expand_history(char **input, int show_expansion);
 	//	---------- SEARCH ----------
 	int			history_search();
+	void		history_search_redisplay();
 	//	----------- SIZE -----------
 	size_t		history_size_get(int type);
 	void		history_size_set(size_t value, int type);

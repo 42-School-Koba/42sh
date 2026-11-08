@@ -1,6 +1,7 @@
 #pragma region "Includes"
 
 	#include "terminal/terminal.h"
+	#include "terminal/readinput/display.h"
 	#include "terminal/readinput/history.h"
 	#include "terminal/readinput/prompt.h"
 	#include "terminal/readinput/readinput.h"
@@ -17,8 +18,8 @@
 
 			static int ctrl_d(const int n) {
 				if (n <= 0 || (buffer.c == 4 && !buffer.length)) {
+					display_finish("");
 					free(buffer.value); buffer.value = NULL;
-					write(STDOUT_FILENO, "\r\n", 2);
 
 					return (1);
 				} return (0);
@@ -30,10 +31,10 @@
 
 			static int ctrl_c() {
 				if (buffer.c == 3) {
-					buffer.value[0] = '\0'; buffer.position = 0; buffer.length = 0;
+					if (shell.options.hide_ctrl_chars)	display_finish("");
+					else								display_finish("^C");
 
-					if (shell.options.hide_ctrl_chars)	write(STDOUT_FILENO, "\r\n", 2);
-					else								write(STDOUT_FILENO, "^C\r\n", 4);
+					buffer.value[0] = '\0'; buffer.position = 0; buffer.length = 0;
 
 					shell.exit_code = 130; terminal.signal = 2;
 					return (1);
@@ -47,8 +48,7 @@
 			static int enter() {
 				if (buffer.c == '\r' || buffer.c == '\n') {
 					buffer.value[buffer.length] = '\0';
-
-					write(STDOUT_FILENO, "\r\n", 2);
+					display_finish("");
 
 					return (1);
 				} return (0);
@@ -75,8 +75,6 @@
 				for (size_t i = 1; i < c_size; i++) read(STDIN_FILENO, &buffer.value[buffer.position++], 1);
 				buffer.length += c_size;
 				buffer.value[buffer.length] = '\0';
-
-				write(STDOUT_FILENO, &buffer.value[buffer.position - c_size], buffer.length - (buffer.position - c_size));
 
 				return (0);
 			}
@@ -129,7 +127,7 @@
 		int result = 0;
 
 		if		(ctrl_d(readed))	result = 1;
-		else if	(ctrl_c())			result = 0;
+		else if	(ctrl_c())			result = 1;
 		else if	(enter())			result = 1;
 		else if (specials())		result = 0;
 		else if (cursor())			result = 0;

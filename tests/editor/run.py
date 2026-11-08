@@ -11,13 +11,16 @@ Los tests de escrituras necesitan strace.
 """
 
 import os
+import random
 import re
 import shutil
 import sys
 import tempfile
+import unicodedata
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from term import Term  # noqa: E402
+from wcwidth import wcwidth  # noqa: E402
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 SH42 = os.path.abspath(os.environ.get("SH42", os.path.join(ROOT, "42sh")))
@@ -44,6 +47,76 @@ def history_lines(home):
 	# Cada entrada es "marca de tiempo\x1flongitud\x1fcomando".
 	with open(path, encoding="utf-8", errors="replace") as history:
 		return [line.split("\x1f", 2)[-1] for line in history.read().splitlines()]
+
+
+def expected_layout(text, cols):
+	"""Filas que tiene que mostrar el terminal y posición tras el texto, con las reglas de xterm."""
+	rows, row, col = [[]], 0, 0
+	for char in text:
+		width = wcwidth(char)
+		if width == 0:
+			if rows[row]:
+				rows[row][-1] += char
+			continue
+		if col + width > cols:
+			rows.append([])
+			row, col = row + 1, 0
+		rows[row].append(char)
+		col += width
+	if col == cols:
+		row, col = row + 1, 0
+	return ["".join(cells) for cells in rows], (row, col)
+
+
+def random_keys(rng, vi):
+	"""Secuencia de teclas: caracteres anchos, combinantes y de dos bytes, movimientos y borrados."""
+	if not vi:
+		keys = ["a", "z", " ", "漢", "é", "e\u0301", "ñ", "\x1b[D", "\x1b[C", "\x01", "\x05",
+				"\x7f", "\x1b[3~", "\x0b", "\x15", "\x14", "\x02", "\x06"]
+		return ["x"] + [rng.choice(keys) for _ in range(rng.randint(5, 40))]
+	keys = ["x"]
+	for _ in range(rng.randint(5, 25)):
+		if rng.random() < 0.6:
+			keys.append(rng.choice(["a", "z", " ", "漢", "é", "e\u0301", "\x7f"]))
+		else:
+			keys += ["\x1b", rng.choice(["h", "l", "x", "X", "0", "$", "w", "b", "e", "D"]), rng.choice(["i", "a", "A", "I"])]
+	return keys
+
+
+def screen_matches_buffer(home, vi):
+	"""Tras cada secuencia, la pantalla y el cursor coinciden con la disposición de la línea aceptada."""
+	cols, mark = 20, "¤"
+	normalize = lambda text: unicodedata.normalize("NFC", text)  # pyte une los combinantes en NFC
+	rng = random.Random(42)
+	term = start(cols, 40, home)
+	if vi:
+		term.action("set -o vi\r", quiet=0.4)
+	term.action("\x0c", quiet=0.3)
+	prompt = prompt_row(term)
+	last = None
+	for trial in range(12):
+		term.action("\x0c", quiet=0.15)
+		keys = random_keys(rng, vi)
+		for key in keys:
+			term.action(key, quiet=0.04)
+		term.action(mark, quiet=0.1)
+		screen = [normalize(line.rstrip()) for line in term.lines()]
+		cursor = term.cursor()
+		term.action("\r", quiet=0.15)
+		term.action("history -w\r", quiet=0.25)
+		history = history_lines(home)
+		line = history[-2] if len(history) > 1 else ""
+		# Una línea que empieza por espacio no entra en el historial
+		if mark not in line or line == last:
+			continue
+		last = line
+		rows, _ = expected_layout(prompt + line, cols)
+		_, expected_cursor = expected_layout(prompt + line[:line.index(mark) + 1], cols)
+		if screen[:len(rows)] != [normalize(row.rstrip()) for row in rows] or tuple(cursor) != expected_cursor:
+			term.close()
+			return False, f"secuencia {trial} {keys!r}: se esperaba {rows} con el cursor en {expected_cursor}, hay {screen[:len(rows)]} con el cursor en {cursor}"
+	term.close()
+	return True, ""
 
 
 #pragma endregion
@@ -181,6 +254,16 @@ def test_escrituras_por_tecla(home):
 	if all(count == 1 for count in counts.values()):
 		return True, summary
 	return False, summary
+
+
+def test_pantalla_coincide_emacs(home):
+	"""Con teclas al azar en modo emacs, la pantalla muestra siempre el buffer y el cursor en su sitio."""
+	return screen_matches_buffer(home, vi=False)
+
+
+def test_pantalla_coincide_vi(home):
+	"""Con teclas al azar en modo vi, la pantalla muestra siempre el buffer y el cursor en su sitio."""
+	return screen_matches_buffer(home, vi=True)
 
 
 #pragma endregion

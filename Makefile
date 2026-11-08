@@ -63,6 +63,7 @@ SRCS	=	main.c											\
 			terminal/readinput/modes/readline.c				\
 			terminal/readinput/modes/vi.c					\
 			terminal/readinput/common/auto_complete.c		\
+			terminal/readinput/common/display.c				\
 			terminal/readinput/common/history_expansion.c	\
 			terminal/readinput/common/history_search.c		\
 			terminal/readinput/common/history.c				\

@@ -27,6 +27,28 @@ class XtermScreen(pyte.Screen):
 				self.carriage_return()
 				self.linefeed()
 			super().draw(char)
+			self._fix_wide(self.cursor.y)
+			if self.cursor.y:
+				self._fix_wide(self.cursor.y - 1)
+
+	def _fix_wide(self, y):
+		"""Como xterm, escribir sobre una mitad de un carácter ancho borra las dos.
+
+		pyte deja la otra mitad huérfana y luego falla al mostrar la fila."""
+		line = self.buffer[y]
+		# pyte une un combinante detrás de un carácter ancho a su mitad derecha; xterm, al carácter
+		for x in range(1, self.columns):
+			left, cell = line[x - 1], line[x]
+			if left.data and wcwidth(left.data[0]) == 2 and cell.data and wcwidth(cell.data[0]) == 0:
+				line[x - 1] = left._replace(data=left.data + cell.data)
+				line[x] = cell._replace(data="")
+		for x in range(self.columns):
+			cell = line[x]
+			left_is_wide = x > 0 and line[x - 1].data and wcwidth(line[x - 1].data[0]) == 2
+			if cell.data == "" and not left_is_wide:
+				line[x] = cell._replace(data=" ")
+			elif cell.data and wcwidth(cell.data[0]) == 2 and (x + 1 >= self.columns or line[x + 1].data != ""):
+				line[x] = cell._replace(data=" ")
 
 
 class Term:

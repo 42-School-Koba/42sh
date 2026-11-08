@@ -1,5 +1,6 @@
 #pragma region "Includes"
 
+	#include "terminal/readinput/display.h"
 	#include "terminal/readinput/history.h"
 	#include "terminal/readinput/prompt.h"
 	#include "terminal/readinput/readinput.h"
@@ -21,7 +22,7 @@
 	static size_t	original_size, original_position;
 	static char		*original_buffer;
 
-	static size_t	history_pos, old_len;
+	static size_t	history_pos;
 	static int		no_match;
 	static char		*match_show;
 
@@ -34,60 +35,30 @@
 	#pragma region "BackSpace"					("BackSpace")
 
 		static void backspace() {
-			if (!search_buffer.length || !search_buffer.position || search_buffer.position > search_buffer.length) { beep(); return; }
+			if (!search_buffer.length || !search_buffer.position || search_buffer.position > search_buffer.length) { display_beep(); return; }
 
-			if (search_buffer.position > 0) {
-				// Move cursor to the beginning of the line
-				int len = chars_width(0, search_buffer.position, search_buffer.value);
-				if (no_match) len += 26; else len += 19;
-				if (len > 0) cursor_left(len);
-				
-				// Clear line
-				len += 3 + chars_width(search_buffer.position, search_buffer.length, search_buffer.value);
-				len += old_len;
-				for (int i = len; i > 0; --i) write_value(STDOUT_FILENO, " ", 1);
-				if (len > 0) cursor_left(len);
-				
-				// Remove the character from search buffer
-				size_t back_pos = 1;
-				while (search_buffer.position - back_pos > 0 && (search_buffer.value[search_buffer.position - back_pos] & 0xC0) == 0x80) back_pos++;
-				if (search_buffer.position < search_buffer.length)
-					memmove(&search_buffer.value[search_buffer.position - back_pos], &search_buffer.value[search_buffer.position], search_buffer.length - search_buffer.position);
-				search_buffer.position -= back_pos; search_buffer.length -= back_pos;
-				search_buffer.value[search_buffer.length] = '\0';
+			size_t back_pos = 1;
+			while (search_buffer.position - back_pos > 0 && (search_buffer.value[search_buffer.position - back_pos] & 0xC0) == 0x80) back_pos++;
+			if (search_buffer.position < search_buffer.length)
+				memmove(&search_buffer.value[search_buffer.position - back_pos], &search_buffer.value[search_buffer.position], search_buffer.length - search_buffer.position);
+			search_buffer.position -= back_pos; search_buffer.length -= back_pos;
+			search_buffer.value[search_buffer.length] = '\0';
 
-				search_find(START);
-
-				// Write prompt
-				if (no_match)	write_value(STDOUT_FILENO, "(failed reverse-i-search)`", 26);
-				else			write_value(STDOUT_FILENO, "(reverse-i-search)`", 19);
-
-				// write search and match
-				write_value(STDOUT_FILENO, search_buffer.value, search_buffer.length);
-				write_value(STDOUT_FILENO, "': ", 3);
-				write_value(STDOUT_FILENO, match_show, ft_strlen(match_show));
-
-				// Move cursor to input position
-				len = 3 + chars_width(0, ft_strlen(match_show), match_show) + chars_width(search_buffer.position, search_buffer.length, search_buffer.value);
-				if (len > 0) cursor_left(len);
-
-				old_len = chars_width(0, buffer.length, buffer.value);
-				if (!no_match) { free(match_show); match_show = NULL; }
-			}
+			search_find(START);
 		}
 
 	#pragma endregion
 
 	#pragma region "Char"
 
-		static int print_char() {			
+		static int print_char() {
 			size_t c_size = char_size(buffer.c);
-			
+
 			char new_char[c_size + 1];
 			new_char[0] = buffer.c;
 			for (size_t i = 1; i < c_size; i++) read(STDIN_FILENO, &new_char[i], 1);
 			new_char[c_size] = '\0';
-			
+
 			// Ignore multi-space chars
 			if (!shell.options.multiwidth_chars && char_width(0, new_char) > 1) return (1);
 
@@ -96,40 +67,13 @@
 				search_buffer.value = realloc(search_buffer.value, search_buffer.size * 2);
 				search_buffer.size *= 2;
 			}
-			
+
 			// Insert all bytes of the character into the buffer
 			for (size_t i = 0; i < c_size; i++) search_buffer.value[search_buffer.position++] = new_char[i];
 			search_buffer.length += c_size;
 			search_buffer.value[search_buffer.length] = '\0';
-			
-			// Move cursor to the beginning of the line
-			int len = chars_width(0, search_buffer.position - c_size, search_buffer.value);
-			if (no_match) len += 26; else len += 19;
-			if (len > 0) cursor_left(len);
-			
-			// Clear line
-			len += 3 + chars_width(search_buffer.position - c_size, search_buffer.length, search_buffer.value);
-			len += old_len;
-			for (int i = len; i > 0; --i) write_value(STDOUT_FILENO, " ", 1);
-			if (len > 0) cursor_left(len);
-			
+
 			search_find(START);
-
-			// Write prompt
-			if (no_match)	write_value(STDOUT_FILENO, "(failed reverse-i-search)`", 26);
-			else			write_value(STDOUT_FILENO, "(reverse-i-search)`", 19);
-
-			// write search and match
-			write_value(STDOUT_FILENO, search_buffer.value, search_buffer.length);
-			write_value(STDOUT_FILENO, "': ", 3);
-			write_value(STDOUT_FILENO, match_show, ft_strlen(match_show));
-
-			// Move cursor to input position
-			len = 3 + chars_width(0, ft_strlen(match_show), match_show) + chars_width(search_buffer.position, search_buffer.length, search_buffer.value);
-			if (len > 0) cursor_left(len);
-
-			old_len = chars_width(0, buffer.length, buffer.value);
-			if (!no_match) { free(match_show); match_show = NULL; }
 			return (1);
 		}
 
@@ -145,28 +89,12 @@
 			hist_searching = 0;
 			initialized = 0;
 
-			int len = chars_width(0, search_buffer.position, search_buffer.value);
-			if (no_match) len += 26; else len += 19;
-			if (len > 0) cursor_left(len);
-
-			len = 3 + chars_width(0, search_buffer.length, search_buffer.value) + old_len;
-			if (no_match) len += 26; else len += 19;
-
-			for (int i = len; i > 0; --i) write_value(STDOUT_FILENO, " ", 1);
-			if (len > 0) cursor_left(len);
-
-			if (term_prompt) {
-				write(STDOUT_FILENO, term_prompt, ft_strlen(term_prompt));
-				cursor_update(nocolor_length(term_prompt));
-			}
-			write_value(STDOUT_FILENO, buffer.value, buffer.length);
-
-			len = chars_width(buffer.position, buffer.length, buffer.value);
-			if (len > 0) cursor_left(len);
-
 			free(search_buffer.value);
 			free(original_buffer);
 			free(match_show);
+			search_buffer.value = NULL;
+			original_buffer = NULL;
+			match_show = NULL;
 
 			undo_push(0);
 
@@ -178,8 +106,6 @@
 	#pragma region "Cancel"						("CTRL + G")
 			
 		static int search_cancel() {
-			old_len = chars_width(0, buffer.length, buffer.value);
-
 			free(buffer.value);
 			buffer.size = original_size;
 			buffer.position = original_position;
@@ -195,8 +121,10 @@
 
 		#pragma region "Match"
 			
-			static int process_match(HIST_ENTRY *hist, size_t pos, int update) {
+			// La coincidencia se muestra resaltada, pero el buffer guarda la línea tal cual
+			static int process_match(HIST_ENTRY *hist, size_t pos) {
 				no_match = 0;
+				free(match_show);
 				match_show = ft_strjoin_sep(ft_strndup(hist->line, pos), "\033[30;47m", search_buffer.value, J_FREE_VAL_1);
 				match_show = ft_strjoin_sep(match_show, "\033[0m", hist->line + pos + ft_strlen(search_buffer.value), J_FREE_VAL_1);
 
@@ -211,28 +139,10 @@
 				buffer.length = hist->length;
 				buffer.position = 0;
 
-				if (update) {
-					// Clear line
-					int len = 3 + old_len;
-					for (int i = len; i > 0; --i) write_value(STDOUT_FILENO, " ", 1);
-					if (len > 0) cursor_left(len);
-					
-					// write match
-					write_value(STDOUT_FILENO, "': ", 3);
-					write_value(STDOUT_FILENO, match_show, ft_strlen(match_show));
-
-					// Move cursor to input position
-					len = 3 + chars_width(0, ft_strlen(match_show), match_show);
-					if (len > 0) cursor_left(len);
-
-					old_len = chars_width(0, buffer.length, buffer.value);
-					free(match_show); match_show = NULL;
-				}
-
 				return (1);
 			}
 
-		#pragma endregion
+	#pragma endregion
 
 		#pragma region "Find"
 
@@ -240,8 +150,8 @@
 				if (!search_buffer.value) return (0);
 				if (*search_buffer.value) {				
 					size_t len = history_length();
-					if (mode == FORWARD && !history_pos)				{ beep();	return (0); }
-					if (mode == BACKWARD && history_pos >= len)			{ beep();	return (0); }
+					if (mode == FORWARD && !history_pos)				{ display_beep();	return (0); }
+					if (mode == BACKWARD && history_pos >= len)			{ display_beep();	return (0); }
 					if (mode == START)									history_pos = len;
 					
 					if (mode == BACKWARD) {
@@ -252,7 +162,7 @@
 								char *match = strstr(hist->line, search_buffer.value);
 								if (match) {
 									history_pos = i;
-									return (process_match(hist, match - hist->line, 1));
+									return (process_match(hist, match - hist->line));
 								}
 							}
 						}
@@ -264,7 +174,7 @@
 								char *match = strstr(hist->line, search_buffer.value);
 								if (match) {
 									history_pos = i;
-									return (process_match(hist, match - hist->line, (mode == FORWARD)));
+									return (process_match(hist, match - hist->line));
 								}
 							}
 							if (i == 0) break;
@@ -272,7 +182,7 @@
 					}
 				}
 				
-				beep();
+				display_beep();
 				if (mode == START) {
 					free(buffer.value);
 					buffer.size = original_size;
@@ -292,34 +202,43 @@
 
 		static void search_init() {
 			undo_push(0);
-			
+
 			no_match = 0;
-			old_len = chars_width(0, buffer.length, buffer.value);
 			original_size = buffer.size;
 			original_position = buffer.position;
 			original_buffer = malloc(buffer.size);
 			memcpy(original_buffer, buffer.value, buffer.size);
-			
+
 			hist_searching = 1;
 			initialized = 1;
 			search_buffer.size = 1024;
 			search_buffer.position = 0, search_buffer.length = 0;
 			search_buffer.value = calloc(search_buffer.size, sizeof(char));
-
-			char *prompt = remove_colors(term_prompt);
-			int len = chars_width(0, ft_strlen(prompt), prompt); free(prompt);
-			len += chars_width(0, buffer.position, buffer.value);
-			if (len > 0) cursor_left(len);
-
-			len += chars_width(buffer.position, buffer.length, buffer.value);
-			for (int i = len; i > 0; --i) write_value(STDOUT_FILENO, " ", 1);
-			if (len > 0) cursor_left(len);
-
-			write_value(STDOUT_FILENO, "(reverse-i-search)`", 19);
-			write_value(STDOUT_FILENO, "': ", 3); cursor_left(3);
 		}
 
 	#pragma endregion
+
+#pragma endregion
+
+#pragma region "Redisplay"
+
+	// La búsqueda se pinta como un prompt con el texto buscado, la línea encontrada detrás
+	// y el cursor al final del texto buscado
+	void history_search_redisplay() {
+		const char *label = "(reverse-i-search)`";
+		const char *shown = match_show;
+
+		if (no_match) label = "(failed reverse-i-search)`";
+		if (!shown) shown = buffer.value;
+		if (!shown) shown = "";
+
+		char *line = ft_strjoin_sep(label, search_buffer.value, "': ", J_FREE_NONE);
+		line = ft_strjoin(line, shown, J_FREE_VAL_1);
+		if (!line) return;
+
+		display_draw(line, NULL, 0, ft_strlen(label) + search_buffer.position);
+		free(line);
+	}
 
 #pragma endregion
 
