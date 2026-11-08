@@ -201,7 +201,7 @@ _compile: $(OBJS)
 # ───────────── #
 
 $(OBJ_DIR)%.o: $(SRC_DIR)%.c
-	@$(MAKE) -s _hide_cursor
+	@printf "\e[?25l"
 #	Create folder
 	@mkdir -p $(@D)
 #	Compile objects
