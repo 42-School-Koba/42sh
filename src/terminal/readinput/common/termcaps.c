@@ -1,15 +1,3 @@
-/* ************************************************************************** */
-/*                                                                            */
-/*                                                        :::      ::::::::   */
-/*   termcaps.c                                         :+:      :+:    :+:   */
-/*                                                    +:+ +:+         +:+     */
-/*   By: vzurera- <vzurera-@student.42malaga.com    +#+  +:+       +#+        */
-/*                                                +#+#+#+#+#+   +#+           */
-/*   Created: 2024/12/04 14:07:05 by vzurera-          #+#    #+#             */
-/*   Updated: 2026/02/01 20:40:14 by vzurera-         ###   ########.fr       */
-/*                                                                            */
-/* ************************************************************************** */
-
 // Multichar column 0 (currently ignored. If it is gonna be ignored, ignore prompt too)
 
 #pragma region "Includes"
