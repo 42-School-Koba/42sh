@@ -1255,8 +1255,9 @@
 						if (prev)	prev->next = var->next;
 						else		env->variable[hash] = var->next;
 
-						variable_free(var);
+						// last_key es el nombre de var: se usa antes de liberarla
 						specials_unset(env, last_key);
+						variable_free(var);
 
 						return (0);
 					}

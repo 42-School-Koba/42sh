@@ -2,6 +2,7 @@
 
 #pragma region Includes
 
+	#include <signal.h>
 	#include <stddef.h>
 	#include <termios.h>
 
@@ -28,6 +29,10 @@
 			int				bk_stderr;
 
 			int				signal;
+
+			// Las señales solo marcan estas variables. El editor las atiende entre tecla y tecla
+			volatile sig_atomic_t	pending_interrupt;
+			volatile sig_atomic_t	pending_resize;
 		} t_terminal;
 
 	#pragma endregion

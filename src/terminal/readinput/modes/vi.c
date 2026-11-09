@@ -359,15 +359,10 @@
 			static int print_char() {
 				if (vi_mode && !replacement_char && !replacement_mode) return (1);
 
-				size_t c_size = char_size(buffer.c);
-
-				char new_char[c_size + 1];
-				new_char[0] = buffer.c;
-				for (size_t i = 1; i < c_size; i++) {
-					ssize_t readed = read(STDIN_FILENO, &new_char[i], 1);
-					if (readed != 1) return (1);
-				}			
-				new_char[c_size] = '\0';
+				// La tecla ya trae el carácter UTF-8 entero
+				size_t		c_size = buffer.key.len;
+				const char	*new_char = (const char *)buffer.key.bytes;
+				if (!c_size) return (1);
 
 				//	Ignore multi-space chars
 				if (!shell.options.multiwidth_chars && char_width(0, new_char) > 1) return (1);
@@ -417,7 +412,9 @@
 
 		#pragma region "Insert Mode"					("i, I, a, A, c, s, S")
 
+			// Todo lo que se haga hasta volver al modo comando es un solo paso de deshacer
 			static void insert_mode(int mode) {
+				undo_group_begin();
 				vi_mode = INSERT;
 				last_cmd = 0;
 				memset(last_char, 0, 7);
@@ -671,7 +668,15 @@
 						memset(c, 0, 7);
 
 						if (!cmd) {
-							if (read(STDIN_FILENO, c, 7) < 1) return;
+							t_key			key;
+							t_key_status	status = key_read(&key, 0);
+
+							// La señal se deja marcada para que la atienda el bucle del editor
+							if (status == KEY_RESIZE)		terminal.pending_resize = 1;
+							if (status == KEY_INTERRUPT)	terminal.pending_interrupt = 1;
+							free(key.paste);
+							if (status != KEY_OK || !key.len || key.len > 6) return;
+							memcpy(c, key.bytes, key.len);
 							memcpy(last_char, c, 7);
 							last_cmd = cmd = buffer.c;
 						} else memcpy(c, last_char, 7);
@@ -873,6 +878,7 @@
 
 					if (!reverse) {
 						vi_mode = EDIT;
+						undo_group_end();
 						if (buffer.position) {
 							do { (buffer.position)--; } while (buffer.position > 0 && (buffer.value[buffer.position] & 0xC0) == 0x80);
 						}
@@ -1021,14 +1027,14 @@
 
 			#pragma region "Cursor"
 
+				// ESC con su secuencia, como ESC[D, o ESC solo, que vuelve al modo comando
 				static int cursor() {
-					char seq[8];
-					memset(&seq, 0, sizeof(seq));
 					if (buffer.c == 27) {
+						char	seq[sizeof(buffer.key.bytes)];
+						size_t	result = buffer.key.len - 1;
 
-						fcntl(STDIN_FILENO, F_SETFL, O_NONBLOCK);
-						int result = read(STDIN_FILENO, seq, sizeof(seq) - 1);
-						fcntl(STDIN_FILENO, F_SETFL, O_SYNC);
+						memcpy(seq, buffer.key.bytes + 1, result);
+						seq[result] = '\0';
 
 						if (result > 0) {
 							if (seq[0] == '[') { seq[1] = modifiers(seq);
@@ -1043,6 +1049,7 @@
 							}
 						} else if (!vi_mode) {
 							vi_mode = EDIT;														//	Esc				Edit mode
+							undo_group_end();
 							if (buffer.position) {
 								do { (buffer.position)--; } while (buffer.position > 0 && (buffer.value[buffer.position] & 0xC0) == 0x80);
 							}
@@ -1134,7 +1141,7 @@
 
 #pragma region "Vi"
 
-	int vi() {
+	int vi(void) {
 		int result = 0;
 
 		if (vi_mode && !isdigit(buffer.c) && !number_mode)	memset(n, 0, 7);

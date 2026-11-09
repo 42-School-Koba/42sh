@@ -62,14 +62,17 @@ SRCS	=	main.c											\
 			terminal/readinput/modes/dumb.c					\
 			terminal/readinput/modes/readline.c				\
 			terminal/readinput/modes/vi.c					\
-			terminal/readinput/common/auto_complete.c		\
 			terminal/readinput/common/display.c				\
 			terminal/readinput/common/history_expansion.c	\
 			terminal/readinput/common/history_search.c		\
 			terminal/readinput/common/history.c				\
+			terminal/readinput/common/keys.c				\
 			terminal/readinput/common/prompt.c				\
 			terminal/readinput/common/termcaps.c			\
 			terminal/readinput/common/undo.c				\
+			terminal/readinput/completion/candidates.c		\
+			terminal/readinput/completion/complete.c			\
+			terminal/readinput/completion/context.c			\
 															\
 			parser/lexer/construct.c						\
 			parser/lexer/context.c							\

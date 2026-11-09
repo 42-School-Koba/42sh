@@ -16,8 +16,8 @@
 
 		#pragma region "EOF"							("CTRL + D")
 
-			static int ctrl_d(const int n) {
-				if (n <= 0 || (buffer.c == 4 && !buffer.length)) {
+			static int ctrl_d() {
+				if (buffer.c == 4 && !buffer.length) {
 					display_finish("");
 					free(buffer.value); buffer.value = NULL;
 
@@ -58,11 +58,9 @@
 
 		#pragma region "Char"
 
+			// La tecla ya trae el carácter UTF-8 entero
 			static int print_char() {
-				size_t c_size = 1;
-				if 		(buffer.c >= 0xF0)	c_size = 4;
-				else if (buffer.c >= 0xE0)	c_size = 3;
-				else if (buffer.c >= 0xC0)	c_size = 2;
+				size_t c_size = buffer.key.len;
 
 				// Expand buffer if necessary
 				if (buffer.position + c_size >= buffer.size - 1) {
@@ -71,8 +69,7 @@
 				}
 
 				// Insert all bytes of the character into the buffer
-				buffer.value[buffer.position++] = buffer.c;
-				for (size_t i = 1; i < c_size; i++) read(STDIN_FILENO, &buffer.value[buffer.position++], 1);
+				for (size_t i = 0; i < c_size; i++) buffer.value[buffer.position++] = buffer.key.bytes[i];
 				buffer.length += c_size;
 				buffer.value[buffer.length] = '\0';
 
@@ -89,16 +86,9 @@
 
 			#pragma region "Cursor"
 
+				// Las secuencias de escape se ignoran: la tecla ya las trae enteras
 				static int cursor() {
-					char seq[8];
-					if (buffer.c == 27) {
-
-						fcntl(STDIN_FILENO, F_SETFL, O_NONBLOCK);
-						read(STDIN_FILENO, seq, sizeof(seq) - 1);
-						fcntl(STDIN_FILENO, F_SETFL, O_SYNC);
-
-						return (1);
-					} return (0);
+					return (buffer.c == 27);
 				}
 
 			#pragma endregion
@@ -123,10 +113,10 @@
 
 #pragma region "Dumb"
 
-	int dumb(int readed) {
+	int dumb(void) {
 		int result = 0;
 
-		if		(ctrl_d(readed))	result = 1;
+		if		(ctrl_d())			result = 1;
 		else if	(ctrl_c())			result = 1;
 		else if	(enter())			result = 1;
 		else if (specials())		result = 0;

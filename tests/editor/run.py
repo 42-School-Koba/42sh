@@ -14,6 +14,7 @@ import os
 import random
 import re
 import shutil
+import signal
 import sys
 import tempfile
 import unicodedata
@@ -68,6 +69,14 @@ def expected_layout(text, cols):
 	return ["".join(cells) for cells in rows], (row, col)
 
 
+def expected_cursor_on(text, index, cols):
+	"""Dónde se ve el cursor sobre el carácter index: si es ancho y no cabe, al principio de la fila siguiente."""
+	_, (row, col) = expected_layout(text[:index], cols)
+	if index < len(text) and col + wcwidth(text[index]) > cols:
+		return (row + 1, 0)
+	return (row, col)
+
+
 def random_keys(rng, vi):
 	"""Secuencia de teclas: caracteres anchos, combinantes y de dos bytes, movimientos y borrados."""
 	if not vi:
@@ -111,10 +120,67 @@ def screen_matches_buffer(home, vi):
 			continue
 		last = line
 		rows, _ = expected_layout(prompt + line, cols)
-		_, expected_cursor = expected_layout(prompt + line[:line.index(mark) + 1], cols)
+		expected_cursor = expected_cursor_on(prompt + line, len(prompt) + line.index(mark) + 1, cols)
 		if screen[:len(rows)] != [normalize(row.rstrip()) for row in rows] or tuple(cursor) != expected_cursor:
 			term.close()
 			return False, f"secuencia {trial} {keys!r}: se esperaba {rows} con el cursor en {expected_cursor}, hay {screen[:len(rows)]} con el cursor en {cursor}"
+	term.close()
+	return True, ""
+
+
+def window_matches(screen, cursor, rows, expected_cursor):
+	"""La pantalla muestra filas seguidas de la disposición esperada y el cursor está en su sitio."""
+	height = len(screen)
+	for first in range(max(1, len(rows))):
+		window = rows[first:first + height]
+		window += [""] * (height - len(window))
+		if screen == window and tuple(cursor) == (expected_cursor[0] - first, expected_cursor[1]):
+			return True
+	return False
+
+
+def tall_keys(rng):
+	"""Teclas que hacen crecer la línea por encima de la pantalla y la recorren de punta a punta."""
+	keys = ["x"]
+	for _ in range(rng.randint(4, 14)):
+		choice = rng.random()
+		if choice < 0.35:
+			keys.append("".join(rng.choice("abcdefgh 漢é") for _ in range(rng.randint(5, 40))))
+		else:
+			keys.append(rng.choice(["\x01", "\x05", "\x1b[D", "\x1b[C", "\x7f", "\x0b", "\x02" * 25, "\x06" * 25, "\x1b[3~"]))
+	return keys
+
+
+def short_screen_matches_buffer(home):
+	"""En una pantalla de 20x5, con líneas más altas que ella, se ve la parte de la línea que contiene el cursor."""
+	cols, height, mark = 20, 5, "¤"
+	normalize = lambda text: unicodedata.normalize("NFC", text)
+	rng = random.Random(7)
+	term = start(cols, height, home)
+	term.action("\x0c", quiet=0.3)
+	prompt = prompt_row(term)
+	last = None
+	for trial in range(14):
+		term.action("\x0c", quiet=0.15)
+		keys = tall_keys(rng)
+		for key in keys:
+			term.action(key, quiet=0.04)
+		term.action(mark, quiet=0.1)
+		screen = [normalize(line.rstrip()) for line in term.lines()]
+		cursor = term.cursor()
+		term.action("\r", quiet=0.2)
+		term.action("history -w\r", quiet=0.25)
+		history = history_lines(home)
+		line = history[-2] if len(history) > 1 else ""
+		if mark not in line or line == last:
+			continue
+		last = line
+		rows, _ = expected_layout(prompt + line, cols)
+		rows = [normalize(row.rstrip()) for row in rows]
+		expected_cursor = expected_cursor_on(prompt + line, len(prompt) + line.index(mark) + 1, cols)
+		if not window_matches(screen, cursor, rows, expected_cursor):
+			term.close()
+			return False, f"secuencia {trial} {keys!r}: se esperaban filas seguidas de {rows} con el cursor en la fila {expected_cursor[0]}, columna {expected_cursor[1]}; hay {screen} con el cursor en {cursor}"
 	term.close()
 	return True, ""
 
@@ -235,6 +301,158 @@ def test_deshacer_vi(home):
 	if line == prompt.rstrip():
 		return True, ""
 	return False, f"la línea queda {line!r}"
+
+
+def test_redimensionar(home):
+	"""Al cambiar el ancho, la línea se repinta entera con el ancho nuevo y se sigue pudiendo editar."""
+	term = start(40, 12, home)
+	term.action("\x0c", quiet=0.3)
+	prompt = prompt_row(term)
+	line = "echo " + "b" * 70
+	term.action(line, quiet=0.3)
+	for cols in (30, 50, 25):
+		term.resize(cols, 12)
+		rows, expected_cursor = expected_layout(prompt + line, cols)
+		screen = [row.rstrip() for row in term.lines()]
+		row, col = term.cursor()
+		# Al ensanchar pueden quedar restos de la línea encima: basta con que esté entera debajo
+		first = row - expected_cursor[0]
+		if first < 0 or screen[first:first + len(rows)] != rows or col != expected_cursor[1]:
+			term.close()
+			return False, f"con {cols} columnas: {screen} con el cursor en {(row, col)}; se esperaba {rows}"
+	term.action("\x01X", quiet=0.3)
+	term.action("\r", quiet=0.4)
+	term.action("history -w\r", quiet=0.4)
+	term.close()
+	history = history_lines(home)
+	if "X" + line in history:
+		return True, ""
+	return False, f"en el historial: {history[-1] if history else '(vacío)'!r}"
+
+
+def test_kill_int_en_el_prompt(home):
+	"""Un SIGINT desde fuera, con kill, cancela la línea como Ctrl+C y deja un prompt nuevo."""
+	term = start(80, 24, home)
+	prompt = prompt_row(term)
+	term.action("echo hola", quiet=0.3)
+	row, _ = term.cursor()
+	term.kill(signal.SIGINT)
+	cancelled = term.lines()[row].rstrip()
+	new_row, new_col = term.cursor()
+	new_prompt = term.lines()[new_row][:new_col]
+	term.action("echo adios\r", quiet=0.4)
+	lines = [line.rstrip() for line in term.lines()]
+	term.close()
+	if not cancelled.endswith("echo hola^C"):
+		return False, f"la línea cancelada queda {cancelled!r}"
+	if new_row != row + 1 or new_prompt != prompt:
+		return False, f"el prompt nuevo está en {(new_row, new_col)}: {new_prompt!r}"
+	if "adios" not in lines:
+		return False, "la línea siguiente no se ejecuta"
+	return True, ""
+
+
+def test_teclas_antes_de_la_respuesta(home):
+	"""Lo escrito antes de que el terminal responda a ESC[6n no se pierde."""
+	term = start(80, 24, home)
+	# Sin pegado entre corchetes: dos líneas escritas muy deprisa. La segunda llega antes de
+	# la respuesta a la consulta del prompt siguiente.
+	term.action("echo uno\recho dos\r", quiet=0.5)
+	lines = [line.rstrip() for line in term.lines()]
+	term.close()
+	if "uno" in lines and "dos" in lines and lines.index("uno") < lines.index("dos"):
+		return True, ""
+	return False, f"pantalla: {[line for line in lines if line]}"
+
+
+def test_pantalla_baja(home):
+	"""Con líneas más altas que la pantalla, siempre se ve la parte de la línea que contiene el cursor."""
+	return short_screen_matches_buffer(home)
+
+
+def completion_line(home, setup, keys, cols=80):
+	"""Escribe las órdenes de setup, luego keys, y devuelve las filas con texto y la fila del cursor."""
+	term = start(cols, 24, home)
+	for command in setup:
+		term.action(command + "\r", quiet=0.3)
+	term.action("\x0c", quiet=0.3)
+	prompt = prompt_row(term)
+	term.action(keys, quiet=0.5)
+	lines = [line.rstrip() for line in term.lines()]
+	row, _ = term.cursor()
+	term.close("\x03exit\r")
+	return prompt, lines, lines[row]
+
+
+def make_files(home):
+	"""Un directorio con nombres que hay que escapar y un ejecutable propio en bin."""
+	base = os.path.join(home, "d")
+	os.makedirs(os.path.join(base, "subdir"))
+	for name in ("file one.txt", "a=b", "otro.c"):
+		open(os.path.join(base, name), "w").close()
+	os.makedirs(os.path.join(home, "bin"))
+	program = os.path.join(home, "bin", "zzcomando42")
+	with open(program, "w") as script:
+		script.write("#!/bin/sh\n")
+	os.chmod(program, 0o755)
+	return base
+
+
+def test_completar_comando_del_path(home):
+	"""Un ejecutable del PATH se completa en posición de comando, con un espacio detrás."""
+	make_files(home)
+	prompt, _, line = completion_line(home, [f"PATH={home}/bin:/usr/bin:/bin"], "zzcom\t")
+	if line == prompt + "zzcomando42":
+		return True, ""
+	return False, f"la línea queda {line!r}"
+
+
+def test_completar_builtin(home):
+	"""Un builtin se completa en posición de comando, también detrás de ;."""
+	prompt, _, line = completion_line(home, [], "echo hola; unali\t")
+	if line == prompt + "echo hola; unalias":
+		return True, ""
+	return False, f"la línea queda {line!r}"
+
+
+def test_completar_contextual(home):
+	"""Con ls dir/ y dos Tab solo se listan los ficheros de dir, en columnas."""
+	base = make_files(home)
+	prompt, lines, line = completion_line(home, [], f"ls {base}/\t\t")
+	listing = [entry for row in lines for entry in re.split(r"\s{2,}", row) if entry]
+	expected = ["a=b", "file one.txt", "otro.c", "subdir/"]
+	if all(name in listing for name in expected) and line == prompt + f"ls {base}/" and "zzcomando42" not in listing:
+		return True, ""
+	return False, f"pantalla: {[row for row in lines if row]}"
+
+
+def test_completar_variables(home):
+	"""Detrás de ${ se ofrece una variable recién asignada, y deja de ofrecerse tras unset."""
+	prompt, _, line = completion_line(home, ["abcvar42=def"], "echo ${abcv\t")
+	if line != prompt + "echo ${abcvar42}":
+		return False, f"con la variable, la línea queda {line!r}"
+	prompt, _, line = completion_line(home, ["abcvar42=def", "unset abcvar42"], "echo ${abcv\t")
+	if line != prompt + "echo ${abcv":
+		return False, f"tras unset, la línea queda {line!r}"
+	return True, ""
+
+
+def test_completar_con_comillas(home):
+	"""Los nombres especiales se escapan con \\, y con una comilla abierta se cierra al final."""
+	base = make_files(home)
+	checks = [
+		(f"cd {base}\rls fil\t", "ls file\\ one.txt"),
+		(f"cd {base}\rls a\t", "ls a\\=b"),
+		(f"cd {base}\rls \"fil\t", 'ls "file one.txt"'),
+		(f"cd {base}\rls \"subd\t", 'ls "subdir/'),
+		(f"cd {base}\rsubd\t", "subdir/"),
+		(f"cd {base}\rX=subd\t", "X=subdir/"),
+	]
+	for keys, expected in checks:
+		prompt, _, line = completion_line(home, [], keys)
+		if line != prompt + expected:
+			return False, f"{keys!r}: la línea queda {line!r}, se esperaba {expected!r}"
+	return True, ""
 
 
 def test_escrituras_por_tecla(home):

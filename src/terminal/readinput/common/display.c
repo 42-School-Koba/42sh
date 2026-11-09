@@ -5,7 +5,9 @@
 
 	#include "terminal/terminal.h"
 	#include "terminal/readinput/display.h"
+	#include "terminal/readinput/keys.h"
 	#include "terminal/readinput/readinput.h"
+	#include "terminal/readinput/termcaps.h"
 
 	#include <errno.h>
 	#include <stdio.h>
@@ -28,7 +30,11 @@
 //	  la fila siguiente.
 //	- Al escribir en la última columna, con las capacidades am y xn, el cursor se queda en esa
 //	  columna con el salto pendiente: el siguiente carácter imprimible salta de fila. Sin xn, el
-//	  terminal salta en el momento. Sin am, no salta nunca y hay que hacerlo a mano.
+//	  terminal salta en el momento. Sin am, no salta nunca y el cursor se mueve a mano.
+//
+// Una línea más alta que la pantalla se ve por una ventana de filas que siempre contiene el
+// cursor. Nunca se escribe fuera de ella, así que el terminal solo hace scroll cuando la
+// ventana baja.
 
 #pragma region "Variables"
 
@@ -47,6 +53,7 @@
 		const char	*clear_line;		// ce
 		const char	*clear_screen;		// cl
 		const char	*bell;				// bl
+		const char	*cursor_report;		// u7, la consulta ESC[6n
 		int			auto_margin;		// am
 		int			eat_newline;		// xn
 		int			loaded;
@@ -67,7 +74,8 @@
 		int			wrapped;			// se ha llegado aquí saltando de fila al final de una
 	} t_position;
 
-	// Lo que hay pintado en el terminal
+	// Lo que hay pintado en el terminal. Las filas de la línea que están en pantalla van de top
+	// a bottom: las de arriba han salido por arriba y las de abajo todavía no se han pintado
 	typedef struct s_screen {
 		char		*prompt;			// prompt de la línea en edición
 		char		*shown_prompt;		// prompt pintado, o NULL si no hay nada pintado
@@ -75,7 +83,19 @@
 		size_t		shown_len;
 		size_t		origin;				// columna en la que empieza el prompt
 		t_position	cursor;				// posición del cursor del terminal
+		size_t		cursor_offset;		// byte de la línea en el que se ha dejado el cursor
+		size_t		top;
+		size_t		bottom;
 	} t_screen;
+
+	// El repintado en curso
+	typedef struct s_paint {
+		int			active;				// 0 al solo calcular posiciones
+		int			emitted;			// se ha escrito algo
+		size_t		first_row;			// filas en las que se puede escribir
+		size_t		last_row;
+		size_t		old_bottom;			// las filas posteriores se pintan aunque no hayan cambiado
+	} t_paint;
 
 	// La línea que se pinta: el prompt, con secuencias de escape de ancho 0, y el texto
 	typedef struct s_line {
@@ -105,6 +125,7 @@
 	static t_caps	g_caps;
 	static t_output	g_output;
 	static t_screen	g_screen;
+	static t_paint	g_paint;
 
 #pragma endregion
 
@@ -130,6 +151,7 @@
 		g_caps.clear_line = tgetstr("ce", &free_area);
 		g_caps.clear_screen = tgetstr("cl", &free_area);
 		g_caps.bell = tgetstr("bl", &free_area);
+		g_caps.cursor_report = tgetstr("u7", &free_area);
 		g_caps.auto_margin = tgetflag("am");
 		g_caps.eat_newline = tgetflag("xn");
 		if (!g_caps.carriage_return) g_caps.carriage_return = "\r";
@@ -344,11 +366,28 @@
 
 #pragma region "Layout"
 
+	#pragma region "Rows"
+
+		static size_t screen_rows(void) {
+			if (!terminal.rows) return (24);
+			return (terminal.rows);
+		}
+
+		// La fila ya existe en pantalla. Si la pantalla está llena, la primera ha salido por arriba
+		static void note_row(size_t row) {
+			if (row <= g_screen.bottom) return;
+
+			g_screen.bottom = row;
+			if (g_screen.bottom - g_screen.top + 1 > screen_rows()) g_screen.top = g_screen.bottom - screen_rows() + 1;
+		}
+
+	#pragma endregion
+
 	#pragma region "Advance"
 
 		// Avanza width columnas en la fila. Al llegar al final, el salto queda pendiente con am y
-		// xn, ocurre en el momento solo con am, y hay que hacerlo a mano sin am
-		static void advance(t_position *position, size_t width, int emit) {
+		// xn, y ocurre en el momento solo con am. Sin am el terminal no salta, y emitted lo tiene en cuenta
+		static void advance(t_position *position, size_t width) {
 			size_t width_limit = columns();
 
 			position->col += width;
@@ -359,72 +398,8 @@
 			position->wrapped = 1;
 			if (g_caps.auto_margin && g_caps.eat_newline) return;
 
-			if (!g_caps.auto_margin && emit) out_string("\r\n");
 			position->row++;
 			position->col = 0;
-		}
-
-	#pragma endregion
-
-	#pragma region "Spaces"
-
-		static void spaces(t_position *position, size_t count, int emit) {
-			if (emit) for (size_t i = 0; i < count; ++i) out_append(" ", 1);
-			advance(position, count, emit);
-		}
-
-	#pragma endregion
-
-	#pragma region "Place"
-
-		// Coloca la celda en la posición y la deja tras ella. Con emit, escribe lo necesario
-		static void place_cell(t_position *position, const t_cell *cell, int emit) {
-			size_t width_limit = columns();
-
-			if (cell->kind == CELL_ZERO) {
-				if (emit) out_append(cell->out, cell->out_len);
-				return;
-			}
-
-			if (cell->kind == CELL_NEWLINE) {
-				if (emit && position->col < width_limit) out_string(g_caps.clear_line);
-				if (emit && !(position->wrapped && position->col == 0)) out_string("\r\n");
-				if (position->wrapped && position->col == 0) {
-					position->wrapped = 0;
-					return;
-				}
-				position->row++;
-				position->col = 0;
-				position->wrapped = 0;
-				return;
-			}
-
-			// El salto pendiente se resuelve solo al escribir el siguiente carácter
-			if (position->col == width_limit) {
-				position->row++;
-				position->col = 0;
-			}
-
-			size_t width = cell->width;
-			if (cell->kind == CELL_TAB) {
-				width = 8 - position->col % 8;
-				if (width > width_limit - position->col) width = width_limit - position->col;
-				spaces(position, width, emit);
-				return;
-			}
-
-			// Un carácter ancho que no cabe deja la fila con espacios y pasa a la siguiente
-			if (width > width_limit) width = width_limit;
-			if (position->col + width > width_limit) {
-				spaces(position, width_limit - position->col, emit);
-				if (position->col == width_limit) {
-					position->row++;
-					position->col = 0;
-				}
-			}
-
-			if (emit) out_append(cell->out, cell->out_len);
-			advance(position, width, emit);
 		}
 
 	#pragma endregion
@@ -437,6 +412,7 @@
 
 			position.row++;
 			position.col = 0;
+			position.wrapped = 0;
 			return (position);
 		}
 
@@ -463,16 +439,31 @@
 
 	#pragma region "Move"
 
-		// Mueve el cursor del terminal a la posición, siempre de forma relativa
+		// Mueve el cursor del terminal a la posición, siempre de forma relativa. Las filas que
+		// todavía no existen se crean con saltos de línea, que hacen scroll al llegar abajo
 		static void move_to(t_position target) {
 			t_position	*cursor = &g_screen.cursor;
 			size_t		from_col = cursor->col;
 
-			if (from_col >= columns()) from_col = columns() - 1;
-			if (target.row < cursor->row)	move_steps(g_caps.up, g_caps.up_n, cursor->row - target.row);
-			if (target.row > cursor->row)	move_steps(g_caps.down, g_caps.down_n, target.row - cursor->row);
+			// Con el salto pendiente, cada terminal deja el cursor en una columna distinta al
+			// moverlo. Un retorno de carro lo deja siempre en la 0
+			if (from_col >= columns() && !(target.row == cursor->row && target.col == cursor->col)) {
+				out_string(g_caps.carriage_return);
+				from_col = 0;
+			}
+			if (target.row < cursor->row) move_steps(g_caps.up, g_caps.up_n, cursor->row - target.row);
+			if (target.row > cursor->row) {
+				size_t existing = target.row;
+				if (existing > g_screen.bottom) existing = g_screen.bottom;
+				if (existing > cursor->row) move_steps(g_caps.down, g_caps.down_n, existing - cursor->row);
 
-			// do suele ser un salto de línea, que en modo crudo, sin OPOST, conserva la columna
+				size_t row = cursor->row;
+				if (existing > row) row = existing;
+				for (; row < target.row; ++row) out_append("\n", 1);
+				note_row(target.row);
+			}
+
+			// Un salto de línea, en modo crudo y sin OPOST, conserva la columna
 			if (target.col == 0 && from_col != 0)	out_string(g_caps.carriage_return);
 			else if (target.col < from_col)		move_steps(g_caps.left, g_caps.left_n, from_col - target.col);
 			else if (target.col > from_col)		move_steps(g_caps.right, g_caps.right_n, target.col - from_col);
@@ -486,7 +477,204 @@
 
 #pragma endregion
 
+#pragma region "Emit"
+
+	#pragma region "Writable"
+
+		// Solo se escribe dentro de la ventana, y solo lo que ha cambiado o lo que aún no está en pantalla
+		static int writable(size_t row, int changed) {
+			if (!g_paint.active) return (0);
+			if (row < g_paint.first_row || row > g_paint.last_row) return (0);
+			return (changed || row > g_paint.old_bottom);
+		}
+
+	#pragma endregion
+
+	#pragma region "At"
+
+		// Escribe en la posición at, moviendo antes el cursor si no está ahí. Un carácter visible
+		// también vale con el cursor en el salto pendiente de la fila anterior: el terminal salta solo
+		static void emit_at(t_position at, const char *value, size_t len, int visible) {
+			t_position	cursor = g_screen.cursor;
+			int			there = (cursor.row == at.row && cursor.col == at.col);
+
+			if (visible && at.col == 0 && cursor.row + 1 == at.row && cursor.col == columns()) there = 1;
+			if (!there) move_to(normalize(at));
+			out_append(value, len);
+			g_paint.emitted = 1;
+		}
+
+		static void emit_spaces(t_position at, size_t count) {
+			emit_at(at, " ", 1, 1);
+			while (--count) out_append(" ", 1);
+		}
+
+	#pragma endregion
+
+	#pragma region "Emitted"
+
+		// El cursor del terminal ha quedado tras lo escrito. Sin am, se queda en la última columna
+		static void emitted(t_position position) {
+			if (position.wrapped && !g_caps.auto_margin) {
+				g_screen.cursor.row = position.row - 1;
+				g_screen.cursor.col = columns() - 1;
+				g_screen.cursor.wrapped = 0;
+				note_row(position.row - 1);
+				return;
+			}
+
+			g_screen.cursor = position;
+			note_row(position.row);
+		}
+
+	#pragma endregion
+
+#pragma endregion
+
+#pragma region "Place"
+
+	#pragma region "Newline"
+
+		// Un salto de línea del texto borra el resto de la fila y pasa a la siguiente
+		static void place_newline(t_position *position, int changed) {
+			size_t	width_limit = columns();
+			int		row_writable = writable(position->row, changed);
+
+			if (row_writable && position->col < width_limit && g_caps.clear_line)
+				emit_at(*position, g_caps.clear_line, strlen(g_caps.clear_line), 0);
+
+			// Sin xn, el terminal ya ha saltado de fila al llenar la anterior
+			if (position->wrapped && position->col == 0) {
+				position->wrapped = 0;
+				return;
+			}
+
+			t_position next = { position->row + 1, 0, 0 };
+			if (row_writable && next.row <= g_paint.last_row) {
+				t_position at = *position;
+				if (at.col >= width_limit) at.col = width_limit - 1;
+				emit_at(at, "\r\n", 2, 0);
+				emitted(next);
+			}
+			*position = next;
+		}
+
+	#pragma endregion
+
+	#pragma region "Spaces"
+
+		static void place_spaces(t_position *position, size_t count, int changed) {
+			if (!count) return;
+			if (!writable(position->row, changed)) {
+				advance(position, count);
+				return;
+			}
+
+			emit_spaces(*position, count);
+			advance(position, count);
+			emitted(*position);
+		}
+
+	#pragma endregion
+
+	#pragma region "Cell"
+
+		// Coloca la celda en la posición y la deja tras ella. Escribe lo que haga falta según
+		// la ventana y lo que haya cambiado
+		static void place_cell(t_position *position, const t_cell *cell, int changed) {
+			size_t width_limit = columns();
+
+			// Sin mover el cursor, pegado a lo anterior: colores y combinantes
+			if (cell->kind == CELL_ZERO) {
+				if (writable(position->row, changed)) emit_at(*position, cell->out, cell->out_len, 0);
+				return;
+			}
+			if (cell->kind == CELL_NEWLINE) {
+				place_newline(position, changed);
+				return;
+			}
+
+			// El salto pendiente se resuelve al escribir el siguiente carácter
+			if (position->col == width_limit) {
+				position->row++;
+				position->col = 0;
+			}
+
+			if (cell->kind == CELL_TAB) {
+				size_t width = 8 - position->col % 8;
+				if (width > width_limit - position->col) width = width_limit - position->col;
+				place_spaces(position, width, changed);
+				return;
+			}
+
+			// Un carácter ancho que no cabe deja la fila con espacios y pasa a la siguiente
+			size_t width = cell->width;
+			if (width > width_limit) width = width_limit;
+			if (position->col + width > width_limit) {
+				place_spaces(position, width_limit - position->col, changed);
+				if (position->col == width_limit) {
+					position->row++;
+					position->col = 0;
+				}
+			}
+
+			if (!writable(position->row, changed)) {
+				advance(position, width);
+				return;
+			}
+			emit_at(*position, cell->out, cell->out_len, 1);
+			advance(position, width);
+			emitted(*position);
+		}
+
+	#pragma endregion
+
+	#pragma region "Start"
+
+		// Dónde se pinta de verdad la celda que empieza en position: tras el salto pendiente o,
+		// si es un carácter ancho que no cabe, al principio de la fila siguiente
+		static t_position cell_start(t_position position, const t_cell *cell) {
+			size_t width_limit = columns();
+
+			if (cell->kind == CELL_ZERO || cell->kind == CELL_NEWLINE) return (position);
+			position = normalize(position);
+			if (cell->kind == CELL_CHAR && position.col && position.col + cell->width > width_limit) {
+				position.row++;
+				position.col = 0;
+			}
+			return (position);
+		}
+
+	#pragma endregion
+
+#pragma endregion
+
 #pragma region "Draw"
+
+	#pragma region "Layout"
+
+		// Recorre la línea sin escribir nada: dónde se ve el cursor y dónde acaba la línea
+		static void layout(const t_line *line, size_t cursor, t_position *cursor_position, t_position *end) {
+			t_position	position = { 0, g_screen.origin, 0 };
+			size_t		total = line->prompt_len + line->text_len;
+			size_t		offset = 0;
+			int			found = 0;
+			t_cell		cell;
+
+			while (offset < total) {
+				next_cell(line, offset, &cell);
+				if (!found && cursor < offset + cell.bytes) {
+					*cursor_position = cell_start(position, &cell);
+					found = 1;
+				}
+				place_cell(&position, &cell, 0);
+				offset += cell.bytes;
+			}
+			if (!found) *cursor_position = position;
+			*end = position;
+		}
+
+	#pragma endregion
 
 	#pragma region "Difference"
 
@@ -517,14 +705,12 @@
 			return (cell.kind == CELL_ZERO);
 		}
 
-		// Recorre la línea hasta la celda que contiene el primer cambio y devuelve dónde empieza.
-		// Se empieza en el carácter visible anterior si ahí hay un salto pendiente, para que el
-		// terminal salte de fila por sí mismo, y si la celda que cambia es de ancho 0, porque el
-		// terminal la ha unido al carácter anterior y solo se borra escribiéndolo otra vez.
-		// También apunta la posición del cursor si está antes
-		static size_t start_of_change(const t_line *line, const t_line *shown, size_t change, size_t cursor, t_position *start, t_position *cursor_position, int *cursor_found) {
+		// Devuelve dónde empieza la celda que contiene el primer cambio. Se empieza en el carácter
+		// visible anterior si ahí hay un salto pendiente, para que el terminal salte de fila por sí
+		// mismo, y si la celda que cambia es de ancho 0, porque el terminal la ha unido al carácter
+		// anterior y solo se borra escribiéndolo otra vez
+		static size_t start_of_change(const t_line *line, const t_line *shown, size_t change) {
 			t_position	position = { 0, g_screen.origin, 0 };
-			t_position	visible_position = position;
 			size_t		total = line->prompt_len + line->text_len;
 			size_t		offset = 0;
 			size_t		visible_offset = 0;
@@ -534,26 +720,13 @@
 			while (offset < total) {
 				next_cell(line, offset, &cell);
 				if (offset + cell.bytes > change) break;
-				if (!*cursor_found && cursor < offset + cell.bytes) {
-					*cursor_position = position;
-					*cursor_found = 1;
-				}
-				if (cell.kind != CELL_ZERO) {
-					visible_offset = offset;
-					visible_position = position;
-				}
+				if (cell.kind != CELL_ZERO) visible_offset = offset;
 				place_cell(&position, &cell, 0);
 				offset += cell.bytes;
 			}
 
 			int zero_change = (zero_cell_at(line, offset) || zero_cell_at(shown, offset));
-			if (pending_back && (position.col == columns() || zero_change) && offset > 0) {
-				*start = visible_position;
-				if (*cursor_found && cursor >= visible_offset) *cursor_found = 0;
-				return (visible_offset);
-			}
-
-			*start = position;
+			if (pending_back && (position.col == columns() || zero_change) && offset > 0) return (visible_offset);
 			return (offset);
 		}
 
@@ -572,6 +745,7 @@
 				free(g_screen.shown_text);
 				g_screen.shown_prompt = NULL;
 				g_screen.shown_text = NULL;
+				g_screen.shown_len = 0;
 				return;
 			}
 
@@ -582,24 +756,83 @@
 			g_screen.shown_len = line->text_len;
 		}
 
+		static void forget_shown(void) {
+			free(g_screen.shown_prompt);
+			free(g_screen.shown_text);
+			g_screen.shown_prompt = NULL;
+			g_screen.shown_text = NULL;
+			g_screen.shown_len = 0;
+		}
+
+	#pragma endregion
+
+	#pragma region "Window"
+
+		// El cursor ha quedado por encima de la pantalla en una línea más alta que ella. La línea
+		// ocupa toda la pantalla, así que se sube a la primera fila, se borra y la pantalla pasa
+		// a mostrar las filas que empiezan en la del cursor
+		static void shift_window(size_t new_top) {
+			t_position top_left = { g_screen.top, 0, 0 };
+
+			move_to(top_left);
+			out_string(g_caps.clear_end);
+
+			g_screen.top = new_top;
+			g_screen.bottom = new_top + screen_rows() - 1;
+			g_screen.cursor.row = new_top;
+			g_screen.cursor.col = 0;
+			g_screen.cursor.wrapped = 0;
+			forget_shown();
+		}
+
+	#pragma endregion
+
+	#pragma region "End"
+
+		// Tras pintar, se borra lo que sobra desde el final de la línea. Con el salto pendiente
+		// al final, un espacio fuerza el salto y deja creada la fila siguiente
+		static void finish_rows(t_position end) {
+			if (end.col == columns()) {
+				t_position next = { end.row + 1, 0, 0 };
+				if (next.row > g_paint.last_row) return;
+
+				if (g_screen.cursor.row == end.row && g_screen.cursor.col == end.col) {
+					out_string(" ");
+					out_string(g_caps.carriage_return);
+					g_screen.cursor = next;
+					note_row(next.row);
+				}
+				else move_to(next);
+				out_string(g_caps.clear_end);
+				return;
+			}
+
+			if (g_screen.cursor.row != end.row || g_screen.cursor.col != end.col) move_to(end);
+			out_string(g_caps.clear_end);
+		}
+
 	#pragma endregion
 
 	#pragma region "Paint"
 
 		// Pinta la línea desde lo que ha cambiado y deja el cursor del terminal en la posición
-		// cursor, contada en bytes desde el principio del prompt. Devuelve la posición del final
+		// cursor, contada en bytes desde el principio del prompt. Si la línea no cabe en la
+		// pantalla, solo se pintan las filas de la ventana que contiene el cursor. Devuelve la
+		// posición del final de la línea
 		static t_position paint(const t_line *line, size_t cursor) {
 			size_t		total = line->prompt_len + line->text_len;
-			size_t		change = 0;
-			int			identical = 0;
-			int			cursor_found = 0;
-			t_position	position;
 			t_position	cursor_position;
-
-			t_line		shown;
-			t_line		*shown_line = NULL;
+			t_position	end;
 
 			load_caps();
+			layout(line, cursor, &cursor_position, &end);
+			t_position target = normalize(cursor_position);
+			if (target.row < g_screen.top) shift_window(target.row);
+
+			size_t	change = 0;
+			int		identical = 0;
+			t_line	shown;
+			t_line	*shown_line = NULL;
 			if (g_screen.shown_prompt) {
 				change = first_difference(line);
 				identical = (change == total && g_screen.shown_len == line->text_len && strlen(g_screen.shown_prompt) == line->prompt_len);
@@ -610,36 +843,32 @@
 				shown_line = &shown;
 			}
 
-			size_t offset = start_of_change(line, shown_line, change, cursor, &position, &cursor_position, &cursor_found);
-			if (!identical) move_to(normalize(position));
+			size_t from = total;
+			if (!identical) from = start_of_change(line, shown_line, change);
 
-			t_cell cell;
-			while (offset < total) {
+			g_paint.active = 1;
+			g_paint.emitted = 0;
+			g_paint.first_row = g_screen.top;
+			g_paint.last_row = g_screen.top + screen_rows() - 1;
+			if (target.row > g_paint.last_row) g_paint.last_row = target.row;
+			g_paint.old_bottom = g_screen.bottom;
+
+			t_position	position = { 0, g_screen.origin, 0 };
+			size_t		offset = 0;
+			t_cell		cell;
+			while (offset < total && position.row <= g_paint.last_row) {
 				next_cell(line, offset, &cell);
-				if (!cursor_found && cursor < offset + cell.bytes) {
-					cursor_position = position;
-					cursor_found = 1;
-				}
-				place_cell(&position, &cell, !identical);
+				place_cell(&position, &cell, offset >= from);
 				offset += cell.bytes;
 			}
-			if (!cursor_found) cursor_position = position;
 
-			// Con el salto pendiente al final, un espacio fuerza el salto y deja la fila creada
-			t_position end = position;
-			if (!identical) {
-				if (position.col == columns()) {
-					out_string(" ");
-					out_string(g_caps.carriage_return);
-					end.row++;
-					end.col = 0;
-				}
-				out_string(g_caps.clear_end);
-				g_screen.cursor = end;
-				save_shown(line);
-			}
+			int dirty = (!identical || g_paint.emitted);
+			if (dirty && end.row <= g_paint.last_row) finish_rows(end);
+			g_paint.active = 0;
 
-			move_to(normalize(cursor_position));
+			if (dirty) save_shown(line);
+			g_screen.cursor_offset = cursor;
+			move_to(target);
 			return (end);
 		}
 
@@ -686,54 +915,43 @@
 
 #pragma region "Lifecycle"
 
-	#pragma region "Forget"
+	#pragma region "Reset"
 
-		static void forget_shown(void) {
-			free(g_screen.shown_prompt);
-			free(g_screen.shown_text);
-			g_screen.shown_prompt = NULL;
-			g_screen.shown_text = NULL;
-			g_screen.shown_len = 0;
-		}
-
-	#pragma endregion
-
-	#pragma region "Column"
-
-		// Columna actual del cursor, preguntada al terminal. Solo se usa al empezar una línea
-		static size_t query_column(void) {
-			char	reply[32];
-			char	*query = tgetstr("u7", NULL);
-			size_t	column = 0;
-
-			if (!query) return (0);
-			write(STDOUT_FILENO, query, strlen(query));
-
-			memset(reply, 0, sizeof(reply));
-			if (read(STDIN_FILENO, reply, sizeof(reply) - 1) <= 0) return (0);
-
-			char *separator = strchr(reply, ';');
-			if (separator) column = (size_t)atoi(separator + 1);
-
-			if (column) column--;
+		// La línea empieza en la fila del cursor, en la columna column
+		static void reset_screen(size_t column) {
 			if (column >= columns()) column = 0;
-			return (column);
+
+			forget_shown();
+			g_screen.origin = column;
+			g_screen.cursor.row = 0;
+			g_screen.cursor.col = column;
+			g_screen.cursor.wrapped = 0;
+			g_screen.cursor_offset = 0;
+			g_screen.top = 0;
+			g_screen.bottom = 0;
 		}
 
 	#pragma endregion
 
 	#pragma region "Start"
 
-		// Empieza una línea nueva donde esté el cursor, con su prompt
+		// Empieza una línea nueva donde esté el cursor, con su prompt. La columna se pregunta al
+		// terminal, porque una salida sin salto de línea deja el prompt detrás de ella, como en
+		// bash. Si el terminal no contesta, no se le vuelve a preguntar
 		void display_start(const char *prompt) {
+			static int	no_report;
+			size_t		row = 0;
+			size_t		column = 0;
+
 			load_caps();
 			display_set_prompt(prompt);
-			forget_shown();
+			display_flush();
 
-			g_screen.origin = query_column();
-			g_screen.cursor.row = 0;
-			g_screen.cursor.col = g_screen.origin;
-			g_screen.cursor.wrapped = 0;
+			if (!no_report && g_caps.cursor_report && !key_cursor_position(&row, &column)) {
+				no_report = 1;
+				column = 0;
+			}
+			reset_screen(column);
 		}
 
 	#pragma endregion
@@ -789,6 +1007,76 @@
 
 	#pragma endregion
 
+	#pragma region "Resize"
+
+		// El terminal ha cambiado de tamaño. Se sube a la primera fila visible de la línea, se borra
+		// y se vuelve a empezar ahí con el tamaño nuevo. Hay terminales que recolocan el texto al
+		// cambiar el ancho y otros que no: se sube lo menor de las dos cuentas, que nunca borra
+		// lo que había encima de la línea. Si se queda corto, quedan restos de la línea arriba
+		void display_resize(void) {
+			load_caps();
+			size_t old_up = g_screen.cursor.row - g_screen.top;
+			size_t old_origin = g_screen.origin;
+
+			terminal_update_limits();
+			size_t new_up = old_up;
+			if (g_screen.shown_prompt) {
+				t_line		line = { g_screen.shown_prompt, strlen(g_screen.shown_prompt), g_screen.shown_text, g_screen.shown_len };
+				t_position	cursor_position;
+				t_position	end;
+
+				if (g_screen.origin >= columns()) g_screen.origin = 0;
+				layout(&line, g_screen.cursor_offset, &cursor_position, &end);
+				new_up = normalize(cursor_position).row;
+			}
+
+			size_t up = old_up;
+			if (new_up < up) up = new_up;
+			if (up >= screen_rows()) up = screen_rows() - 1;
+
+			out_string(g_caps.carriage_return);
+			move_steps(g_caps.up, g_caps.up_n, up);
+
+			size_t column = 0;
+			if (!g_screen.top && up == old_up && old_origin < columns()) column = old_origin;
+			move_steps(g_caps.right, g_caps.right_n, column);
+			out_string(g_caps.clear_end);
+
+			reset_screen(column);
+		}
+
+	#pragma endregion
+
+	#pragma region "Below"
+
+		// Escribe text tal cual, con la línea ya terminada con display_finish, como el listado
+		// del autocompletado. Los saltos de línea tienen que ser \r\n, porque no hay OPOST
+		void display_write(const char *text, size_t len) {
+			out_append(text, len);
+			display_flush();
+		}
+
+		// Vuelve a empezar la línea en edición donde esté el cursor, con el mismo prompt
+		void display_restart(void) {
+			char *prompt = NULL;
+
+			if (g_screen.prompt) prompt = strdup(g_screen.prompt);
+			display_start(prompt);
+			free(prompt);
+		}
+
+	#pragma endregion
+
+	#pragma region "Bracketed Paste"
+
+		// Con el modo activo, el terminal envía lo pegado entre ESC[200~ y ESC[201~
+		void display_paste_mode(int enable) {
+			if (enable)	out_string("\033[?2004h");
+			else		out_string("\033[?2004l");
+		}
+
+	#pragma endregion
+
 	#pragma region "Clear Screen"
 
 		// Ctrl+L: limpia la pantalla. La línea se vuelve a pintar entera arriba del todo
@@ -797,11 +1085,7 @@
 			if (g_caps.clear_screen)	out_string(g_caps.clear_screen);
 			else						out_string("\033[H\033[2J");
 
-			forget_shown();
-			g_screen.origin = 0;
-			g_screen.cursor.row = 0;
-			g_screen.cursor.col = 0;
-			g_screen.cursor.wrapped = 0;
+			reset_screen(0);
 		}
 
 	#pragma endregion

@@ -15,6 +15,10 @@
 	void	display_draw(const char *prompt, const char *text, size_t text_len, size_t cursor);
 	void	display_refresh(void);
 	void	display_finish(const char *tail);
+	void	display_resize(void);
+	void	display_paste_mode(int enable);
+	void	display_write(const char *text, size_t len);
+	void	display_restart(void);
 	void	display_clear_screen(void);
 	void	display_beep(void);
 	void	display_flush(void);

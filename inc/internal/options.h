@@ -1,5 +1,11 @@
 #pragma once
 
+#pragma region "Includes"
+
+	#include <stddef.h>
+
+#pragma endregion
+
 #pragma region "Variables"
 
 	#pragma region "Enumerators"
@@ -115,6 +121,7 @@
 	int		option_set(const char *name, int value, int type);
 	int		option_set_char(char c, int value);
 	int		option_get(const char *name);
+	const char	*option_name(size_t index, int *type);
 	int		option_get_char(char c);
 	int		option_print(const char *name, int type, int reusable, int suppress);
 	int		options_print(int type, int reusable, int suppress);

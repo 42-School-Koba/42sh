@@ -81,11 +81,42 @@
 
 #pragma endregion
 
+#pragma region "Assignments"
+
+	// Una orden sin comando, como abc=def, deja las variables en el shell. Sin expandir nada,
+	// como el resto del adaptador. nombre+=valor añade al valor que hubiera
+	static void assign_variables(const t_word *assigns) {
+		shell.exit_code = 0;
+		for (const t_word *word = assigns; word; word = word->next) {
+			char	*text = word_to_string(word);
+			char	*equal = strchr(text, '=');
+			int		append = 0;
+
+			if (!equal) {
+				free(text);
+				continue;
+			}
+			*equal = '\0';
+			if (equal > text && equal[-1] == '+') {
+				equal[-1] = '\0';
+				append = 1;
+			}
+			if (variable_scalar_set(shell.env, text, equal + 1, append, 0, 0)) shell.exit_code = 1;
+			free(text);
+		}
+	}
+
+#pragma endregion
+
 #pragma region "Execute"
 
 	void execute_node(const t_node *node) {
 		const t_node *simple = first_simple(node);
-		if (!simple || !simple->simple.words) return;
+		if (!simple) return;
+		if (!simple->simple.words) {
+			assign_variables(simple->simple.assigns);
+			return;
+		}
 
 		int		argc = 0;
 		char	**argv = build_argv(simple, &argc);

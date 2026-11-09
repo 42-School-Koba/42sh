@@ -51,13 +51,10 @@
 
 	#pragma region "Char"
 
+		// La tecla ya trae el carácter UTF-8 entero
 		static int print_char() {
-			size_t c_size = char_size(buffer.c);
-
-			char new_char[c_size + 1];
-			new_char[0] = buffer.c;
-			for (size_t i = 1; i < c_size; i++) read(STDIN_FILENO, &new_char[i], 1);
-			new_char[c_size] = '\0';
+			size_t		c_size = buffer.key.len;
+			const char	*new_char = (const char *)buffer.key.bytes;
 
 			// Ignore multi-space chars
 			if (!shell.options.multiwidth_chars && char_width(0, new_char) > 1) return (1);
@@ -252,7 +249,7 @@
 		else if (buffer.c == 18)		search_find(FORWARD);				//	[CTRL + R]	Search up
 		else if (buffer.c == 19)		search_find(BACKWARD);				//	[CTRL + S]	Search down
 		else if	(buffer.c == 127)		backspace();						//	[BackSpace]	Delete the previous character
-		else if (isprint(buffer.c))		print_char();			
+		else if (isprint(buffer.c) || (buffer.c >= 0x80 && buffer.key.len > 1))	print_char();			
 		else							return (search_exit());
 
 		return (1);

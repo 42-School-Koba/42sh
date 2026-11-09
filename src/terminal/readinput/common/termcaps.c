@@ -7,6 +7,7 @@
 	#include "internal/shell.h"
 	#include "utils/utils.h"
 
+	#include <sys/ioctl.h>
 	#include <termcap.h>
 
 #pragma endregion
@@ -134,9 +135,22 @@
 
 #pragma region "Initialize"
 
+	// El tamaño real sale del terminal. termcap solo sirve si no responde, como en un fichero
 	void terminal_update_limits() {
-		terminal.rows = tgetnum("li");
-		terminal.cols = tgetnum("co");
+		struct winsize size;
+
+		if (!ioctl(STDOUT_FILENO, TIOCGWINSZ, &size) && size.ws_col && size.ws_row) {
+			terminal.rows = size.ws_row;
+			terminal.cols = size.ws_col;
+			return;
+		}
+
+		int rows = tgetnum("li");
+		int cols = tgetnum("co");
+		terminal.rows = 24;
+		terminal.cols = 80;
+		if (rows > 0) terminal.rows = rows;
+		if (cols > 0) terminal.cols = cols;
 	}
 
 	int terminal_initialize() {

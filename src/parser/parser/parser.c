@@ -233,6 +233,20 @@
 
 #pragma endregion
 
+#pragma region "Has Input"
+
+	// Queda texto ya leído sin analizar, como las líneas siguientes de un pegado.
+	// No lee nada más de la entrada
+	int parser_has_input(const t_parser *parser) {
+		if (parser->token) return (1);
+
+		for (const t_input *input = parser->lexer.input; input; input = input->next)
+			if (input->position < input->len) return (1);
+		return (0);
+	}
+
+#pragma endregion
+
 #pragma region "Dump Tokens"
 
 	// Volcado de todos los tokens de la entrada, con SH42_DEBUG_TOKENS.

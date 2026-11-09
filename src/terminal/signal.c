@@ -6,7 +6,6 @@
 	#include "internal/shell.h"
 	#include "utils/utils.h"
 	#include <signal.h>
-	#include <sys/ioctl.h>
 
 #pragma endregion
 
@@ -168,35 +167,47 @@
 
 #pragma region "SIG_INT"
 
+	// Ctrl+C llega al editor como el byte 3, porque el modo crudo quita ISIG. Esto es un SIGINT
+	// enviado desde fuera, como kill -INT, y el editor lo trata igual que Ctrl+C
 	static void sigint_handler(int sig) {
 		shell.exit_code = 128 + sig;
 		terminal.signal = sig;
-		if (raw_mode) {
-			char byte = 3;
-			ioctl(STDIN_FILENO, TIOCSTI, &byte);
-		}
+		terminal.pending_interrupt = 1;
 	}
 
 #pragma endregion
 
 #pragma region "SIG_WINCH"
 
+	// El editor lee el tamaño nuevo y repinta la línea cuando atiende la marca
 	static void sigwinch_handler(int sig) {
 		(void) sig;
-		terminal_initialize();
+		terminal.pending_resize = 1;
 	}
 
 #pragma endregion
 
 #pragma region "Set"
 
+	// Sin SA_RESTART, para que la espera de una tecla se corte al llegar la señal
+	static void signal_handle(int sig, void (*handler)(int)) {
+		struct sigaction action;
+
+		memset(&action, 0, sizeof(action));
+		action.sa_handler = handler;
+		sigemptyset(&action.sa_mask);
+		action.sa_flags = 0;
+		sigaction(sig, &action, NULL);
+	}
+
 	void signals_set() {
-		signal(SIGINT, sigint_handler);
-		signal(SIGWINCH, sigwinch_handler);
-		signal(SIGQUIT, SIG_IGN);
-		signal(SIGTSTP, SIG_IGN);
-		signal(SIGTERM, SIG_IGN);
+		signal_handle(SIGINT, sigint_handler);
+		signal_handle(SIGWINCH, sigwinch_handler);
+		signal_handle(SIGQUIT, SIG_IGN);
+		signal_handle(SIGTSTP, SIG_IGN);
+		signal_handle(SIGTERM, SIG_IGN);
 		terminal.signal = 0;
+		terminal.pending_interrupt = 0;
 	}
 
 #pragma endregion

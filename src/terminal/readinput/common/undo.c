@@ -7,6 +7,10 @@
 
 #pragma endregion
 
+// Cada paso de deshacer es una copia del buffer de antes del cambio. Los caracteres escritos
+// seguidos en el mismo punto son un solo paso, como en readline. En vi, todo lo que se hace en
+// el modo inserción, desde que se entra hasta ESC, es un solo paso.
+
 #pragma region "Variables"
 
 	typedef struct s_undo {
@@ -16,44 +20,115 @@
 	} t_undo;
 
 	static t_undo	*stack;
-	static int		pushed;
+
+	// La racha de inserción en curso: posición y longitud del buffer en la última inserción
+	static int		inserting;
+	static size_t	insert_position;
+	static size_t	insert_length;
+
+	// Grupo de vi: mientras está abierto no se guarda nada más
+	static int		group_open;
+	static int		group_saved;
 
 #pragma endregion
 
 #pragma region "Push"
 
-	void undo_push(int push) {
-		if (push && !pushed) return;
-		if (stack && !strcmp(stack->value, buffer.value) && stack->length == buffer.length && stack->size == buffer.size) return;
-		t_undo *new = malloc(sizeof(t_undo));
-		new->size = buffer.size;
-		new->length = buffer.length;
-		new->position = buffer.position;
-		new->value = malloc(buffer.size);
-		memcpy(new->value, buffer.value, buffer.size);
-		new->next = stack;
-		stack = new;
-		pushed = push;
-	}
+	#pragma region "Save"
+
+		// Guarda el buffer, salvo que sea igual que el último paso. Devuelve 1 si lo ha guardado
+		static int save(void) {
+			if (stack && stack->length == buffer.length && !memcmp(stack->value, buffer.value, buffer.length)) return (0);
+
+			t_undo *new = malloc(sizeof(t_undo));
+			if (!new) return (0);
+			new->value = malloc(buffer.size);
+			if (!new->value) {
+				free(new);
+				return (0);
+			}
+
+			new->size = buffer.size;
+			new->length = buffer.length;
+			new->position = buffer.position;
+			memcpy(new->value, buffer.value, buffer.size);
+			new->next = stack;
+			stack = new;
+			return (1);
+		}
+
+	#pragma endregion
+
+	#pragma region "Push"
+
+		// Se llama antes de cada cambio. Una inserción que sigue a la anterior, justo donde acabó
+		// y sin nada en medio, forma parte del mismo paso
+		void undo_push(int insertion) {
+			if (group_open || !buffer.value) return;
+
+			int continues = (insertion && inserting
+				&& buffer.position > insert_position && buffer.length >= insert_length
+				&& buffer.position - insert_position == buffer.length - insert_length);
+
+			inserting = insertion;
+			insert_position = buffer.position;
+			insert_length = buffer.length;
+			if (!continues) save();
+		}
+
+	#pragma endregion
+
+	#pragma region "Group"
+
+		// vi: al entrar en el modo inserción se guarda el buffer y se abre el grupo
+		void undo_group_begin(void) {
+			if (group_open || !buffer.value) return;
+
+			group_saved = save();
+			group_open = 1;
+			inserting = 0;
+		}
+
+		// Al volver al modo comando. Si no ha cambiado nada, el paso guardado sobra
+		void undo_group_end(void) {
+			if (!group_open) return;
+
+			group_open = 0;
+			inserting = 0;
+			if (group_saved && stack && stack->length == buffer.length && !memcmp(stack->value, buffer.value, buffer.length)) {
+				t_undo *top = stack;
+				stack = top->next;
+				free(top->value);
+				free(top);
+			}
+			group_saved = 0;
+		}
+
+	#pragma endregion
 
 #pragma endregion
 
 #pragma region "Undo"
 
 	void undo_pop() {
+		undo_group_end();
+		inserting = 0;
 		if (!stack) { display_beep(); return; }
+
 		t_undo *top = stack;
+		char *value = malloc(top->size);
+		if (!value) return;
 
 		free(buffer.value);
+		memcpy(value, top->value, top->size);
+		buffer.value = value;
 		buffer.size = top->size;
 		buffer.length = top->length;
 		buffer.position = top->position;
-		buffer.value = malloc(top->size);
-		memcpy(buffer.value, top->value, top->size);
+
 		stack = top->next;
 		free(top->value);
 		free(top);
-		pushed = 0;
 	}
 
 #pragma endregion
@@ -61,12 +136,14 @@
 #pragma region "Undo All"
 
 	void undo_all() {
+		undo_group_end();
 		while (stack && stack->next) {
 			t_undo *tmp = stack;
 			stack = stack->next;
 			free(tmp->value);
 			free(tmp);
-		} undo_pop();
+		}
+		undo_pop();
 	}
 
 #pragma endregion
@@ -80,6 +157,9 @@
 			free(tmp->value);
 			free(tmp);
 		}
+		inserting = 0;
+		group_open = 0;
+		group_saved = 0;
 	}
 
 #pragma endregion

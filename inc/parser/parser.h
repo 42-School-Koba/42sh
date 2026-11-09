@@ -50,6 +50,7 @@
 	// Parser
 	void			parser_init(t_parser *parser, char *first_line, t_read_line read_line, void *context, t_input_source source, const char *filename);
 	t_parse_status	parser_next(t_parser *parser, t_node **node);
+	int				parser_has_input(const t_parser *parser);
 	void			parser_free(t_parser *parser);
 	void			parser_free_all(void);
 	int				parser_dump_tokens(t_parser *parser);

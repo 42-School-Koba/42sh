@@ -2,6 +2,8 @@
 
 #pragma region "Includes"
 
+	#include "terminal/readinput/keys.h"
+
 	#include <stddef.h>
 
 #pragma endregion
@@ -20,7 +22,8 @@
 	#pragma region "Structures"
 
 		typedef struct s_buffer {
-			unsigned char	c;
+			unsigned char	c;				// primer byte de la tecla
+			t_key			key;			// la tecla completa
 			char			*value;
 			size_t			size, position, length;
 			int				SHIFT, ALT, CTRL;
@@ -43,15 +46,18 @@
 	char	*readinput(char *prompt);
 
 	//	---------- MODES -----------
-	int		readline(int readed);
-	int		vi();
-	int		dumb(int readed);
+	int		readline(void);
+	int		vi(void);
+	int		dumb(void);
 
 	//	------- AUTOCOMPLETE -------
-	void	autocomplete();
+	void	autocomplete(void);
+	void	autocomplete_forget(void);
 
 	//	-------- UNDO/REDO ---------
-	void	undo_push(int push);
+	void	undo_push(int insertion);
+	void	undo_group_begin(void);
+	void	undo_group_end(void);
 	void	undo_pop();
 	void	undo_all();
 	void	undo_clear();

@@ -18,6 +18,8 @@
 	int			raw_mode;
 	int			vi_mode;
 
+	static int	paste_mode;
+
 #pragma endregion
 
 #pragma region "Raw Mode"
@@ -36,7 +38,8 @@
 			raw.c_cc[VMIN] = 1;											//	Read at least 1 character before returning
 			raw.c_cc[VTIME] = 0;										//	No timeout for read
 
-			tcsetattr(STDIN_FILENO, TCSAFLUSH, &raw);
+			// TCSADRAIN y no TCSAFLUSH: lo que se haya escrito mientras tanto no se tira
+			tcsetattr(STDIN_FILENO, TCSADRAIN, &raw);
 		}
 
 	#pragma endregion
@@ -46,8 +49,10 @@
 		void disable_raw_mode() {
 			if (raw_mode) {
 				raw_mode = 0;
+				if (paste_mode) display_paste_mode(0);
+				paste_mode = 0;
 				display_flush();
-				tcsetattr(STDIN_FILENO, TCSAFLUSH, &terminal.term);
+				tcsetattr(STDIN_FILENO, TCSADRAIN, &terminal.term);
 				free(term_prompt); term_prompt = NULL;
 			}
 		}
@@ -133,6 +138,66 @@
 
 	#pragma endregion
 
+	#pragma region "Paste"
+
+		// Lo pegado entra tal cual en el buffer, como un solo paso de deshacer. Los saltos de línea
+		// del terminal, \r o \r\n, pasan a ser \n: no ejecutan nada hasta pulsar Enter
+		static void insert_paste(void) {
+			char	*text = buffer.key.paste;
+			size_t	len = 0;
+
+			buffer.key.paste = NULL;
+			for (size_t i = 0; i < buffer.key.paste_len; ++i) {
+				if (text[i] == '\r') {
+					text[len++] = '\n';
+					if (i + 1 < buffer.key.paste_len && text[i + 1] == '\n') i++;
+				}
+				else text[len++] = text[i];
+			}
+			if (!len || !buffer.value) {
+				free(text);
+				return;
+			}
+
+			undo_push(0);
+			while (buffer.length + len + 1 >= buffer.size) {
+				char *grown = realloc(buffer.value, buffer.size * 2);
+				if (!grown) {
+					free(text);
+					return;
+				}
+				buffer.value = grown;
+				buffer.size *= 2;
+			}
+
+			memmove(&buffer.value[buffer.position + len], &buffer.value[buffer.position], buffer.length - buffer.position);
+			memcpy(&buffer.value[buffer.position], text, len);
+			buffer.position += len;
+			buffer.length += len;
+			buffer.value[buffer.length] = '\0';
+			free(text);
+
+			// En el modo comando de vi, el cursor se queda sobre el último carácter
+			if (shell.options.vi && vi_mode && buffer.position) buffer.position = char_prev(buffer.position, buffer.value);
+		}
+
+	#pragma endregion
+
+	#pragma region "End Of Input"
+
+		// El terminal se ha cerrado: se termina como con Ctrl+D en una línea vacía
+		static void end_of_input() {
+			if (hist_searching) {
+				buffer.c = 7;
+				history_search();
+			}
+			display_finish("");
+			free(buffer.value);
+			buffer.value = NULL;
+		}
+
+	#pragma endregion
+
 	#pragma region "ReadInput"
 
 		char *readinput(char *prompt) {
@@ -145,37 +210,55 @@
 
 			enable_raw_mode();
 
+			// Como bash, el pegado entre corchetes solo está activo mientras se edita
+			paste_mode = (shell.options.emacs || shell.options.vi);
+			if (paste_mode) display_paste_mode(1);
+			if (shell.options.vi) undo_group_begin();
+
 			free(term_prompt);
 			term_prompt = ft_strdup(prompt);
 			restart_line();
 
 			while (!result) {
-				int readed = read(STDIN_FILENO, &buffer.c, 1);
+				// En emacs, ESC es el prefijo de Meta
+				t_key_status status = key_read(&buffer.key, shell.options.emacs);
 
-				if (readed < 0) {
-					if (shell.error == EINTR) {
-						if (shell.exit) {
-							display_finish("");
-							disable_raw_mode();
-							if (buffer.value) free(buffer.value);
-							buffer.value = NULL;
-							return (NULL);
-						}
-						continue;
-					}
-					return (NULL);
+				if (status == KEY_EOF || !isatty(STDIN_FILENO)) {
+					end_of_input();
+					break;
+				}
+				if (status == KEY_RESIZE) {
+					display_resize();
+					redisplay();
+					continue;
 				}
 
-				if (!isatty(STDIN_FILENO)) return (NULL);
+				// Un SIGINT de fuera, como kill -INT, es lo mismo que Ctrl+C
+				if (status == KEY_INTERRUPT) {
+					buffer.key.bytes[0] = 3;
+					buffer.key.len = 1;
+				}
+
+				if (buffer.key.paste || buffer.key.bytes[0] != '\t') autocomplete_forget();
+				if (buffer.key.paste) {
+					if (hist_searching) {
+						buffer.c = 0;
+						history_search();
+					}
+					insert_paste();
+					redisplay();
+					continue;
+				}
+				buffer.c = buffer.key.bytes[0];
 
 				if (hist_searching && history_search()) {
 					redisplay();
 					continue;
 				}
 
-				if		(shell.options.emacs)	result = readline(readed);
+				if		(shell.options.emacs)	result = readline();
 				else if	(shell.options.vi)		result = vi();
-				else							result = dumb(readed);
+				else							result = dumb();
 
 				if (result == 2) {
 					result = 0;
@@ -192,6 +275,7 @@
 
 			history_set_pos_last();
 			undo_clear();
+			autocomplete_forget();
 
 			disable_raw_mode();
 

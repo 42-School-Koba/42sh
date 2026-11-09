@@ -110,6 +110,17 @@
 
 #pragma endregion
 
+#pragma region "Name"
+
+	// Nombre de la opción index de la tabla, y su tipo. NULL pasado el final. Lo usa el autocompletado
+	const char *option_name(size_t index, int *type) {
+		if (index >= sizeof(options) / sizeof(options[0]) - 1) return (NULL);
+		*type = options[index].type;
+		return (options[index].name);
+	}
+
+#pragma endregion
+
 #pragma region "Set"
 
 	int option_set(const char *name, int value, int type) {

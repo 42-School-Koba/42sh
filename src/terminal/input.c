@@ -176,8 +176,14 @@
 		history_add(full, 0);
 		free(full);
 
-		if (status == PARSE_ERROR)	shell.exit_code = 2;
-		else						run_node(node);
+		// Un pegado con varias líneas trae varias órdenes: se ejecutan todas, de una en una,
+		// sin pedir más líneas mientras quede texto
+		while (status == PARSE_OK) {
+			run_node(node);
+			if (shell.exit || !parser_has_input(&parser)) break;
+			status = parser_next(&parser, &node);
+		}
+		if (status == PARSE_ERROR) shell.exit_code = 2;
 		parser_free(&parser);
 
 		return (0);

@@ -71,6 +71,9 @@ class Term:
 			"TERM": "xterm-256color", "HOME": home, "LANG": "C.UTF-8", "LC_ALL": "C.UTF-8",
 			"PATH": "/usr/bin:/bin", "COLUMNS": str(cols), "LINES": str(rows),
 		}
+		# Con el binario de ASan, los informes pueden ir a un fichero en lugar de a la pantalla
+		if "ASAN_OPTIONS" in os.environ:
+			env["ASAN_OPTIONS"] = os.environ["ASAN_OPTIONS"]
 		pid = os.fork()
 		if pid == 0:
 			os.close(master)
@@ -131,6 +134,17 @@ class Term:
 		if self.bracketed_paste:
 			text = "\x1b[200~" + text + "\x1b[201~"
 		return self.action(text, quiet=quiet)
+
+	def resize(self, cols, rows, quiet=0.4):
+		"""Cambia el tamaño como un terminal real: el núcleo manda SIGWINCH al shell."""
+		self.screen.resize(rows, cols)
+		fcntl.ioctl(self.fd, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
+		self.pump(quiet=quiet)
+
+	def kill(self, sig, quiet=0.4):
+		"""Manda una señal al shell, como kill desde otro terminal."""
+		os.kill(self.pid, sig)
+		self.pump(quiet=quiet)
 
 	def measured(self, name, data, quiet=0.25):
 		"""Como action, pero apunta el intervalo para contar después sus write() con strace."""

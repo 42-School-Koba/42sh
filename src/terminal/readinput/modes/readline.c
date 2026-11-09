@@ -31,8 +31,8 @@
 
 		#pragma region "EOF"							("CTRL + D")
 
-			static int ctrl_d(const int n) {
-				if (n <= 0 || (buffer.c == 4 && !buffer.length)) {
+			static int ctrl_d() {
+				if (buffer.c == 4 && !buffer.length) {
 					if (tmp_line) { free(tmp_line); tmp_line = NULL; }
 
 					display_finish("");
@@ -309,13 +309,12 @@
 
 		#pragma region "Char"
 
+			// La tecla ya trae el carácter UTF-8 entero
 			static int print_char() {
-				size_t c_size = char_size(buffer.c);
+				size_t		c_size = buffer.key.len;
+				const char	*new_char = (const char *)buffer.key.bytes;
 
-				char new_char[c_size + 1];
-				new_char[0] = buffer.c;
-				for (size_t i = 1; i < c_size; i++) read(STDIN_FILENO, &new_char[i], 1);
-				new_char[c_size] = '\0';
+				if (!c_size) return (1);
 
 				//	Ignore multi-space chars
 				if (!shell.options.multiwidth_chars && char_width(0, new_char) > 1) return (1);
@@ -508,14 +507,14 @@
 
 			#pragma region "Cursor"
 
+				// ESC con su secuencia, como ESC[D, o con otra tecla, como ESC t para Alt+T
 				static int cursor() {
-					char seq[8];
-					memset(&seq, 0, sizeof(seq));
 					if (buffer.c == 27) {
+						char	seq[sizeof(buffer.key.bytes)];
+						size_t	result = buffer.key.len - 1;
 
-						fcntl(STDIN_FILENO, F_SETFL, O_NONBLOCK);
-						int result = read(STDIN_FILENO, seq, sizeof(seq) - 1);
-						fcntl(STDIN_FILENO, F_SETFL, O_SYNC);
+						memcpy(seq, buffer.key.bytes + 1, result);
+						seq[result] = '\0';
 
 						if (result > 0) {
 							if (seq[0] == 't') { swap_word(); return (1); }						//	ALT + T			Swap word				(Not working with multi-width chars 漢 🤬)
@@ -572,10 +571,10 @@
 
 #pragma region "ReadLine"
 
-	int readline(int readed) {
+	int readline(void) {
 		int result = 0;
 
-		if		(ctrl_d(readed))	result = 1;
+		if		(ctrl_d())			result = 1;
 		else if	(ctrl_c())			result = 1;
 		else if	((result = enter())) ;
 		else if (specials())		result = 0;
