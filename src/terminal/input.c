@@ -1,6 +1,7 @@
 #pragma region "Includes"
 
 	#include "terminal/terminal.h"
+	#include "terminal/input.h"
 	#include "terminal/readinput/history.h"
 	#include "terminal/readinput/prompt.h"
 	#include "terminal/readinput/readinput.h"
@@ -8,6 +9,18 @@
 	#include "parser/parser.h"
 	#include "internal/shell.h"
 	#include "utils/utils.h"
+
+	#include <signal.h>
+	#include <sys/stat.h>
+
+#pragma endregion
+
+#pragma region "Variables"
+
+	// Como bash, el modo interactivo cuenta las líneas de toda la sesión
+	static int	g_session_line = 1;
+	// Ctrl+D seguidos con ignoreeof
+	static int	g_eof_count;
 
 #pragma endregion
 
@@ -22,9 +35,21 @@
 		size_t		offset;
 	} t_string_source;
 
+	typedef struct s_file_source {
+		int			fd;
+		int			seekable;
+		char		buffer[4096];
+		size_t		start;
+		size_t		end;
+	} t_file_source;
+
+	typedef struct s_interactive_source {
+		int			eof;				// Ctrl+D en una línea de PS2
+	} t_interactive_source;
+
 	#pragma region "String"
 
-		// -c y eval
+		// -c, eval y fc
 		static char *read_string_line(void *context) {
 			t_string_source *source = context;
 			if (!source->string[source->offset]) return (NULL);
@@ -47,12 +72,41 @@
 
 	#pragma region "File"
 
-		// Scripts y stdin
-		static char *read_fd_line(void *context) {
-			char *line = get_next_line(*(int *)context);
+		// Scripts, stdin y ficheros leídos con . o source. Cada fuente tiene su búfer. Si el
+		// descriptor admite lseek, lo leído de más se devuelve, y si no se lee de byte en byte,
+		// como bash: así una orden que lea de la misma entrada empieza donde acaba la línea
+		static char *read_file_line(void *context) {
+			t_file_source	*source = context;
+			t_text			line = {0};
 
-			if (line && shell.options.histexpand) expand_history(&line, 0);
-			return (line);
+			while (1) {
+				if (source->start == source->end) {
+					size_t	size = 1;
+					if (source->seekable) size = sizeof(source->buffer);
+
+					ssize_t bytes = read(source->fd, source->buffer, size);
+					if (bytes < 0 && errno == EINTR) continue;
+					if (bytes <= 0) break;
+					source->start = 0;
+					source->end = (size_t)bytes;
+				}
+
+				const char	*start = source->buffer + source->start;
+				const char	*newline = memchr(start, '\n', source->end - source->start);
+				size_t		len = source->end - source->start;
+
+				if (newline) len = (size_t)(newline - start) + 1;
+				text_append(&line, start, len);
+				source->start += len;
+				if (newline) break;
+			}
+
+			if (source->seekable && source->start < source->end) {
+				lseek(source->fd, -(off_t)(source->end - source->start), SEEK_CUR);
+				source->start = source->end;
+			}
+			if (!line.len) return (text_free(&line), NULL);
+			return (text_take(&line));
 		}
 
 	#pragma endregion
@@ -72,19 +126,20 @@
 			return (line);
 		}
 
-		// Líneas de continuación con PS2. El contexto acumula la orden entera para el historial
+		// Líneas de continuación con PS2. Ctrl+C y Ctrl+D terminan la entrada
 		static char *read_interactive_line(void *context) {
-			t_text	*full_input = context;
-			char	*input = readinput(prompt_PS2);
+			t_interactive_source	*source = context;
+			char					*input = readinput(prompt_PS2);
 
-			if (terminal.signal == 2) {
+			if (terminal.signal == SIGINT) {
 				free(input);
 				return (NULL);
 			}
-			if (!input) return (NULL);
+			if (!input) {
+				source->eof = 1;
+				return (NULL);
+			}
 
-			text_append_char(full_input, '\n');
-			text_append(full_input, input, strlen(input));
 			return (with_newline(input));
 		}
 
@@ -94,62 +149,120 @@
 
 #pragma region "Run"
 
-	static void run_node(const t_node *node) {
-		if (!node) return;
+	#pragma region "Node"
 
-		if (getenv("SH42_DEBUG_AST")) node_dump(node);
-		execute_node(node);
-	}
+		// Con -n o set -n solo se analiza, salvo en modo interactivo, como en bash
+		static void run_node(const t_node *node) {
+			if (!node) return;
 
-	// Analiza y ejecuta las órdenes de una en una, como bash: un alias definido en una línea vale
-	// desde la siguiente, y un error de sintaxis deja ejecutadas las órdenes anteriores
-	static void run_commands(t_parser *parser) {
-		while (!shell.exit) {
-			t_node			*node = NULL;
-			t_parse_status	status = parser_next(parser, &node);
-
-			if (status == PARSE_ERROR)	shell.exit_code = 2;
-			if (status != PARSE_OK)		return;
-			run_node(node);
+			shell.lineno = node->line;
+			if (getenv("SH42_DEBUG_AST")) node_dump(node);
+			if (shell.options.noexec && shell.mode != MD_INTERACTIVE) return;
+			execute_node(node);
 		}
-	}
+
+	#pragma endregion
+
+	#pragma region "Commands"
+
+		// Analiza y ejecuta las órdenes de una en una, como bash: un alias definido en una línea vale
+		// desde la siguiente, y un error de sintaxis deja ejecutadas las órdenes anteriores
+		static void run_commands(t_parser *parser) {
+			while (!shell.exit) {
+				t_node			*node = NULL;
+				t_parse_status	status = parser_next(parser, &node);
+
+				if (status == PARSE_ERROR)	shell.exit_code = 2;
+				if (status != PARSE_OK)		return;
+				run_node(node);
+			}
+		}
+
+	#pragma endregion
+
+	#pragma region "Source"
+
+		// Lee y ejecuta toda una fuente. Las líneas empiezan a contar en first_line: en un eval,
+		// la línea de la orden que lo llama
+		static void run_source(t_read_line read_line, void *context, t_input_source source, const char *filename, int first_line) {
+			t_parser	parser;
+			int			outer_line = shell.lineno;
+
+			parser_init(&parser, read_line(context), read_line, context, source, filename);
+			parser.lexer.line = first_line;
+
+			if (getenv("SH42_DEBUG_TOKENS"))	shell.exit_code = parser_dump_tokens(&parser);
+			else								run_commands(&parser);
+
+			parser_free(&parser);
+			shell.lineno = outer_line;
+		}
+
+	#pragma endregion
+
+	#pragma region "String"
+
+		// Punto de entrada de -c, eval y fc. Devuelve el código de salida de la última orden
+		int run_string(const char *text, t_input_source source) {
+			if (!text) return (1);
+
+			t_string_source	string_source = { text, 0 };
+			int				first_line = 1;
+
+			if (source == SOURCE_EVAL && shell.lineno > 0) first_line = shell.lineno;
+			shell.exit_code = 0;
+			run_source(read_string_line, &string_source, source, NULL, first_line);
+			return (shell.exit_code);
+		}
+
+	#pragma endregion
+
+	#pragma region "File"
+
+		// Punto de entrada de los scripts, de stdin con path a NULL y de . y source.
+		// Devuelve el código de salida de la última orden, o -1 si no se puede abrir
+		int run_file(const char *path, t_input_source source) {
+			t_file_source	*file_source = calloc(1, sizeof(t_file_source));
+			struct stat		info;
+
+			if (!file_source) return (-1);
+			file_source->fd = STDIN_FILENO;
+			if (path) file_source->fd = open(path, O_RDONLY | O_CLOEXEC);
+			if (file_source->fd < 0) return (free(file_source), -1);
+			if (path && !fstat(file_source->fd, &info) && S_ISDIR(info.st_mode)) {
+				close(file_source->fd);
+				free(file_source);
+				errno = EISDIR;
+				return (-1);
+			}
+			file_source->seekable = (lseek(file_source->fd, 0, SEEK_CUR) != -1);
+
+			shell.exit_code = 0;
+			run_source(read_file_line, file_source, source, path, 1);
+
+			if (path) close(file_source->fd);
+			free(file_source);
+			return (shell.exit_code);
+		}
+
+	#pragma endregion
 
 #pragma endregion
 
 #pragma region "No Interactive"
 
-	// -c, eval, un script o stdin
+	// -c, un script o stdin
 	int no_interactive_input(char *value) {
-		t_string_source	string_source = { value, 0 };
-		int				fd = STDIN_FILENO;
-		t_input_source		source = SOURCE_STDIN;
-		const char		*filename = NULL;
-		t_read_line		read_line = read_fd_line;
-		void			*context = &fd;
+		if (shell.mode == MD_ARGUMENT)	return (run_string(value, SOURCE_ARGUMENT), 0);
+		if (shell.mode == MD_STDIN)		return (run_file(NULL, SOURCE_STDIN), 0);
 
-		if (shell.is_eval)					source = SOURCE_EVAL;
-		else if (shell.mode == MD_ARGUMENT)	source = SOURCE_ARGUMENT;
-		else if (shell.mode == MD_FILE)		source = SOURCE_FILE;
-		shell.is_eval = 0;
-
-		if (source == SOURCE_EVAL || source == SOURCE_ARGUMENT) {
-			if (!value) return (1);
-			read_line = read_string_line;
-			context = &string_source;
+		if (run_file(value, SOURCE_FILE) == -1) {
+			int error = errno;
+			if (error == EISDIR)	dprintf(2, "%s: %s: Is a directory\n", value, value);
+			else					dprintf(2, "%s: %s: %s\n", shell.name, value, strerror(error));
+			shell.exit_code = 127;
+			if (error == EISDIR || error == EACCES) shell.exit_code = 126;
 		}
-		if (source == SOURCE_FILE) {
-			if (!value || (fd = open(value, O_RDONLY)) == -1) return (1);
-			filename = value;
-		}
-
-		t_parser parser;
-		parser_init(&parser, read_line(context), read_line, context, source, filename);
-
-		if (getenv("SH42_DEBUG_TOKENS"))	shell.exit_code = parser_dump_tokens(&parser);
-		else								run_commands(&parser);
-
-		parser_free(&parser);
-		if (source == SOURCE_FILE) close(fd);
 		return (0);
 	}
 
@@ -157,36 +270,89 @@
 
 #pragma region "Interactive"
 
-	int interactive_input() {
-		prompt_set(PS1, NULL);
-		char *input = readinput(prompt_PS1);
-		if (!input)					return (1);
-		if (ft_isspace_s(input))	return (free(input), 0);
+	#pragma region "End Of File"
 
-		t_text full_input = {0};
-		text_append(&full_input, input, strlen(input));
+		// Ctrl+D: bash sale, salvo con ignoreeof, que avisa hasta el décimo seguido. Si el terminal
+		// se ha cerrado, se sale siempre. Devuelve 1 si hay que salir
+		static int end_of_file(void) {
+			const char *word = "exit";
+			if (shell.login_shell) word = "logout";
 
-		t_parser		parser;
-		t_node			*node = NULL;
-		parser_init(&parser, with_newline(input), read_interactive_line, &full_input, SOURCE_INTERACTIVE, NULL);
-		t_parse_status	status = parser_next(&parser, &node);
+			if (shell.options.ignoreeof && !terminal.input_closed && ++g_eof_count < 10) {
+				dprintf(2, "Use \"%s\" to leave the shell.\n", word);
+				return (0);
+			}
 
-		// Como en bash, la orden entra en el historial al terminar de leerla, antes de ejecutarla
-		char *full = text_take(&full_input);
-		history_add(full, 0);
-		free(full);
-
-		// Un pegado con varias líneas trae varias órdenes: se ejecutan todas, de una en una,
-		// sin pedir más líneas mientras quede texto
-		while (status == PARSE_OK) {
-			run_node(node);
-			if (shell.exit || !parser_has_input(&parser)) break;
-			status = parser_next(&parser, &node);
+			dprintf(2, "%s\n", word);
+			return (1);
 		}
-		if (status == PARSE_ERROR) shell.exit_code = 2;
-		parser_free(&parser);
 
-		return (0);
-	}
+	#pragma endregion
+
+	#pragma region "History"
+
+		// La entrada de la orden que se acaba de leer. Tras un error lleva la línea entera
+		static void add_history_entry(t_parser *parser, t_text *entry, int finish_line) {
+			if (finish_line) lex_history_finish_line(&parser->lexer);
+			lex_history_reset(&parser->lexer);
+
+			char *line = text_take(entry);
+			if (shell.options.history) history_add(line, 0);
+			free(line);
+		}
+
+	#pragma endregion
+
+	#pragma region "Input"
+
+		// Lee una entrada con PS1 y ejecuta sus órdenes. Devuelve 1 si hay que salir
+		int interactive_input(void) {
+			prompt_set(PS1, NULL);
+			char *input = readinput(prompt_PS1);
+			if (!input) return (end_of_file());
+
+			g_eof_count = 0;
+			if (ft_isspace_s(input)) {
+				free(input);
+				g_session_line++;
+				return (0);
+			}
+
+			t_interactive_source	source = {0};
+			t_text					entry = {0};
+			t_parser				parser;
+			t_node					*node = NULL;
+			t_parse_status			status;
+
+			parser_init(&parser, with_newline(input), read_interactive_line, &source, SOURCE_INTERACTIVE, NULL);
+			parser.lexer.line = g_session_line;
+			parser.lexer.history = &entry;
+
+			// Un pegado con varias líneas trae varias órdenes: se ejecutan todas, de una en una,
+			// sin pedir más líneas mientras quede texto. Como en bash, cada orden entra en el
+			// historial al terminar de leerla, antes de ejecutarla
+			while (1) {
+				status = parser_next(&parser, &node);
+				add_history_entry(&parser, &entry, status == PARSE_ERROR);
+				if (status != PARSE_OK) break;
+
+				run_node(node);
+				if (shell.exit || !parser_has_input(&parser)) break;
+			}
+
+			// La línea cortada con Ctrl+C también cuenta
+			int interrupted = (terminal.signal == SIGINT);
+			g_session_line = parser.lexer.line + interrupted;
+			parser_free(&parser);
+			text_free(&entry);
+
+			if (status != PARSE_ERROR) return (0);
+			shell.exit_code = 2;
+			if (interrupted)	shell.exit_code = 128 + SIGINT;
+			if (source.eof)		return (end_of_file());
+			return (0);
+		}
+
+	#pragma endregion
 
 #pragma endregion

@@ -29,6 +29,7 @@
 			int				bk_stderr;
 
 			int				signal;
+			int				input_closed;		// el terminal se ha cerrado: Ctrl+D no se puede ignorar
 
 			// Las señales solo marcan estas variables. El editor las atiende entre tecla y tecla
 			volatile sig_atomic_t	pending_interrupt;
@@ -47,6 +48,6 @@
 	int			str_to_signal(const char *sig);
 	void		signals_set();
 	int			no_interactive_input(char *value);
-	int			interactive_input();
+	int			interactive_input(void);
 
 #pragma endregion

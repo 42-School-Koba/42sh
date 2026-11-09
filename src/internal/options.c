@@ -47,6 +47,7 @@
 		{	"history",					&shell.options.history,						O_SET,		0	},
 		{	"histexpand",				&shell.options.histexpand,					O_SET,		'H'	},
 		{	"histappend",				&shell.options.histappend,					O_SHOPT,	0	},
+		{	"lithist",					&shell.options.lithist,						O_SHOPT,	0	},
 		{	"histreedit",				&shell.options.histreedit,					O_SHOPT,	0	},
 		{	"histverify",				&shell.options.histverify,					O_SHOPT,	0	},
 		
@@ -385,6 +386,7 @@
 		shell.options.history					= 0;
 		shell.options.histexpand				= 0;
 		shell.options.histappend				= 1;
+		shell.options.lithist					= 0;
 		shell.options.histreedit				= 0;
 		shell.options.histverify				= 0;
 

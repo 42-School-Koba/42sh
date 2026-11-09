@@ -201,7 +201,10 @@
 	#pragma region "ReadInput"
 
 		char *readinput(char *prompt) {
-			if (!isatty(STDIN_FILENO)) return (NULL);
+			if (!isatty(STDIN_FILENO)) {
+				terminal.input_closed = 1;
+				return (NULL);
+			}
 			int result = 0;
 			buffer.size = 1024;
 			buffer.position = buffer.length = vi_mode = 0;
@@ -224,6 +227,7 @@
 				t_key_status status = key_read(&buffer.key, shell.options.emacs);
 
 				if (status == KEY_EOF || !isatty(STDIN_FILENO)) {
+					terminal.input_closed = 1;
 					end_of_input();
 					break;
 				}

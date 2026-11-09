@@ -15,6 +15,7 @@
 	void lex_enter_substitution(t_lexer *lexer, t_lexer_context *saved, t_text *capture) {
 		saved->last_type = lexer->last_type;
 		saved->before_last_type = lexer->before_last_type;
+		saved->third_last_type = lexer->third_last_type;
 		saved->command_position = lexer->command_position;
 		saved->prefix_seen = lexer->prefix_seen;
 		saved->redirect_target = lexer->redirect_target;
@@ -27,6 +28,7 @@
 
 		lexer->last_type = TOKEN_NEWLINE;
 		lexer->before_last_type = TOKEN_NEWLINE;
+		lexer->third_last_type = TOKEN_NEWLINE;
 		lexer->command_position = 1;
 		lexer->prefix_seen = 0;
 		lexer->redirect_target = 0;
@@ -91,6 +93,7 @@
 
 		lexer->last_type = saved->last_type;
 		lexer->before_last_type = saved->before_last_type;
+		lexer->third_last_type = saved->third_last_type;
 		lexer->command_position = saved->command_position;
 		lexer->prefix_seen = saved->prefix_seen;
 		lexer->redirect_target = saved->redirect_target;

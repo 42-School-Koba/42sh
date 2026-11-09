@@ -83,6 +83,7 @@ class Term:
 		self.pid = pid
 		self.fd = master
 		self.exited = False
+		self.status = None
 		self.screen.write_process_input = lambda data: os.write(self.fd, data.encode())
 
 	#pragma region "Entrada y salida"
@@ -180,21 +181,32 @@ class Term:
 				pass
 			deadline = time.monotonic() + wait
 			while time.monotonic() < deadline:
-				done, _ = os.waitpid(self.pid, os.WNOHANG)
-				if done:
-					self.exited = True
+				if self.poll() is not None:
 					break
 				self.pump(quiet=0.05, limit=0.1)
-		if not self.exited:
+		if self.status is None:
 			try:
 				os.kill(self.pid, signal.SIGKILL)
 			except ProcessLookupError:
 				pass
-		try:
-			os.waitpid(self.pid, 0)
-		except ChildProcessError:
-			pass
+			try:
+				_, status = os.waitpid(self.pid, 0)
+				self.status = os.waitstatus_to_exitcode(status)
+			except ChildProcessError:
+				pass
 		os.close(self.fd)
+
+	def poll(self):
+		"""Código de salida del shell si ya ha terminado, o None si sigue vivo."""
+		if self.status is None:
+			try:
+				done, status = os.waitpid(self.pid, os.WNOHANG)
+			except ChildProcessError:
+				return self.status
+			if done:
+				self.exited = True
+				self.status = os.waitstatus_to_exitcode(status)
+		return self.status
 
 	def write_counts(self):
 		"""Número de write() al terminal (fd 0, 1 y 2) dentro de cada intervalo marcado con measured."""

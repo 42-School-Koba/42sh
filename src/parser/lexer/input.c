@@ -1,6 +1,7 @@
 #pragma region "Includes"
 
 	#include "parser/lexer.h"
+	#include "internal/shell.h"
 
 	#include <stdlib.h>
 	#include <string.h>
@@ -127,8 +128,10 @@
 
 				lexer->recording = 0;
 				lexer->capture = NULL;
+				lexer->continuation = 1;
 				lex_advance(lexer);
 				lex_advance(lexer);
+				lexer->continuation = 0;
 				lexer->recording = recording;
 				lexer->capture = capture;
 			}
@@ -162,6 +165,147 @@
 
 #pragma endregion
 
+#pragma region "History"
+
+	// Cómo se une al historial la línea siguiente, según cómo terminó la anterior
+	enum e_history_newline {
+		HISTORY_NONE,				// no se está al principio de una línea
+		HISTORY_TOKEN,				// salto de línea que cierra un token: "; " o " " según el token anterior
+		HISTORY_KEEP,				// dentro de comillas, tras un comentario o con lithist: salto de línea
+		HISTORY_JOIN,				// continuación con \: sin separador
+		HISTORY_APPENDED			// cuerpo de heredoc: el salto de línea ya está en el texto
+	};
+
+	#pragma region "No Semicolon"
+
+		// Tokens detrás de los que bash no pone ';' al unir las líneas. Se añaden elif y |&,
+		// que bash olvida y con los que la orden del historial daría un error de sintaxis
+		static int no_semicolon_after(t_token_type type) {
+			switch (type) {
+				case TOKEN_NEWLINE: case TOKEN_LBRACE: case TOKEN_LPAREN: case TOKEN_RPAREN:
+				case TOKEN_SEMI: case TOKEN_AMP: case TOKEN_PIPE: case TOKEN_PIPE_AMP:
+				case TOKEN_AND_IF: case TOKEN_OR_IF: case TOKEN_DSEMI: case TOKEN_SEMI_AMP: case TOKEN_DSEMI_AMP:
+				case TOKEN_CASE: case TOKEN_DO: case TOKEN_ELSE: case TOKEN_ELIF: case TOKEN_IF: case TOKEN_THEN:
+				case TOKEN_UNTIL: case TOKEN_WHILE: case TOKEN_IN:
+					return (1);
+				default:
+					return (0);
+			}
+		}
+
+	#pragma endregion
+
+	#pragma region "Starts With In"
+
+		// La línea que empieza en start empieza por la palabra in, como en for i + in 1 2
+		static int starts_with_in(const t_input *input, size_t start) {
+			size_t i = start;
+
+			while (i < input->len && (input->value[i] == ' ' || input->value[i] == '\t')) i++;
+			if (i + 2 > input->len || strncmp(input->value + i, "in", 2)) return (0);
+			if (i + 2 == input->len) return (1);
+			return (strchr(" \t\n;", input->value[i + 2]) != NULL);
+		}
+
+	#pragma endregion
+
+	#pragma region "Delimiter"
+
+		// Separador entre dos líneas de una orden, como bash con cmdhist: if true; then echo a; fi
+		static const char *history_delimiter(const t_lexer *lexer, const t_input *input, size_t start) {
+			t_token_type before = lexer->before_last_type;
+			t_token_type third = lexer->third_last_type;
+
+			if (before == TOKEN_WORD && (third == TOKEN_FUNCTION || third == TOKEN_CASE)) return (" ");
+			if (before == TOKEN_WORD && (third == TOKEN_FOR || third == TOKEN_SELECT) && starts_with_in(input, start)) return (" ");
+			if (no_semicolon_after(before)) return (" ");
+			return ("; ");
+		}
+
+	#pragma endregion
+
+	#pragma region "Line Start"
+
+		// Primer carácter de una línea: se une a la anterior según cómo terminó
+		static void history_line_start(t_lexer *lexer, const t_input *input, size_t start) {
+			int		kind = lexer->history_newline;
+			t_text	*text = lexer->history;
+
+			lexer->history_newline = HISTORY_NONE;
+			if (kind == HISTORY_KEEP) text_append_char(text, '\n');
+			if (kind != HISTORY_TOKEN && kind != HISTORY_APPENDED) return;
+
+			// Los cuerpos de los heredocs van con sus saltos de línea
+			if (lexer->reading_heredoc) {
+				if (kind == HISTORY_TOKEN) text_append_char(text, '\n');
+				return;
+			}
+			if (kind == HISTORY_APPENDED && shell.options.lithist) return;
+
+			// Detrás de un salto de línea, como el final de un heredoc, sobra el ';'
+			const char *delimiter = history_delimiter(lexer, input, start);
+			if (text->len && text->value[text->len - 1] == '\n' && *delimiter == ';') delimiter++;
+			text_append(text, delimiter, strlen(delimiter));
+		}
+
+	#pragma endregion
+
+	#pragma region "Char"
+
+		// Apunta en el historial un carácter leído de la entrada. El texto de los alias no
+		// cuenta, y lo devuelto por lex_unread ya se apuntó al leerlo la primera vez
+		static void history_char(t_lexer *lexer, const t_input *input, char c) {
+			if (!lexer->history || input->alias || input->replay) return;
+			if (lexer->history_newline) history_line_start(lexer, input, input->position - 1);
+
+			// Como en bash, una continuación con \ fuera de comillas desaparece
+			int removed = (lexer->continuation && !lexer->nesting && !lexer->reading_heredoc);
+			if (c != '\n') {
+				if (!removed) text_append_char(lexer->history, c);
+				return;
+			}
+
+			if (lexer->reading_heredoc) {
+				text_append_char(lexer->history, '\n');
+				lexer->history_newline = HISTORY_APPENDED;
+			}
+			else if (removed)																lexer->history_newline = HISTORY_JOIN;
+			else if (lexer->nesting || lexer->comment_seen || shell.options.lithist)		lexer->history_newline = HISTORY_KEEP;
+			else																			lexer->history_newline = HISTORY_TOKEN;
+			lexer->comment_seen = 0;
+		}
+
+	#pragma endregion
+
+	#pragma region "Finish Line"
+
+		// Tras un error, la entrada del historial lleva la línea entera aunque no se haya leído
+		void lex_history_finish_line(t_lexer *lexer) {
+			if (!lexer->history || lexer->history_newline) return;
+
+			for (const t_input *input = lexer->input; input; input = input->next) {
+				if (input->alias || input->replay) continue;
+				for (size_t i = input->position; i < input->len; ++i) {
+					if (input->value[i] == '\n') return;
+					text_append_char(lexer->history, input->value[i]);
+				}
+			}
+		}
+
+	#pragma endregion
+
+	#pragma region "Reset"
+
+		// Empieza la entrada de la orden siguiente
+		void lex_history_reset(t_lexer *lexer) {
+			lexer->history_newline = HISTORY_NONE;
+			lexer->comment_seen = 0;
+		}
+
+	#pragma endregion
+
+#pragma endregion
+
 #pragma region "Advance"
 
 	// Consume el carácter actual. Solo cuenta líneas el texto de la entrada, no el de los alias
@@ -182,6 +326,7 @@
 		}
 
 		char c = input->value[input->position++];
+		history_char(lexer, input, c);
 		if (!input->alias) {
 			lexer->input_read = 1;
 			lexer->ends_in_newline = (c == '\n');

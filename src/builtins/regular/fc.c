@@ -1,6 +1,7 @@
 #pragma region "Includes"
 
 	#include "terminal/terminal.h"
+	#include "terminal/input.h"
 	#include "terminal/readinput/history.h"
 	#include "internal/shell.h"
 	#include "utils/utils.h"
@@ -122,6 +123,47 @@
 
 #pragma endregion
 
+#pragma region "Execute"
+
+	#pragma region "Read File"
+
+		static char *read_whole_file(const char *path) {
+			t_text	text = {0};
+			char	buffer[4096];
+			int		fd = open(path, O_RDONLY | O_CLOEXEC);
+			ssize_t	bytes;
+
+			if (fd < 0) return (ft_strdup(""));
+			while ((bytes = read(fd, buffer, sizeof(buffer))) > 0) text_append(&text, buffer, (size_t)bytes);
+			close(fd);
+
+			if (!text.len) return (text_free(&text), ft_strdup(""));
+			return (text_take(&text));
+		}
+
+	#pragma endregion
+
+	#pragma region "Execute"
+
+		// Como bash, la orden se muestra en stderr, ocupa en el historial el lugar de fc y se ejecuta.
+		// Los errores tienen el formato de la entrada actual
+		static int fc_execute(char *command) {
+			size_t len = strlen(command);
+			while (len && command[len - 1] == '\n') command[--len] = '\0';
+			if (!len) return (0);
+
+			t_input_source source = SOURCE_EVAL;
+			if (shell.mode == MD_INTERACTIVE) source = SOURCE_INTERACTIVE;
+
+			dprintf(STDERR_FILENO, "%s\n", command);
+			if (shell.options.history) history_add(command, 0);
+			return (run_string(command, source));
+		}
+
+	#pragma endregion
+
+#pragma endregion
+
 #pragma region "Replace (-s)"
 
 	static int fc_replace(t_parse_result *result) {
@@ -147,7 +189,14 @@
 		if (!no_command && result->argc && fc_get_position(-1, result->argv[result->argc - 1], &start)) return (1);
 
 		HIST_ENTRY *entry = history_entry_position(start);
+		if (!entry || !entry->line) {
+			char prefix[4096];
+			parser_runtime_prefix(prefix, sizeof(prefix));
+			dprintf(STDERR_FILENO, "%s: fc: no command found\n", prefix);
+			return (1);
+		}
 		char *command = ft_strdup(entry->line);
+		if (!command) return (exit_error(E_NO_MEMORY, 1, "fc", NULL, EE_FREE_NONE, EE_RETURN));
 
 		for (int i = 0; i < result->argc; ++i) {
 			if (strchr(result->argv[i], '=')) {
@@ -176,19 +225,9 @@
 			}
 		}
 
-		// Execute command
-		int ret = 0;
-
-		// set -v  # Activa modo verbose
-		// contexto del padre
-		// modo no interactivo
-		// shell.mode = MD_ARGUMENT;
-		// ret = read_input((char *)argv[2]);
-		// ret = execute_script(command);	// como con -c
-
+		int ret = fc_execute(command);
 		free(command);
-		if (!ret) ret = shell.exit_code;
-		
+
 		return (ret);
 	}
 
@@ -365,17 +404,14 @@
 				}
 			}
 
-			// Execute tmp_file
-			int ret = 0;
+			// Se ejecuta lo que haya quedado en el fichero
 			free(editor);
-
-			// set -v  # Activa modo verbose
-			// contexto del padre
-			// modo no interactivo
-			// ret = execute_script(tmp_file);
-
+			char *command = read_whole_file(tmp_file);
 			tmp_delete_path(tmp_file);
-			if (!ret) ret = shell.exit_code;
+			if (!command) return (exit_error(E_NO_MEMORY, 1, "fc", NULL, EE_FREE_NONE, EE_RETURN));
+
+			int ret = fc_execute(command);
+			free(command);
 
 			return (ret);
 		}

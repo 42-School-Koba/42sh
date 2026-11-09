@@ -175,6 +175,7 @@
 			// Posición de comando
 			t_token_type	last_type;
 			t_token_type	before_last_type;
+			t_token_type	third_last_type;
 			int				command_position;	// la siguiente palabra puede ser el nombre de un comando
 			int				prefix_seen;		// ya hay asignaciones o redirecciones delante del comando
 			int				redirect_target;	// la siguiente palabra es el destino de una redirección
@@ -187,6 +188,13 @@
 			t_text			*capture;			// texto de la entrada de la sustitución en curso, o NULL
 			void			*parser;			// parser que analiza $(...), o NULL para buscar solo el cierre
 
+			// Historial
+			t_text			*history;			// texto de la orden en curso para el historial, o NULL
+			int				history_newline;	// cómo unir la línea siguiente a la anterior
+			int				nesting;			// dentro de comillas o de una construcción como $(
+			int				continuation;		// se está quitando una continuación con barra invertida
+			int				comment_seen;		// la línea actual tiene un comentario
+			int				reading_heredoc;	// se está leyendo el cuerpo de un heredoc
 			// Error
 			char			*error;				// "" si el parser ya ha informado del error
 			int				error_line;
@@ -196,6 +204,7 @@
 		typedef struct s_lexer_context {
 			t_token_type		last_type;
 			t_token_type		before_last_type;
+			t_token_type		third_last_type;
 			int					command_position;
 			int					prefix_seen;
 			int					redirect_target;
@@ -244,6 +253,9 @@
 	void		lex_unread(t_lexer *lexer, t_lex_mark mark);
 	void		lex_push_alias(t_lexer *lexer, const char *name, const char *value);
 	int			lex_alias_active(t_lexer *lexer, const char *name);
+	// Historial
+	void		lex_history_finish_line(t_lexer *lexer);
+	void		lex_history_reset(t_lexer *lexer);
 
 	// Text
 	void		*lex_alloc(size_t size);

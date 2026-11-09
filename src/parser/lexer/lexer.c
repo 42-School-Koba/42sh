@@ -24,6 +24,7 @@
 			lexer->line = 1;
 			lexer->last_type = TOKEN_NEWLINE;
 			lexer->before_last_type = TOKEN_NEWLINE;
+			lexer->third_last_type = TOKEN_NEWLINE;
 			lexer->command_position = 1;
 
 			if (first_line && *first_line) {
@@ -210,6 +211,7 @@
 		int after_case = (type == TOKEN_IN && lexer->before_last_type == TOKEN_CASE);
 
 		if (type != TOKEN_IO_NUMBER && type != TOKEN_IO_VARNAME) {
+			lexer->third_last_type = lexer->before_last_type;
 			lexer->before_last_type = lexer->last_type;
 			lexer->last_type = type;
 		}
@@ -290,6 +292,7 @@
 				}
 				if (c != '#' || !comments) return;
 
+				lexer->comment_seen = 1;
 				while ((c = lex_peek_raw(lexer)) != '\n' && c != LEX_END)
 					lex_advance(lexer);
 			}
@@ -369,8 +372,11 @@
 
 			t_token *token = NULL;
 			int arithmetic = (c == '(' && lex_peek_at(lexer, 1) == '(');
-			if (arithmetic && lexer->command_position && !lexer->prefix_seen && !lexer->case_pattern)
+			if (arithmetic && lexer->command_position && !lexer->prefix_seen && !lexer->case_pattern) {
+				lexer->nesting++;
 				token = arithmetic_command(lexer, &failed);
+				lexer->nesting--;
+			}
 			if (!token && !failed) token = lex_operator(lexer);
 			if (!token && !failed) token = lex_word(lexer);
 

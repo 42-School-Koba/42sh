@@ -244,6 +244,7 @@
 			t_text	shown_line = lexer->line_text;
 
 			lexer->recording = 0;
+			lexer->reading_heredoc = 1;
 			memset(&lexer->line_text, 0, sizeof(t_text));
 			while (lexer->heredocs) {
 				t_pending_heredoc *pending = lexer->heredocs;
@@ -257,6 +258,7 @@
 			text_free(&lexer->line_text);
 			lexer->line_text = shown_line;
 			lexer->recording = recording;
+			lexer->reading_heredoc = 0;
 			lexer->heredoc_end_line = lex_last_line(lexer);
 		}
 

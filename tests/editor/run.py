@@ -42,12 +42,25 @@ def prompt_row(term):
 
 
 def history_lines(home):
+	"""Entradas del fichero de historial, también las de varias líneas."""
 	path = os.path.join(home, ".42sh_history")
 	if not os.path.exists(path):
 		return []
-	# Cada entrada es "marca de tiempo\x1flongitud\x1fcomando".
-	with open(path, encoding="utf-8", errors="replace") as history:
-		return [line.split("\x1f", 2)[-1] for line in history.read().splitlines()]
+	# Cada entrada es "[marca de tiempo\x1f]longitud\x1fcomando\n", y el comando puede tener saltos de línea.
+	with open(path, "rb") as history:
+		data = history.read()
+	entries, index = [], 0
+	while index < len(data):
+		fields = data[index:].split(b"\x1f", 2)
+		if len(fields) == 3 and fields[1].isdigit():
+			length, start = int(fields[1]), index + len(fields[0]) + len(fields[1]) + 2
+		elif len(fields) >= 2 and fields[0].isdigit():
+			length, start = int(fields[0]), index + len(fields[0]) + 1
+		else:
+			break
+		entries.append(data[start:start + length].decode("utf-8", errors="replace"))
+		index = start + length + 1
+	return entries
 
 
 def expected_layout(text, cols):
@@ -453,6 +466,122 @@ def test_completar_con_comillas(home):
 		if line != prompt + expected:
 			return False, f"{keys!r}: la línea queda {line!r}, se esperaba {expected!r}"
 	return True, ""
+
+
+def test_historial_varias_lineas(home):
+	"""Una orden de varias líneas entra en el historial como bash: una entrada, con las líneas unidas por ;."""
+	term = start(80, 24, home)
+	for keys in ("if true\r", "then echo a\r", "fi\r", "cat <<E &&\r", "x\r", "E\r", "echo y\r", "echo a\\\r", "b\r"):
+		term.action(keys, quiet=0.3)
+	term.close()
+	history = history_lines(home)
+	expected = ["if true; then echo a; fi", "cat <<E &&\nx\nE\n echo y", "echo ab", "exit"]
+	if history[-4:] == expected:
+		return True, ""
+	return False, f"historial {history!r}"
+
+
+def test_historial_pegado(home):
+	"""Un pegado con varias órdenes da una entrada para cada una, también si la última sigue con PS2."""
+	term = start(80, 24, home)
+	# Lo pegado se queda en la línea; fi se escribe detrás y Enter la acepta entera
+	term.paste("echo uno\rif true\rthen echo dos\r")
+	term.action("fi\r", quiet=0.4)
+	term.close()
+	history = history_lines(home)
+	if history[-3:] == ["echo uno", "if true; then echo dos; fi", "exit"]:
+		return True, ""
+	return False, f"historial {history!r}"
+
+
+def test_historial_lithist(home):
+	"""Con shopt -s lithist, la entrada conserva los saltos de línea."""
+	term = start(80, 24, home)
+	for keys in ("shopt -s lithist\r", "if true\r", "then echo a\r", "fi\r"):
+		term.action(keys, quiet=0.3)
+	term.close()
+	history = history_lines(home)
+	if history[-2:] == ["if true\nthen echo a\nfi", "exit"]:
+		return True, ""
+	return False, f"historial {history!r}"
+
+
+def test_ctrl_c_en_ps2(home):
+	"""Ctrl+C en PS2 cancela la orden, que entra en el historial a medias, y vuelve a PS1."""
+	term = start(80, 24, home)
+	prompt = prompt_row(term)
+	term.action("if true\r", quiet=0.3)
+	term.action("then echo a\r", quiet=0.3)
+	term.action("\x03", quiet=0.4)
+	new_prompt = prompt_row(term)
+	term.close()
+	history = history_lines(home)
+	if new_prompt != prompt:
+		return False, f"tras Ctrl+C el prompt es {new_prompt!r}"
+	if history[-2:] != ["if true; then echo a", "exit"]:
+		return False, f"historial {history!r}"
+	return True, ""
+
+
+def test_ctrl_d_en_ps2(home):
+	"""Ctrl+D en PS2 da el error de fin de entrada y sale con código 2, como bash."""
+	term = start(80, 24, home)
+	term.action("if true\r", quiet=0.3)
+	term.action("\x04", quiet=0.6)
+	text = term.text()
+	status = term.poll()
+	term.close()
+	if "syntax error: unexpected end of file" not in text:
+		return False, "no aparece el error de fin de entrada"
+	if status != 2:
+		return False, f"código de salida {status!r}"
+	if history_lines(home)[-1:] != ["if true"]:
+		return False, f"historial {history_lines(home)!r}"
+	return True, ""
+
+
+def test_ignoreeof(home):
+	"""Con set -o ignoreeof, Ctrl+D no sale: avisa, también en PS2, y el shell sigue."""
+	term = start(80, 24, home)
+	term.action("set -o ignoreeof\r", quiet=0.3)
+	term.action("\x04", quiet=0.4)
+	term.action("if true\r", quiet=0.3)
+	term.action("\x04", quiet=0.4)
+	term.action("echo vivo\r", quiet=0.4)
+	lines = [line.rstrip() for line in term.lines()]
+	alive = term.poll() is None
+	term.close()
+	warnings = lines.count('Use "exit" to leave the shell.')
+	if not alive:
+		return False, "el shell ha salido"
+	if warnings != 2 or "vivo" not in lines:
+		return False, f"pantalla: {[line for line in lines if line]}"
+	return True, ""
+
+
+def test_sigterm_interactivo(home):
+	"""En modo interactivo SIGTERM se ignora, como en bash."""
+	term = start(80, 24, home)
+	term.kill(signal.SIGTERM)
+	term.action("echo vivo\r", quiet=0.4)
+	lines = [line.rstrip() for line in term.lines()]
+	alive = term.poll() is None
+	term.close()
+	if alive and "vivo" in lines:
+		return True, ""
+	return False, "el shell no sigue vivo tras SIGTERM"
+
+
+def test_aviso_heredoc_con_linea_de_sesion(home):
+	"""Los avisos cuentan las líneas de toda la sesión, como bash."""
+	term = start(80, 24, home)
+	for keys in ("\r", "true\r", "cat <<EOF\r", "x\r", "\x04"):
+		term.action(keys, quiet=0.3)
+	text = term.text()
+	term.close()
+	if "here-document at line 3 delimited by end-of-file" in text:
+		return True, ""
+	return False, "el aviso no dice line 3"
 
 
 def test_escrituras_por_tecla(home):

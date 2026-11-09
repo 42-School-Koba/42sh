@@ -28,14 +28,21 @@
 		setlocale(LC_ALL, "");
 		initialize(argc, argv, envp);
 
-		if (argc == 2 && !strcmp(argv[1], "-c")) {
+		// -n delante de -c o del script: solo se comprueba la sintaxis, como bash -n
+		int index = 1;
+		while (index < argc && !strcmp(argv[index], "-n")) {
+			option_set("noexec", 1, O_SET);
+			index++;
+		}
+
+		if (index + 1 == argc && !strcmp(argv[index], "-c")) {
 			exit_error(E_START_ARGS, 2, NULL, NULL, EE_FREE_NONE, EE_EXIT);
-		} else if (argc > 2 && !strcmp(argv[1], "-c")) {
+		} else if (index < argc && !strcmp(argv[index], "-c")) {
 			shell.mode = MD_ARGUMENT;
-			read_input((char *)argv[2]);
-		} else if (argc > 1 && strcmp(argv[1], "-c")) {
+			read_input((char *)argv[index + 1]);
+		} else if (index < argc) {
 			shell.mode = MD_FILE;
-			read_input((char *)argv[1]);
+			read_input((char *)argv[index]);
 		} else if (!isatty(STDIN_FILENO)) {
 			shell.mode = MD_STDIN;
 			read_input(NULL);

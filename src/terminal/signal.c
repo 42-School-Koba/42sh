@@ -205,7 +205,9 @@
 		signal_handle(SIGWINCH, sigwinch_handler);
 		signal_handle(SIGQUIT, SIG_IGN);
 		signal_handle(SIGTSTP, SIG_IGN);
-		signal_handle(SIGTERM, SIG_IGN);
+		// Como bash, solo el modo interactivo ignora SIGTERM
+		if (shell.mode == MD_INTERACTIVE)	signal_handle(SIGTERM, SIG_IGN);
+		else								signal_handle(SIGTERM, SIG_DFL);
 		terminal.signal = 0;
 		terminal.pending_interrupt = 0;
 	}

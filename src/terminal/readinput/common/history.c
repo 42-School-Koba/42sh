@@ -654,7 +654,7 @@
 					if (!strcmp(token, "ignoredups"))	ignoredups = 1;
 					if (!strcmp(token, "ignorespace"))	ignorespace = 1;
 					if (!strcmp(token, "erasedups"))	erasedups = 1;
-					if (!strcmp(token, "ignoreboth"))	ignoredups = 1; ignorespace = 1;
+					if (!strcmp(token, "ignoreboth"))	{ ignoredups = 1; ignorespace = 1; }
 					token = ft_strtok(NULL, ":", 30);
 				}
 			}

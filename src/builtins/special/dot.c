@@ -1,8 +1,12 @@
 #pragma region "Includes"
 
+	#include "terminal/terminal.h"
+	#include "terminal/input.h"
 	#include "internal/shell.h"
 	#include "utils/utils.h"
 	#include "utils/getopt.h"
+
+	#include <sys/stat.h>
 
 #pragma endregion
 
@@ -158,6 +162,37 @@
 
 #pragma endregion
 
+#pragma region "Find File"
+
+	// Como bash: con una barra, el nombre tal cual; sin ella, el primer fichero legible del PATH
+	// y, si no hay ninguno, el del directorio actual
+	static char *find_source_file(const char *name) {
+		const char *path = variable_scalar_get(shell.env, "PATH");
+		if (strchr(name, '/') || !path) return (ft_strdup(name));
+
+		while (1) {
+			const char	*end = strchr(path, ':');
+			size_t		len = strlen(path);
+			if (end) len = (size_t)(end - path);
+
+			char		*candidate = malloc(len + strlen(name) + 3);
+			struct stat	info;
+			if (!candidate) return (NULL);
+
+			if (len)	sprintf(candidate, "%.*s/%s", (int)len, path, name);
+			else		sprintf(candidate, "./%s", name);
+			if (!stat(candidate, &info) && S_ISREG(info.st_mode) && !access(candidate, R_OK)) return (candidate);
+			free(candidate);
+
+			if (!end) break;
+			path = end + 1;
+		}
+
+		return (ft_strdup(name));
+	}
+
+#pragma endregion
+
 #pragma region "Dot"
 
 	int bt_dot(int argc, char **argv) {
@@ -179,9 +214,26 @@
 		if (find_long_option(result, "version"))									return (free_options(result), version());
 
 
-		int ret = 0;
+		char prefix[4096];
+		parser_runtime_prefix(prefix, sizeof(prefix));
 
+		if (!result->argc) {
+			dprintf(STDERR_FILENO, "%s: %s: filename argument required\n%s: usage: %s\n", prefix, argv[0], argv[0], syntax);
+			return (free_options(result), 2);
+		}
 
+		char	*path = find_source_file(result->argv[0]);
+		int		ret = 1;
+
+		if (path) ret = run_file(path, SOURCE_FILE);
+		if (ret == -1) {
+			int error = errno;
+			ret = 1;
+			if (error == EISDIR)	dprintf(STDERR_FILENO, "%s: %s: %s: is a directory\n", prefix, argv[0], path);
+			else					dprintf(STDERR_FILENO, "%s: %s: %s\n", prefix, path, strerror(error));
+		}
+
+		free(path);
 		return (free_options(result), ret);
 	}
 

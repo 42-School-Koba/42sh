@@ -140,6 +140,9 @@
 #pragma region "Free & Exit"
 
 	static void free_and_exit() {
+		// Como bash, el modo interactivo guarda el historial al salir
+		if (shell.mode == MD_INTERACTIVE && shell.options.history && !shell.subshell_level) history_write(NULL, -1);
+
 		print(0, NULL, P_RESET_ALL);
 		history_clear();
 		alias_clear();
@@ -196,7 +199,9 @@
 		}
 
 		if (error_type >= E_START_ARGS && error_type < E_END) {
-			print(STDERR_FILENO, shell.name, P_RESET);
+			char prefix[4096];
+			parser_runtime_prefix(prefix, sizeof(prefix));
+			print(STDERR_FILENO, prefix, P_RESET);
 			if (value1 && *value1) print(STDERR_FILENO, ": ", P_JOIN);
 		}
 

@@ -54,6 +54,7 @@
 	void			parser_free(t_parser *parser);
 	void			parser_free_all(void);
 	int				parser_dump_tokens(t_parser *parser);
+	void			parser_runtime_prefix(char *out, size_t size);
 
 	// Tokens
 	t_token			*parser_peek(t_parser *parser);

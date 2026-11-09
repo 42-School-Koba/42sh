@@ -52,6 +52,7 @@
 			int	history;					//	SET			1 = Command history enabled								0 = Disabled
 			int	histexpand;					//	SET -H		1 = Enable history expansion (!!)						0 = Disabled
 			int	histappend;					//	SHOPT		1 = Append to history file								0 = Overwrite file
+			int	lithist;						//	SHOPT		1 = Keep the newlines of multi-line commands			0 = Join the lines with ; like bash
 			int	histreedit;					//	SHOPT		1 = Allow reedit of failed history substitution			0 = Disabled
 			int	histverify;					//	SHOPT		1 = Load expansion result into buffer for review		0 = Execute directly
 			

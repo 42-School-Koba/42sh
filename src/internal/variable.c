@@ -22,6 +22,12 @@
 				return (shell.dirs.cwd);
 			}
 
+			// Línea de la orden que se está ejecutando
+			if (!strcmp(key, "LINENO")) {
+				snprintf(special, sizeof(special), "%d", shell.lineno);
+				return (special);
+			}
+
 			// History
 			if (!strcmp(key, "42_HISTCMD")) {
 				snprintf(special, sizeof(special), "%zu", history_histcmd());

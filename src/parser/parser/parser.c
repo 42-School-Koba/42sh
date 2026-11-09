@@ -195,6 +195,23 @@
 
 #pragma endregion
 
+#pragma region "Runtime Prefix"
+
+	// Prefijo de los errores de ejecución, como en bash: "42sh: line N" con -c o stdin,
+	// "fichero: line N" en un script o en un fichero leído con . y solo "42sh" en modo
+	// interactivo. Un eval usa el de la entrada que lo llama
+	void parser_runtime_prefix(char *out, size_t size) {
+		const t_parser *parser = g_active;
+
+		while (parser && parser->source == SOURCE_EVAL) parser = parser->outer;
+
+		if (!parser || parser->source == SOURCE_INTERACTIVE)	snprintf(out, size, "%s", shell.name);
+		else if (parser->source == SOURCE_FILE)				snprintf(out, size, "%s: line %d", parser->filename, shell.lineno);
+		else													snprintf(out, size, "%s: line %d", shell.name, shell.lineno);
+	}
+
+#pragma endregion
+
 #pragma region "Next"
 
 	// Lee la siguiente orden completa: una lista terminada en salto de línea o en el final de

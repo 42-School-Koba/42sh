@@ -361,6 +361,11 @@
 			int error = 0;
 
 			if (needs_next) next = lex_peek_at(lexer, 1);
+
+			// Un salto de línea dentro de comillas o de una construcción se guarda tal cual en el historial
+			int opens = (c == '\'' || c == '"' || c == '$' || c == '`' || next == '(');
+			if (opens) lexer->nesting++;
+
 			if (c == '<' && next == '(')		error = scan_construct(lexer, &word, 2, PART_PROCESS_IN, QUOTE_NONE, parse_substitution);
 			else if (c == '>' && next == '(')	error = scan_construct(lexer, &word, 2, PART_PROCESS_OUT, QUOTE_NONE, parse_substitution);
 			else if (lex_is_metachar(c))	break;
@@ -380,6 +385,7 @@
 			else if (extglob && next == '(' && strchr("?*+@!", c))	error = scan_extglob(lexer, &word);
 			else							word_add_char(&word, QUOTE_NONE, lex_advance(lexer));
 
+			if (opens) lexer->nesting--;
 			if (error) {
 				builder_free(&word);
 				return (NULL);

@@ -4,6 +4,7 @@
 #pragma region "Includes"
 
 	#include "terminal/terminal.h"
+	#include "terminal/input.h"
 	#include "parser/parser.h"
 	#include "internal/shell.h"
 	#include "utils/utils.h"
@@ -112,9 +113,7 @@
 		// Se lee como un script más: órdenes completas de una en una, con los errores con el prefijo eval
 		int exit_code = 0;
 		if (command) {
-			shell.is_eval = 1;
-			no_interactive_input(command);
-			exit_code = shell.exit_code;
+			exit_code = run_string(command, SOURCE_EVAL);
 			free(command);
 		}
 
