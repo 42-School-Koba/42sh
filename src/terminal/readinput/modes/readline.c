@@ -348,36 +348,7 @@
 			#pragma region "Char"						("CTRL + T")
 
 				static void swap_char() {
-					if (buffer.position == 0 || chars_width(0, buffer.length, buffer.value) < 2) { display_beep(); return; }
-					if (buffer.position > 0) {
-						undo_push(0);
-						char temp[8];
-						if (buffer.position < buffer.length) {
-							size_t back_pos1 = 1, back_pos2 = 1;
-							while (buffer.position - back_pos1 > 0 && (buffer.value[buffer.position - back_pos1] & 0xC0) == 0x80) back_pos1++;
-							while (buffer.position + back_pos2 < buffer.length && (buffer.value[buffer.position + back_pos2] & 0xC0) == 0x80) back_pos2++;
-
-							if (back_pos1 > 8 || back_pos2 > 8) return;
-
-							memcpy(temp, &buffer.value[buffer.position - back_pos1], back_pos1);
-							memmove(&buffer.value[buffer.position - back_pos1], &buffer.value[buffer.position], back_pos2);
-							buffer.position -= back_pos1; buffer.position += back_pos2;
-							memmove(&buffer.value[buffer.position], temp, back_pos1);
-							buffer.position += back_pos1;
-						} else {
-							size_t back_pos1 = 1, back_pos2 = 1;
-							while (buffer.position - back_pos1 > 0 && (buffer.value[buffer.position - back_pos1] & 0xC0) == 0x80) back_pos1++;
-							if (back_pos1 > 8) return;
-							buffer.position -= back_pos1;
-							while (buffer.position - back_pos2 > 0 && (buffer.value[buffer.position - back_pos2] & 0xC0) == 0x80) back_pos2++;
-
-							memcpy(temp, &buffer.value[buffer.position - back_pos2], back_pos2);
-							memmove(&buffer.value[buffer.position - back_pos2], &buffer.value[buffer.position], back_pos1);
-							buffer.position -= back_pos2; buffer.position += back_pos1;
-							memmove(&buffer.value[buffer.position], temp, back_pos2);
-							buffer.position += back_pos2;
-						}
-					}
+					if (!buffer_swap_chars()) display_beep();
 				}
 
 			#pragma endregion

@@ -459,8 +459,14 @@
 	#pragma region "Compound Command"
 
 		// Un compuesto seguido de sus redirecciones
+		// Un compuesto dentro de otro suma un nivel. Pasado el tope, bash también da el error en
+		// el token que abre el compuesto, aunque por llenar la pila de su gramática
 		t_node *parse_compound_command(t_parser *parser) {
+			if (parser->lexer.depth >= LEX_MAX_DEPTH) return (parser_error(parser));
+
+			parser->lexer.depth++;
 			t_node *node = parse_compound_body(parser);
+			parser->lexer.depth--;
 			if (!node) return (NULL);
 
 			return (compound_finish(parser, node));

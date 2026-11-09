@@ -61,6 +61,36 @@
 
 #pragma endregion
 
+#pragma region "Swap Chars"
+
+	// Ctrl+T de emacs y vi: intercambia el carácter de antes del cursor con el del cursor y avanza.
+	// Al final de la línea, los dos últimos, como readline. Cuenta caracteres, no columnas, y las
+	// secuencias UTF-8 inválidas pueden ser largas, así que se copian en memoria dinámica.
+	// Devuelve 0 si no hay dos caracteres que intercambiar
+	int buffer_swap_chars(void) {
+		size_t right = buffer.position;
+		if (right == buffer.length) right = char_prev(right, buffer.value);
+		if (right == 0) return (0);
+
+		size_t left = char_prev(right, buffer.value);
+		size_t end = right + 1;
+		while (end < buffer.length && ((unsigned char)buffer.value[end] & 0xC0) == 0x80) end++;
+
+		size_t	left_len = right - left;
+		char	*temp = malloc(left_len);
+		if (!temp) return (0);
+
+		undo_push(0);
+		memcpy(temp, &buffer.value[left], left_len);
+		memmove(&buffer.value[left], &buffer.value[right], end - right);
+		memcpy(&buffer.value[left + end - right], temp, left_len);
+		free(temp);
+		buffer.position = end;
+		return (1);
+	}
+
+#pragma endregion
+
 #pragma region "ReadInput"
 
 	#pragma region "Redisplay"

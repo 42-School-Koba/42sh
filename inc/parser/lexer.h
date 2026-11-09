@@ -173,7 +173,6 @@
 			t_text			record;				// texto original del token en curso
 			t_text			line_text;			// línea física de la entrada que se está leyendo, para los errores
 			int				recording;
-			int				force_command;		// el siguiente $( no se prueba como $((
 
 			// Posición de comando
 			t_token_type	last_type;
@@ -205,6 +204,7 @@
 			int				continuation;		// se está quitando una continuación con barra invertida
 			int				comment_seen;		// la línea actual tiene un comentario
 			int				reading_heredoc;	// se está leyendo el cuerpo de un heredoc
+			int				depth;				// construcciones y compuestos abiertos, hasta LEX_MAX_DEPTH
 			// Error
 			char			*error;				// "" si el parser ya ha informado del error
 			int				error_line;
@@ -241,6 +241,9 @@
 #pragma region "Methods"
 
 	#define LEX_END		-1
+	// Construcciones y comandos compuestos abiertos a la vez. Más allá se da un error de sintaxis
+	// en vez de agotar la pila, que es lo que le pasa a bash con $( o [[ ( muy anidados
+	#define LEX_MAX_DEPTH	1000
 
 	// Lexer
 	void		lexer_init(t_lexer *lexer, char *first_line, t_read_line read_line, void *context, int interactive);
@@ -310,6 +313,8 @@
 	// Construct
 	int			lex_set_error(t_lexer *lexer, const char *message, int line);
 	int			lex_eof_line(t_lexer *lexer);
+	int			lex_depth_enter(t_lexer *lexer);
+	void		lex_depth_leave(t_lexer *lexer);
 	int			scan_command_body(t_lexer *lexer, t_text *out, int start_line);
 	int			scan_brace_body(t_lexer *lexer, t_text *out, int start_line);
 	int			scan_arithmetic_body(t_lexer *lexer, t_text *out, int start_line);

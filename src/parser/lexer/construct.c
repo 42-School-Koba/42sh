@@ -35,6 +35,22 @@
 
 	#pragma endregion
 
+	#pragma region "Depth"
+
+		// Cada construcción anidada suma un nivel. Pasado el tope, error en vez de desbordar la pila
+		int lex_depth_enter(t_lexer *lexer) {
+			if (lexer->depth >= LEX_MAX_DEPTH) return (lex_set_error(lexer, "syntax error: nesting too deep", lexer->line));
+
+			lexer->depth++;
+			return (0);
+		}
+
+		void lex_depth_leave(t_lexer *lexer) {
+			lexer->depth--;
+		}
+
+	#pragma endregion
+
 	#pragma region "EOF Line"
 
 		// Línea del final de la entrada. Si la última línea no acaba en '\n', bash la cuenta igual
@@ -116,7 +132,7 @@
 
 	#pragma region "Double Quotes"
 
-		static int copy_double(t_lexer *lexer, t_text *out) {
+		static int copy_double_content(t_lexer *lexer, t_text *out) {
 			int line = lexer->line;
 
 			take(lexer, out);
@@ -130,6 +146,18 @@
 				take(lexer, out);
 				if (c == '"') return (0);
 			}
+		}
+
+	#pragma endregion
+
+	#pragma region "Double Quotes Depth"
+
+		static int copy_double(t_lexer *lexer, t_text *out) {
+			if (lex_depth_enter(lexer)) return (-1);
+
+			int result = copy_double_content(lexer, out);
+			lex_depth_leave(lexer);
+			return (result);
 		}
 
 	#pragma endregion
@@ -203,7 +231,7 @@
 
 		// Copia hasta el cierre que equilibra la apertura, que ya se ha leído, y añade también el cierre.
 		// Con comments, un # al principio de una palabra empieza un comentario, como dentro de $(...)
-		static int copy_balanced(t_lexer *lexer, t_text *out, char open, char close, int comments, int line) {
+		static int copy_balanced_content(t_lexer *lexer, t_text *out, char open, char close, int comments, int line) {
 			int depth = 0;
 			int word_start = 1;
 
@@ -231,6 +259,14 @@
 
 				word_start = (c != '\\' && lex_is_metachar(c));
 			}
+		}
+
+		static int copy_balanced(t_lexer *lexer, t_text *out, char open, char close, int comments, int line) {
+			if (lex_depth_enter(lexer)) return (-1);
+
+			int result = copy_balanced_content(lexer, out, open, close, comments, line);
+			lex_depth_leave(lexer);
+			return (result);
 		}
 
 	#pragma endregion

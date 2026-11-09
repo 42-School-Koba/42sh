@@ -145,6 +145,7 @@
 	int			bt_exec(int argc, char **argv);
 	int			bt_exec_help(int format, int no_print);
 	int			bt_exit(int argc, char **argv);
+	int			exit_request(int argc, char **argv);
 	int			bt_exit_help(int format, int no_print);
 	int			bt_export(int argc, char **argv);
 	int			bt_export_help(int format, int no_print);

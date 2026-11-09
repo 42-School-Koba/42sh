@@ -102,7 +102,6 @@
 			// Exit / Logout
 			E_EXIT_ARGS				= 380,		// 
 			E_EXIT_NUMERIC			= 381,		// 
-			E_EXIT_OVERFLOW			= 382,		// 
 			E_EXIT_NO_LOGIN			= 383		// 
 		};
 

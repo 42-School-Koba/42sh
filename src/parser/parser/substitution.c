@@ -28,7 +28,7 @@
 	// $(...), <(...) y >(...), con la apertura ya consumida. El contenido se analiza como un
 	// comando, que es lo único que resuelve un case dentro: $(case x in x) echo;; esac).
 	// En out queda el texto de la entrada sin el ) final, para analizarlo otra vez al ejecutar
-	int parse_substitution(t_lexer *lexer, t_text *out, int start_line) {
+	static int substitution(t_lexer *lexer, t_text *out, int start_line) {
 		t_parser *parser = lexer->parser;
 		if (!parser) return (scan_command_body(lexer, out, start_line));
 
@@ -59,6 +59,15 @@
 		text_append(out, capture.value, capture.len);
 		text_free(&capture);
 		return (0);
+	}
+
+	// Cada sustitución anidada es un nivel más, con el tope de LEX_MAX_DEPTH
+	int parse_substitution(t_lexer *lexer, t_text *out, int start_line) {
+		if (lex_depth_enter(lexer)) return (-1);
+
+		int result = substitution(lexer, out, start_line);
+		lex_depth_leave(lexer);
+		return (result);
 	}
 
 #pragma endregion

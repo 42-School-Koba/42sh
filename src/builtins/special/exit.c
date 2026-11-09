@@ -76,6 +76,47 @@
 
 #pragma endregion
 
+#pragma region "Request"
+
+	#pragma region "Number"
+
+		// Como bash: blancos alrededor, signo opcional y dígitos, sin desbordar un long
+		static int exit_number(const char *text, long *number) {
+			char *end = NULL;
+
+			errno = 0;
+			*number = strtol(text, &end, 10);
+			if (end == text || errno == ERANGE) return (0);
+			while (isspace((unsigned char)*end)) end++;
+
+			return (*end == '\0');
+		}
+
+	#pragma endregion
+
+	#pragma region "Request"
+
+		// Lo comparten exit y logout. No se sale desde aquí: se marca la salida y cada marco de
+		// encima, como un eval o un ., libera lo suyo al volver. main termina el shell con este
+		// código, que va de 0 a 255. Con demasiados argumentos tampoco se sigue, como en bash
+		int exit_request(int argc, char **argv) {
+			long number = shell.exit_code;
+
+			if (argc && !exit_number(argv[0], &number)) {
+				number = exit_error(E_EXIT_NUMERIC, 2, "exit", argv[0], EE_FREE_NONE, EE_RETURN);
+			} else if (argc > 1) {
+				number = exit_error(E_EXIT_ARGS, 1, "exit", NULL, EE_FREE_NONE, EE_RETURN);
+			}
+
+			shell.exit_code = (int)(((number % 256) + 256) % 256);
+			shell.exit = 1;
+			return (shell.exit_code);
+		}
+
+	#pragma endregion
+
+#pragma endregion
+
 #pragma region "Exit"
 
 	int bt_exit(int argc, char **argv) {
@@ -92,25 +133,12 @@
 		if (find_long_option(result, "version"))	return (free_options(result), version());
 
 
-		char *endptr = NULL;
-		long number = shell.exit_code;
-
 		if (shell.login_shell  && shell.mode == MD_INTERACTIVE && !shell.subshell_level)	print(STDERR_FILENO, "logout\n", P_RESET_PRINT);
 		if (!shell.login_shell && shell.mode == MD_INTERACTIVE && !shell.subshell_level)	print(STDERR_FILENO, "exit\n", P_RESET_PRINT);
 
-		if		(result->argc > 1)									number = exit_error(E_EXIT_ARGS,     1, "exit", NULL, EE_FREE_NONE, EE_RETURN);
-		else if (result->argc && !ft_isdigit_s(result->argv[0]))	number = exit_error(E_EXIT_NUMERIC,  2, "exit", NULL, EE_FREE_NONE, EE_RETURN);
-		else if (result->argc)										{
-			number = strtol(result->argv[0], &endptr, 10);
-			if		(errno == ERANGE)								number = exit_error(E_EXIT_OVERFLOW, 2, "exit", NULL, EE_FREE_NONE, EE_RETURN);
-			else if (*endptr && endptr != result->argv[0])			number = exit_error(E_EXIT_NUMERIC,  2, "exit", NULL, EE_FREE_NONE, EE_RETURN);
-		}
-
-		free_argv_original(result);
+		int exit_code = exit_request(result->argc, result->argv);
 		free_options(result);
-		exit_error(NOTHING, number % 256, NULL, NULL, EE_FREE_NONE, EE_EXIT);
-
-		return (number);
+		return (exit_code);
 	}
 
 #pragma endregion

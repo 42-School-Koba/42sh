@@ -235,7 +235,8 @@
 	#pragma region "Arithmetic"
 
 		// $((...)). Si resulta no ser aritmética, se devuelve lo leído a la entrada y se vuelve
-		// a leer como $( seguido de un subshell: $((echo a); (echo b))
+		// a leer como $( seguido de un subshell: $((echo a); (echo b)). Como en bash, entonces
+		// solo se busca el ) que cierra, y el contenido no se analiza hasta ejecutarlo
 		static int scan_arithmetic(t_lexer *lexer, t_word_builder *word, t_quote quote) {
 			t_text		content = {0};
 			t_lex_mark	mark = lex_mark(lexer);
@@ -253,8 +254,7 @@
 			if (result < 0) return (-1);
 
 			lex_unread(lexer, mark);
-			lexer->force_command = 1;
-			return (scan_dollar(lexer, word, quote));
+			return (scan_construct(lexer, word, 2, PART_COMMAND, quote, scan_command_body));
 		}
 
 	#pragma endregion
@@ -295,11 +295,8 @@
 				return (scan_double(lexer, word));
 			}
 
-			if (next == '(' && lex_peek_at(lexer, 2) == '(' && !lexer->force_command) return (scan_arithmetic(lexer, word, quote));
-			if (next == '(') {
-				lexer->force_command = 0;
-				return (scan_construct(lexer, word, 2, PART_COMMAND, quote, parse_substitution));
-			}
+			if (next == '(' && lex_peek_at(lexer, 2) == '(')	return (scan_arithmetic(lexer, word, quote));
+			if (next == '(')									return (scan_construct(lexer, word, 2, PART_COMMAND, quote, parse_substitution));
 			if (next == '{') return (scan_construct(lexer, word, 2, PART_BRACE, quote, scan_brace_body));
 			if (next == '[') return (scan_construct(lexer, word, 2, PART_ARITHMETIC, quote, scan_bracket_body));
 

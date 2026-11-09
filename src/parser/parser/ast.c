@@ -63,15 +63,18 @@
 
 	#pragma region "Conditional"
 
+		// Las cadenas de && y || crecen por second: se recorren en bucle, sin recursión
 		void cond_free(t_cond *cond) {
-			if (!cond) return;
+			while (cond) {
+				t_cond *next = cond->second;
 
-			free(cond->operator);
-			word_free(cond->left);
-			word_free(cond->right);
-			cond_free(cond->first);
-			cond_free(cond->second);
-			free(cond);
+				free(cond->operator);
+				word_free(cond->left);
+				word_free(cond->right);
+				cond_free(cond->first);
+				free(cond);
+				cond = next;
+			}
 		}
 
 	#pragma endregion
@@ -111,6 +114,20 @@
 			}
 		}
 
+		// a && b && c es un árbol que crece por la izquierda. Se recorre en bucle, porque
+		// con miles de operadores la recursión desbordaría la pila
+		static void and_or_free(t_node *node) {
+			while (node && (node->type == NODE_AND || node->type == NODE_OR)) {
+				t_node *left = node->binary.left;
+
+				node_free(node->binary.right);
+				redir_free(node->redirs);
+				free(node);
+				node = left;
+			}
+			node_free(node);
+		}
+
 		static void case_items_free(t_case_item *item) {
 			while (item) {
 				t_case_item *next = item->next;
@@ -131,7 +148,7 @@
 			switch (node->type) {
 				case NODE_LIST:			list_items_free(node->list.items);										break;
 				case NODE_AND:
-				case NODE_OR:			node_free(node->binary.left); node_free(node->binary.right);			break;
+				case NODE_OR:			and_or_free(node);														return;
 				case NODE_PIPELINE:		pipe_items_free(node->pipeline.commands);								break;
 				case NODE_SIMPLE:		word_free(node->simple.assigns); word_free(node->simple.words);			break;
 				case NODE_SUBSHELL:

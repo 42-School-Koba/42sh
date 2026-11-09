@@ -17,6 +17,9 @@
 !tests
 !tests/**
 tests/parser/fallos/
+tests/fuzz/corpus/
+tests/fuzz/fallos/
+tests/editor/fallos/
 tests/editor/venv/
 __pycache__/
 

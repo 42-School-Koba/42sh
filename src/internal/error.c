@@ -94,8 +94,8 @@
 
 			// Exit / Logout
 			if (error_type == E_EXIT_ARGS)			print(STDERR_FILENO, ft_strjoin(value1, ": too many arguments\n",                           J_FREE_NONE), P_FREE_PRINT);
-			if (error_type == E_EXIT_NUMERIC)		print(STDERR_FILENO, ft_strjoin(value1, ": numeric argument required\n",                    J_FREE_NONE), P_FREE_PRINT);
-			if (error_type == E_EXIT_OVERFLOW)		print(STDERR_FILENO, ft_strjoin(value1, ": numeric argument out of range\n",                J_FREE_NONE), P_FREE_PRINT);
+			if (error_type == E_EXIT_NUMERIC)		print(STDERR_FILENO, ft_strjoin_sep(value1, ": ", value2, J_FREE_NONE), P_FREE_JOIN);
+			if (error_type == E_EXIT_NUMERIC)		print(STDERR_FILENO, ": numeric argument required\n",                                          P_PRINT);
 			if (error_type == E_EXIT_NO_LOGIN)		print(STDERR_FILENO, ft_strjoin(value1, ": not login shell: use `exit'\n",                  J_FREE_NONE), P_FREE_PRINT);
 		}
 

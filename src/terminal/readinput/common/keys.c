@@ -29,6 +29,7 @@
 	#define SEQUENCE_TIMEOUT	50		// ms para el resto de una secuencia o de un carácter UTF-8
 	#define REPORT_TIMEOUT		500		// ms para la respuesta a ESC[6n
 	#define READ_BLOCK			4096
+	#define CTRL_C				3
 
 	typedef struct s_queue {
 		unsigned char	*value;
@@ -225,7 +226,8 @@
 					text = grown;
 					capacity *= 2;
 				}
-				text[len++] = queue_at(0);
+				// Un NUL cortaría la línea, que es una cadena de C: no se inserta
+				if (queue_at(0)) text[len++] = queue_at(0);
 				consume(1);
 			}
 
@@ -251,7 +253,9 @@
 			}
 			else if (!ensure(2, ESCAPE_TIMEOUT)) return (take(key, 1));
 
+			// Ctrl+C interrumpe siempre, como en bash, donde llega como señal: no se une al ESC
 			unsigned char next = queue_at(1);
+			if (next == CTRL_C) return (take(key, 1));
 			if (next == '[') {
 				size_t length = 2;
 				while (length < sizeof(key->bytes) - 1) {
@@ -267,8 +271,10 @@
 				}
 				return (take(key, length));
 			}
+			// La letra final de ESC O va de @ a ~. Otra cosa, como un Ctrl+C, ya es la tecla siguiente
 			if (next == 'O') {
 				if (!ensure(3, SEQUENCE_TIMEOUT)) return (take(key, 2));
+				if (queue_at(2) < 0x40 || queue_at(2) > 0x7E) return (take(key, 2));
 				return (take(key, 3));
 			}
 
@@ -282,10 +288,20 @@
 	#pragma region "Read"
 
 		// Devuelve la siguiente tecla. Mientras se espera, una señal pendiente corta la espera
+		// Ctrl+@ da un NUL, que cortaría la línea: se descarta, y en bash tampoco inserta nada
 		t_key_status key_read(t_key *key, int meta) {
 			memset(key, 0, sizeof(*key));
 
-			while (!queued()) {
+			// Una interrupción marcada, como Ctrl+C en una pregunta, va antes que lo que haya en la cola
+			if (terminal.pending_interrupt) {
+				terminal.pending_interrupt = 0;
+				return (KEY_INTERRUPT);
+			}
+
+			while (1) {
+				while (queued() && !queue_at(0)) consume(1);
+				if (queued()) break;
+
 				t_fill result = fill(-1, 1);
 				if (result == FILL_END) return (KEY_EOF);
 				if (result == FILL_SIGNAL) {

@@ -434,224 +434,100 @@
 
 		#pragma region "Navigation"						("b, w, e, B, W, E, f, F, t, T, |, ^, ;, ,")
 
-			#pragma region "Word"						("b, w, e")
+			#pragma region "Word"						("b, w, e, B, W, E")
 
-				// WORD
-				//
-				// Consists of a sequence of letters, digits and underscores, or a sequence of other non-blank characters, separated with white space.
-				// An empty line is also considered to be a word.
+				// Una palabra son letras, dígitos y _ seguidos, o signos seguidos, entre blancos. Una
+				// PALABRA (B, W, E) es todo lo que hay entre blancos. Los caracteres no ASCII cuentan
+				// como letras. Los bucles no pasan del final del buffer, así que siempre terminan
 
-				#pragma region "Left Start Word"		("b")
+				#pragma region "Helpers"
 
-					static void left_start_word() {
+					// 0 para los blancos, 1 para las letras y 2 para los signos. Con big, lo que no es blanco es 1
+					static int word_class(size_t position, int big) {
+						unsigned char c = (unsigned char)buffer.value[position];
+
+						if (c == ' ' || c == '\t' || c == '\n')			return (0);
+						if (big || c >= 0x80 || isalnum(c) || c == '_')	return (1);
+						return (2);
+					}
+
+					static size_t next_char(size_t position) {
+						if (position < buffer.length) position++;
+						while (position < buffer.length && ((unsigned char)buffer.value[position] & 0xC0) == 0x80) position++;
+						return (position);
+					}
+
+					// En modo comando el cursor no pasa del último carácter
+					static size_t last_position() {
+						if (vi_mode == EDIT) return (char_prev(buffer.length, buffer.value));
+						return (buffer.length);
+					}
+
+				#pragma endregion
+
+				#pragma region "Start Back"				("b, B")
+
+					static void word_start_back(int big) {
 						int number = get_n();
 						if (!vi_mode) number = 1;
 
 						if (buffer.position == 0) { display_beep(); return; }
 						while (number-- && buffer.position > 0) {
-							size_t pos = buffer.position;
-							do { pos--; } while (pos > 0 && (buffer.value[pos] & 0xC0) == 0x80);
+							size_t position = char_prev(buffer.position, buffer.value);
 
-							while (isspace(buffer.value[pos])) {
-								buffer.position = pos;
-								if (pos == 0) return;
-								do { pos--; } while (pos > 0 && (buffer.value[pos] & 0xC0) == 0x80);
-							}
+							while (position > 0 && !word_class(position, big)) position = char_prev(position, buffer.value);
 
-							int isalpha = (isalnum(buffer.value[pos]) || buffer.value[pos] == '_');
-							if (isalpha) {
-								while ((isalnum(buffer.value[pos]) || buffer.value[pos] == '_') && !isspace(buffer.value[pos])) {
-									buffer.position = pos;
-									if (pos == 0) return;
-									do { pos--; } while (pos > 0 && (buffer.value[pos] & 0xC0) == 0x80);
-								}
-							} else {
-								while (!isalnum(buffer.value[pos]) && buffer.value[pos] != '_' && !isspace(buffer.value[pos])) {
-									buffer.position = pos;
-									if (pos == 0) return;
-									do { pos--; } while (pos > 0 && (buffer.value[pos] & 0xC0) == 0x80);
-								}
-							}
+							int word = word_class(position, big);
+							while (position > 0 && word_class(char_prev(position, buffer.value), big) == word)
+								position = char_prev(position, buffer.value);
+							buffer.position = position;
 						}
 					}
 
 				#pragma endregion
 
-				#pragma region "Right Start Word"		("w")
+				#pragma region "Start Next"				("w, W")
 
-					static void right_start_word() {
+					static void word_start_next(int big) {
 						int number = get_n();
 						if (!vi_mode) number = 1;
 
-						size_t length = buffer.length;
-						if (vi_mode == EDIT) length = char_prev(buffer.length, buffer.value);
+						size_t last = last_position();
+						if (buffer.position >= last) { display_beep(); return; }
+						while (number-- && buffer.position < last) {
+							size_t	position = buffer.position;
+							int		word = word_class(position, big);
 
-						if (buffer.position >= length) { display_beep(); return; }
-						while (number-- && buffer.position < length) {
-							while (isspace(buffer.value[buffer.position])) {
-								buffer.position++;
-							}
+							while (word && position < buffer.length && word_class(position, big) == word) position = next_char(position);
+							while (position < buffer.length && !word_class(position, big)) position = next_char(position);
 
-							size_t pos;
-							int isalpha = (isalnum(buffer.value[buffer.position]) || buffer.value[buffer.position] == '_');
-							if (isalpha) {
-								while ((isalnum(buffer.value[buffer.position]) || buffer.value[buffer.position] == '_') && !isspace(buffer.value[buffer.position])) {
-									arrow_right();
-									pos = buffer.position;
-									do { pos++; } while (pos > 0 && (buffer.value[pos] & 0xC0) == 0x80);
-									if (pos == buffer.length) break;
-								}
-							} else {
-								while (!isalnum(buffer.value[buffer.position]) && buffer.value[buffer.position] != '_' && !isspace(buffer.value[buffer.position])) {
-									arrow_right();
-									pos = buffer.position;
-									do { pos++; } while (pos > 0 && (buffer.value[pos] & 0xC0) == 0x80);
-									if (pos == buffer.length) break;
-								}
-							}
-
-							while (isspace(buffer.value[buffer.position])) {
-								buffer.position++;
-							}
-							if (pos == buffer.length) break;
+							if (position > last) position = last;
+							buffer.position = position;
 						}
 					}
 
 				#pragma endregion
 
-				#pragma region "Left End Word"			("e")
+				#pragma region "End Next"				("e, E")
 
-					static void right_end_word() {
+					static void word_end_next(int big) {
 						int number = get_n();
 						if (!vi_mode) number = 1;
 
-						size_t length = buffer.length;
-						if (vi_mode == EDIT) length = char_prev(buffer.length, buffer.value);
+						size_t last = last_position();
+						if (buffer.position >= last) { display_beep(); return; }
+						while (number-- && buffer.position < last) {
+							size_t position = next_char(buffer.position);
 
-						if (buffer.position >= length) { display_beep(); return; }
-						while (number-- && buffer.position < length) {
-							arrow_right();
-							while (isspace(buffer.value[buffer.position])) {
-								buffer.position++;
-							}
+							while (position < buffer.length && !word_class(position, big)) position = next_char(position);
+							if (position >= buffer.length) { buffer.position = last; return; }
 
-							size_t pos;
-							int isalpha = (isalnum(buffer.value[buffer.position]) || buffer.value[buffer.position] == '_');
-							if (isalpha) {
-								while ((isalnum(buffer.value[buffer.position]) || buffer.value[buffer.position] == '_') && !isspace(buffer.value[buffer.position])) {
-									arrow_right();
-									pos = buffer.position;
-									do { pos++; } while (pos > 0 && (buffer.value[pos] & 0xC0) == 0x80);
-									if (pos == buffer.length) break;
-								}
-							} else {
-								while (!isalnum(buffer.value[buffer.position]) && buffer.value[buffer.position] != '_' && !isspace(buffer.value[buffer.position])) {
-									arrow_right();
-									pos = buffer.position;
-									do { pos++; } while (pos > 0 && (buffer.value[pos] & 0xC0) == 0x80);
-									if (pos == buffer.length) break;
-								}
-							}
-							if (pos == buffer.length) break;
-							arrow_left();
-						}
-					}
+							int word = word_class(position, big);
+							while (next_char(position) < buffer.length && word_class(next_char(position), big) == word)
+								position = next_char(position);
 
-				#pragma endregion
-
-			#pragma endregion
-
-			#pragma region "BigWord"					("B, W, E")
-
-				// BIGWORD
-				//
-				// Consists of a sequence of non-blank characters, separated with white space.
-				// An empty line is also considered to be a bigword.
-
-				#pragma region "Left Start BigWord"		("B")
-
-					static void left_start_bigword() {
-						int number = get_n();
-						if (!vi_mode) number = 1;
-
-						if (buffer.position == 0) { display_beep(); return; }
-						while (number-- && buffer.position > 0) {
-							size_t pos = buffer.position;
-							do { pos--; } while (pos > 0 && (buffer.value[pos] & 0xC0) == 0x80);
-
-							while (isspace(buffer.value[pos])) {
-								buffer.position = pos;
-								if (pos == 0) return;
-								do { pos--; } while (pos > 0 && (buffer.value[pos] & 0xC0) == 0x80);
-							}
-
-							while (!isspace(buffer.value[pos])) {
-								buffer.position = pos;
-								if (pos == 0) return;
-								do { pos--; } while (pos > 0 && (buffer.value[pos] & 0xC0) == 0x80);
-							}
-						}
-					}
-
-				#pragma endregion
-
-				#pragma region "Right Start BigWord"	("W")
-
-					static void right_start_bigword() {
-						int number = get_n();
-						if (!vi_mode) number = 1;
-
-						size_t length = buffer.length;
-						if (vi_mode == EDIT) length = char_prev(buffer.length, buffer.value);
-
-						if (buffer.position >= length) { display_beep(); return; }
-						while (number-- && buffer.position < length) {
-							while (isspace(buffer.value[buffer.position])) {
-								buffer.position++;
-							}
-
-							size_t pos;
-							while (!isspace(buffer.value[buffer.position])) {
-								arrow_right();
-								pos = buffer.position;
-								do { pos++; } while (pos > 0 && (buffer.value[pos] & 0xC0) == 0x80);
-								if (pos == buffer.length) break;
-							}
-
-							while (isspace(buffer.value[buffer.position])) {
-								buffer.position++;
-							}
-							if (pos == buffer.length) break;
-						}
-					}
-
-				#pragma endregion
-
-				#pragma region "Right End BigWord"		("E")
-
-					static void right_end_bigword() {
-						int number = get_n();
-						if (!vi_mode) number = 1;
-
-						size_t length = buffer.length;
-						if (vi_mode == EDIT) length = char_prev(buffer.length, buffer.value);
-
-						if (buffer.position >= length) { display_beep(); return; }
-						while (number-- && buffer.position < length) {
-							arrow_right();
-							while (isspace(buffer.value[buffer.position])) {
-								buffer.position++;
-							}
-
-							size_t pos;
-							while (!isspace(buffer.value[buffer.position])) {
-								arrow_right();
-								pos = buffer.position;
-								do { pos++; } while (pos > 0 && (buffer.value[pos] & 0xC0) == 0x80);
-								if (pos == buffer.length) break;
-							}
-							if (pos == buffer.length) break;
-							arrow_left();
+							if (position > last) position = last;
+							buffer.position = position;
 						}
 					}
 
@@ -676,6 +552,8 @@
 							if (status == KEY_INTERRUPT)	terminal.pending_interrupt = 1;
 							free(key.paste);
 							if (status != KEY_OK || !key.len || key.len > 6) return;
+							// Ctrl+C no es el carácter que se busca: corta la línea, como en bash
+							if (key.len == 1 && key.bytes[0] == 3) { terminal.pending_interrupt = 1; return; }
 							memcpy(c, key.bytes, key.len);
 							memcpy(last_char, c, 7);
 							last_cmd = cmd = buffer.c;
@@ -755,38 +633,10 @@
 
 			#pragma region "Char"						("CTRL + T")
 
+				// En modo comando el cursor no puede quedar detrás del último carácter
 				static void swap_char() {
-					if (buffer.position == 0 || chars_width(0, buffer.length, buffer.value) < 2) { display_beep(); return; }
-					if (buffer.position > 0) {
-						undo_push(0);
-						char temp[8];
-						if (buffer.position < buffer.length) {
-							size_t back_pos1 = 1, back_pos2 = 1;
-							while (buffer.position - back_pos1 > 0 && (buffer.value[buffer.position - back_pos1] & 0xC0) == 0x80) back_pos1++;
-							while (buffer.position + back_pos2 < buffer.length && (buffer.value[buffer.position + back_pos2] & 0xC0) == 0x80) back_pos2++;
-
-							if (back_pos1 > 8 || back_pos2 > 8) return;
-
-							memcpy(temp, &buffer.value[buffer.position - back_pos1], back_pos1);
-							memmove(&buffer.value[buffer.position - back_pos1], &buffer.value[buffer.position], back_pos2);
-							buffer.position -= back_pos1; buffer.position += back_pos2;
-							memmove(&buffer.value[buffer.position], temp, back_pos1);
-							buffer.position += back_pos1;
-						} else {
-							size_t back_pos1 = 1, back_pos2 = 1;
-							while (buffer.position - back_pos1 > 0 && (buffer.value[buffer.position - back_pos1] & 0xC0) == 0x80) back_pos1++;
-							if (back_pos1 > 8) return;
-							buffer.position -= back_pos1;
-							while (buffer.position - back_pos2 > 0 && (buffer.value[buffer.position - back_pos2] & 0xC0) == 0x80) back_pos2++;
-
-							memcpy(temp, &buffer.value[buffer.position - back_pos2], back_pos2);
-							memmove(&buffer.value[buffer.position - back_pos2], &buffer.value[buffer.position], back_pos1);
-							buffer.position -= back_pos2; buffer.position += back_pos1;
-							memmove(&buffer.value[buffer.position], temp, back_pos2);
-							buffer.position += back_pos2;
-						}
-						if (vi_mode == EDIT && buffer.position > char_prev(buffer.length, buffer.value)) arrow_left();
-					}
+					if (!buffer_swap_chars()) { display_beep(); return; }
+					if (vi_mode == EDIT && buffer.position > char_prev(buffer.length, buffer.value)) buffer.position = char_prev(buffer.length, buffer.value);
 				}
 
 			#pragma endregion
@@ -1098,12 +948,12 @@
 					else if (buffer.c == 'p')	{ paste(0);								}	//	[n] Paste copied text after the cursor
 					else if (buffer.c == 'P')	{ paste(1);								}	//	[n] Paste copied text before the cursor
 
-					else if (buffer.c == 'b')	{ left_start_word();						}	//	[n] Move the cursor to the beginning of the previous word
-					else if (buffer.c == 'B')	{ left_start_bigword();						}	//	[n] Move the cursor to the beginning of the previous big word
-					else if (buffer.c == 'w')	{ right_start_word();						}	//	[n] Move the cursor to the beginning of the next word
-					else if (buffer.c == 'W')	{ right_start_bigword();					}	//	[n] Move the cursor to the beginning of the next big word
-					else if (buffer.c == 'e')	{ right_end_word();							}	//	[n] Move the cursor to the end of the current word
-					else if (buffer.c == 'E')	{ right_end_bigword();						}	//	[n] Move the cursor to the end of the current big word
+					else if (buffer.c == 'b')	{ word_start_back(0);						}	//	[n] Move the cursor to the beginning of the previous word
+					else if (buffer.c == 'B')	{ word_start_back(1);						}	//	[n] Move the cursor to the beginning of the previous big word
+					else if (buffer.c == 'w')	{ word_start_next(0);						}	//	[n] Move the cursor to the beginning of the next word
+					else if (buffer.c == 'W')	{ word_start_next(1);						}	//	[n] Move the cursor to the beginning of the next big word
+					else if (buffer.c == 'e')	{ word_end_next(0);							}	//	[n] Move the cursor to the end of the current word
+					else if (buffer.c == 'E')	{ word_end_next(1);							}	//	[n] Move the cursor to the end of the current big word
 
 					else if (buffer.c == '^')	{ goto_no_isspace();						}	//	Move the cursor to the first non-whitespace character in the line
 					else if (buffer.c == 'f')	{ goto_char(0);								}	//	[n] Move the cursor forward to the character specified

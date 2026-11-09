@@ -105,18 +105,18 @@ def random_keys(rng, vi):
 	return keys
 
 
-def screen_matches_buffer(home, vi):
+def screen_matches_buffer(home, vi, seed=42, trials=12, cols=20):
 	"""Tras cada secuencia, la pantalla y el cursor coinciden con la disposición de la línea aceptada."""
-	cols, mark = 20, "¤"
+	mark = "¤"
 	normalize = lambda text: unicodedata.normalize("NFC", text)  # pyte une los combinantes en NFC
-	rng = random.Random(42)
+	rng = random.Random(seed)
 	term = start(cols, 40, home)
 	if vi:
 		term.action("set -o vi\r", quiet=0.4)
 	term.action("\x0c", quiet=0.3)
 	prompt = prompt_row(term)
 	last = None
-	for trial in range(12):
+	for trial in range(trials):
 		term.action("\x0c", quiet=0.15)
 		keys = random_keys(rng, vi)
 		for key in keys:
@@ -164,16 +164,16 @@ def tall_keys(rng):
 	return keys
 
 
-def short_screen_matches_buffer(home):
+def short_screen_matches_buffer(home, seed=7, trials=14):
 	"""En una pantalla de 20x5, con líneas más altas que ella, se ve la parte de la línea que contiene el cursor."""
 	cols, height, mark = 20, 5, "¤"
 	normalize = lambda text: unicodedata.normalize("NFC", text)
-	rng = random.Random(7)
+	rng = random.Random(seed)
 	term = start(cols, height, home)
 	term.action("\x0c", quiet=0.3)
 	prompt = prompt_row(term)
 	last = None
-	for trial in range(14):
+	for trial in range(trials):
 		term.action("\x0c", quiet=0.15)
 		keys = tall_keys(rng)
 		for key in keys:

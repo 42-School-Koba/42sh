@@ -103,10 +103,13 @@
 
 		// ( expresión ). Si dentro falla, bash avisa además de que falta el )
 		static t_cond *cond_group(t_parser *parser, int line) {
+			if (parser->lexer.depth >= LEX_MAX_DEPTH) return (parser_error(parser));
 			parser_skip(parser);
 
+			parser->lexer.depth++;
 			t_cond	*inner = cond_or(parser);
 			t_token	*token = parser_peek(parser);
+			parser->lexer.depth--;
 
 			if (!inner) {
 				parser_message(parser, "expected `)'", line, 0);
@@ -201,8 +204,12 @@
 			if (token->type == TOKEN_LPAREN)	return (cond_group(parser, line));
 
 			if (token->type == TOKEN_BANG || (token->type == TOKEN_WORD && !strcmp(token->text, "!"))) {
+				if (parser->lexer.depth >= LEX_MAX_DEPTH) return (parser_error(parser));
 				parser_skip(parser);
+
+				parser->lexer.depth++;
 				t_cond *operand = cond_term(parser);
+				parser->lexer.depth--;
 				if (!operand) return (NULL);
 
 				t_cond *cond = cond_new(COND_NOT, NULL);
@@ -229,24 +236,31 @@
 			return (cond);
 		}
 
-		static t_cond *cond_and(t_parser *parser) {
-			t_cond *left = cond_term(parser);
-			if (!left || parser_peek_type(parser) != TOKEN_AND_IF) return (left);
+		// a && b && c queda como a && (b && c), igual que en bash, pero se construye en un bucle:
+		// con miles de operadores la recursión desbordaría la pila
+		static t_cond *cond_chain(t_parser *parser, t_cond_type type, t_token_type operator, t_cond *(*operand)(t_parser *)) {
+			t_cond	*first = operand(parser);
+			t_cond	**tail = &first;
 
-			parser_skip(parser);
-			t_cond *right = cond_and(parser);
-			if (!right) return (cond_free(left), NULL);
-			return (cond_join(COND_AND, left, right));
+			if (!first) return (NULL);
+			while (parser_peek_type(parser) == operator) {
+				parser_skip(parser);
+
+				t_cond *next = operand(parser);
+				if (!next) return (cond_free(first), NULL);
+				*tail = cond_join(type, *tail, next);
+				tail = &(*tail)->second;
+			}
+
+			return (first);
+		}
+
+		static t_cond *cond_and(t_parser *parser) {
+			return (cond_chain(parser, COND_AND, TOKEN_AND_IF, cond_term));
 		}
 
 		static t_cond *cond_or(t_parser *parser) {
-			t_cond *left = cond_and(parser);
-			if (!left || parser_peek_type(parser) != TOKEN_OR_IF) return (left);
-
-			parser_skip(parser);
-			t_cond *right = cond_or(parser);
-			if (!right) return (cond_free(left), NULL);
-			return (cond_join(COND_OR, left, right));
+			return (cond_chain(parser, COND_OR, TOKEN_OR_IF, cond_and));
 		}
 
 	#pragma endregion

@@ -92,9 +92,6 @@
 		if (find_long_option(result, "version"))	return (free_options(result), version());
 
 
-		char *endptr = NULL;
-		long number = shell.exit_code;
-
 		if (!shell.login_shell) {
 			exit_error(E_EXIT_NO_LOGIN, 1, "logout", NULL, EE_FREE_NONE, EE_RETURN);
 			return (free_options(result), 1);
@@ -102,19 +99,9 @@
 
 		if (shell.mode == MD_INTERACTIVE && !shell.subshell_level)	print(STDERR_FILENO, "logout\n", P_RESET_PRINT);
 
-		if		(result->argc > 1)									number = exit_error(E_EXIT_ARGS,     1, "exit", NULL, EE_FREE_NONE, EE_RETURN);
-		else if (result->argc && !ft_isdigit_s(result->argv[0]))	number = exit_error(E_EXIT_NUMERIC,  2, "exit", NULL, EE_FREE_NONE, EE_RETURN);
-		else if (result->argc)										{
-			number = strtol(result->argv[0], &endptr, 10);
-			if		(errno == ERANGE)								number = exit_error(E_EXIT_OVERFLOW, 2, "exit", NULL, EE_FREE_NONE, EE_RETURN);
-			else if (*endptr && endptr != result->argv[0])			number = exit_error(E_EXIT_NUMERIC,  2, "exit", NULL, EE_FREE_NONE, EE_RETURN);
-		}
-
-		free_argv_original(result);
+		int exit_code = exit_request(result->argc, result->argv);
 		free_options(result);
-		exit_error(NOTHING, number % 256, NULL, NULL, EE_FREE_NONE, EE_EXIT);
-
-		return (number);
+		return (exit_code);
 	}
 
 #pragma endregion

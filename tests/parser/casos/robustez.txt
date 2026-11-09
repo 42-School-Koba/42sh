@@ -1,0 +1,64 @@
+Robustez de la etapa 9: exit que deshace la pila, $(( que no es aritmética y
+anidamientos que no pueden desbordar la pila.
+
+@ salida: exit con demasiados argumentos sale igual
+exit 1 2
+echo sigue
+
+@ salida: exit con un argumento no numérico
+exit abc
+echo sigue
+
+@ salida: exit no numérico con más argumentos
+exit abc 2
+
+@ salida: exit con blancos alrededor del número
+exit " 3 "
+
+@ salida: exit con la cadena vacía
+exit ""
+
+@ salida: exit con signo
+exit +5
+
+@ salida: exit negativo
+exit -1
+
+@ salida: exit fuera de rango de long
+exit 9223372036854775808
+
+@ salida: exit con letras detrás del número
+exit 3x
+
+@ salida: exit sin argumentos usa el último código
+false
+exit
+
+@ salida: exit 0 tras un fallo
+false
+exit 0
+
+@ salida: exit dentro de eval termina el shell
+eval "exit 7"
+echo no
+
+@ salida: exit dentro de dos eval
+eval "eval \"exit 5\""
+
+@ sintaxis: $(( que no es aritmética no se analiza hasta ejecutarlo
+echo $((echo a) $((echo a) ))
+
+@ sintaxis: $(( que no es aritmética con un operador
+echo $((1) + 2)
+
+@ sintaxis: $(( que no es aritmética con un ) de más
+echo $((1) + (2) ))
+
+@ sintaxis: $(( que no es aritmética con dos subshells
+echo $((echo a); (echo b))
+
+@ sintaxis gen: 10 000 llaves anidadas
+printf '{ %.0s' $(seq 10000); printf 'true; '; printf '} %.0s' $(seq 10000); echo
+
+@ sintaxis gen: 10 000 subshells anidados
+printf '( %.0s' $(seq 10000); printf 'true'; printf ' )%.0s' $(seq 10000); echo

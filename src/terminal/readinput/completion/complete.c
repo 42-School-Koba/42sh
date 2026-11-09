@@ -263,7 +263,9 @@
 				if (status != KEY_OK) return (0);
 				if (key.len != 1) continue;
 
+				// Ctrl+C no solo dice que no: como en bash, corta también la línea
 				unsigned char c = key.bytes[0];
+				if (c == 3)								terminal.pending_interrupt = 1;
 				if (c == 'y' || c == 'Y' || c == ' ')	return (1);
 				if (c == 'n' || c == 'N' || c == 127 || c == 3 || c == 7 || c == 27) return (0);
 				display_beep();
