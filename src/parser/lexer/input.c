@@ -173,6 +173,7 @@
 		HISTORY_TOKEN,				// salto de línea que cierra un token: "; " o " " según el token anterior
 		HISTORY_KEEP,				// dentro de comillas, tras un comentario o con lithist: salto de línea
 		HISTORY_JOIN,				// continuación con \: sin separador
+		HISTORY_SPACE,				// entre los elementos de un array: un espacio
 		HISTORY_APPENDED			// cuerpo de heredoc: el salto de línea ya está en el texto
 	};
 
@@ -233,6 +234,7 @@
 
 			lexer->history_newline = HISTORY_NONE;
 			if (kind == HISTORY_KEEP) text_append_char(text, '\n');
+			if (kind == HISTORY_SPACE) text_append_char(text, ' ');
 			if (kind != HISTORY_TOKEN && kind != HISTORY_APPENDED) return;
 
 			// Los cuerpos de los heredocs van con sus saltos de línea
@@ -271,6 +273,7 @@
 			}
 			else if (removed)																lexer->history_newline = HISTORY_JOIN;
 			else if (lexer->nesting || lexer->comment_seen || shell.options.lithist)		lexer->history_newline = HISTORY_KEEP;
+			else if (lexer->in_array)														lexer->history_newline = HISTORY_SPACE;
 			else																			lexer->history_newline = HISTORY_TOKEN;
 			lexer->comment_seen = 0;
 		}
@@ -385,6 +388,26 @@
 		input->replay = 1;
 		input->next = lexer->input;
 		lexer->input = input;
+	}
+
+#pragma endregion
+
+#pragma region "Line Column"
+
+	// Posición de lectura dentro de la línea actual, para señalar el texto de un error. El '\n'
+	// que se acaba de leer aún es de la línea actual, que es la que guarda line_text
+	size_t lex_line_column(const t_lexer *lexer) {
+		for (const t_input *input = lexer->input; input; input = input->next) {
+			if (input->alias || input->replay) continue;
+			if (!input->position) break;
+
+			size_t start = input->position;
+			if (input->value[start - 1] == '\n') start--;
+			while (start && input->value[start - 1] != '\n') start--;
+			return (input->position - start);
+		}
+
+		return (lexer->line_text.len);
 	}
 
 #pragma endregion

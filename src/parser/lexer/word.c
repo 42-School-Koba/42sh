@@ -343,14 +343,143 @@
 
 #pragma endregion
 
+#pragma region "Regex"
+
+	// Grupo entre paréntesis del patrón de =~ en [[ ]]: es parte de la palabra, con blancos y todo
+	static int scan_regex_group(t_lexer *lexer, t_word_builder *word) {
+		t_text	content = {0};
+		int		line = lexer->line;
+
+		text_append_char(&content, lex_take(lexer));
+		if (scan_extglob_body(lexer, &content, line)) return (text_free(&content), -1);
+
+		word_add_text(word, QUOTE_NONE, &content);
+		text_free(&content);
+		return (0);
+	}
+
+#pragma endregion
+
+#pragma region "Array"
+
+	#pragma region "Allowed"
+
+		// nombre=( en posición de asignación o como argumento directo de declare y compañía
+		static int array_allowed(const t_lexer *lexer) {
+			const t_text *record = &lexer->record;
+
+			if (lexer->in_array || lexer->conditional || lexer->redirect_target) return (0);
+			if (!lexer->command_position && !lexer->declaration) return (0);
+			if (!record->len) return (0);
+			return (lex_assignment_end(record->value) == (int)record->len - 1);
+		}
+
+	#pragma endregion
+
+	#pragma region "Operator Error"
+
+		// Un operador dentro de la lista es un error de sintaxis, que bash muestra con su línea
+		static int array_operator_error(t_lexer *lexer) {
+			t_text	saved = lexer->record;
+			char	message[128];
+
+			memset(&lexer->record, 0, sizeof(t_text));
+			t_token *operator = lex_operator(lexer);
+
+			snprintf(message, sizeof(message), "syntax error near unexpected token `%s'", (operator) ? operator->text : "(");
+			token_free(operator);
+			text_free(&lexer->record);
+			lexer->record = saved;
+
+			if (!lexer->error) lexer->error_show_line = 1;
+			return (lex_set_error(lexer, message, lexer->line));
+		}
+
+	#pragma endregion
+
+	#pragma region "Element"
+
+		// Cada elemento es una palabra. Se lee con su propio texto, que luego se añade al de la lista
+		static t_token *array_element(t_lexer *lexer) {
+			t_text saved = lexer->record;
+
+			memset(&lexer->record, 0, sizeof(t_text));
+			t_token *element = lex_word(lexer);
+			text_free(&lexer->record);
+			lexer->record = saved;
+
+			if (element) text_append(&lexer->record, element->text, strlen(element->text));
+			return (element);
+		}
+
+	#pragma endregion
+
+	#pragma region "Scan"
+
+		// Como bash, la lista va dentro de la palabra: elementos separados por blancos y saltos de
+		// línea, con comentarios. Los elementos quedan en elements, unidos por next
+		static int scan_array(t_lexer *lexer, t_token **elements) {
+			int		line = lexer->line;
+			int		comments = (!lexer->interactive || shell.options.interactive_comments);
+			int		result = 0;
+			t_token	**tail = elements;
+
+			lex_advance(lexer);
+			lexer->in_array = 1;
+			while (1) {
+				int c = lex_peek(lexer);
+
+				if (c == ' ' || c == '\t' || c == '\n') {
+					lex_advance(lexer);
+					continue;
+				}
+				if (c == '#' && comments) {
+					lexer->comment_seen = 1;
+					while ((c = lex_peek_raw(lexer)) != '\n' && c != LEX_END) lex_advance(lexer);
+					continue;
+				}
+				if (c == ')') {
+					lex_advance(lexer);
+					break;
+				}
+				if (c == LEX_END) {
+					result = lex_set_error(lexer, "unexpected EOF while looking for matching `)'", line);
+					break;
+				}
+				if (lex_is_metachar(c)) {
+					result = array_operator_error(lexer);
+					break;
+				}
+
+				t_token *element = array_element(lexer);
+				if (!element) {
+					result = -1;
+					break;
+				}
+				*tail = element;
+				tail = &element->next;
+			}
+			lexer->in_array = 0;
+
+			return (result);
+		}
+
+	#pragma endregion
+
+#pragma endregion
+
 #pragma region "Word"
 
 	// Lee una palabra entera con todos sus segmentos. Termina en un metacarácter sin comillas,
 	// salvo <( y >(, que son sustituciones de procesos dentro de la palabra
 	t_token *lex_word(t_lexer *lexer) {
 		t_word_builder	word = {0};
+		t_token	*elements = NULL;
 		int		line = lexer->line;
-		int		extglob = shell.options.extglob;
+		int		regex = lexer->cond_regex;
+
+		// A la derecha de == en [[ ]] los patrones de extglob valen siempre, como en bash
+		int		extglob = (shell.options.extglob || lexer->cond_pattern);
 
 		while (1) {
 			// Solo se mira el carácter siguiente cuando hace falta: mirar más allá del '\n' final
@@ -368,6 +497,12 @@
 
 			if (c == '<' && next == '(')		error = scan_construct(lexer, &word, 2, PART_PROCESS_IN, QUOTE_NONE, parse_substitution);
 			else if (c == '>' && next == '(')	error = scan_construct(lexer, &word, 2, PART_PROCESS_OUT, QUOTE_NONE, parse_substitution);
+			else if (regex && c == '|')		word_add_char(&word, QUOTE_NONE, lex_advance(lexer));
+			else if (regex && c == '(')		error = scan_regex_group(lexer, &word);
+			else if (c == '(' && !elements && array_allowed(lexer)) {
+				word.flags |= TOKEN_FLAG_ARRAY;
+				error = scan_array(lexer, &elements);
+			}
 			else if (lex_is_metachar(c))	break;
 			else if (c == '\\') {
 				lex_advance(lexer);
@@ -388,6 +523,7 @@
 			if (opens) lexer->nesting--;
 			if (error) {
 				builder_free(&word);
+				token_free_list(elements);
 				return (NULL);
 			}
 		}
@@ -399,6 +535,7 @@
 		t_token *token = token_new(lexer, TOKEN_WORD, line);
 		token->parts = word.head;
 		token->flags = word.flags;
+		token->elements = elements;
 		return (token);
 	}
 

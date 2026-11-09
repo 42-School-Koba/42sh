@@ -151,6 +151,7 @@
 			t_lexer *lexer = &parser->lexer;
 
 			lex_detach_heredocs(lexer->heredocs);
+			lex_set_conditional(lexer, 0);
 			if (parser->error) return (lex_drop_heredocs(&lexer->heredocs), NULL);
 
 			// El final de la entrada dentro de $(...) es un error del lexer, como en bash: lo
@@ -164,7 +165,7 @@
 			// Un texto vacío es un error que ya se ha mostrado dentro de una sustitución
 			if (token->type == TOKEN_ERROR) {
 				lex_drop_heredocs(&lexer->heredocs);
-				if (*token->text) print_error(parser, token->text, token->line, 0);
+				if (*token->text) print_error(parser, token->text, token->line, lexer->error_show_line);
 				return (NULL);
 			}
 			if (token->type == TOKEN_EOF) {
@@ -189,6 +190,65 @@
 			free(message);
 
 			return (NULL);
+		}
+
+	#pragma endregion
+
+#pragma endregion
+
+#pragma region "Custom Errors"
+
+	#pragma region "Message"
+
+		// Un mensaje con el prefijo de los errores de sintaxis, sin marcar todavía el error.
+		// Si ya se ha informado de otro, o Ctrl+C ha cortado la entrada, no se muestra
+		void parser_message(t_parser *parser, const char *message, int line, int show_line) {
+			if (parser->error) return;
+			if (parser->source == SOURCE_INTERACTIVE && terminal.signal == 2) return;
+
+			print_error(parser, message, line, show_line);
+		}
+
+	#pragma endregion
+
+	#pragma region "Fail"
+
+		// Marca el error después de haber mostrado mensajes propios con parser_message
+		void *parser_fail(t_parser *parser) {
+			lex_detach_heredocs(parser->lexer.heredocs);
+			lex_drop_heredocs(&parser->lexer.heredocs);
+			lex_set_conditional(&parser->lexer, 0);
+			parser->error = 1;
+			return (NULL);
+		}
+
+	#pragma endregion
+
+	#pragma region "Near Text"
+
+		// El texto que bash señala en "syntax error near": desde la posición de lectura se retrocede
+		// sobre los blancos y después hasta el blanco, ;, | o & anterior. Es lo que hace bash con
+		// error_token_from_text sobre la línea actual
+		char *parser_near_text(const t_parser *parser) {
+			const t_text	*line = &parser->lexer.line_text;
+			const char		*text = line->value;
+			size_t			i = lex_line_column(&parser->lexer);
+			size_t			end = 0;
+
+			if (!text || !line->len) return (lex_strdup(""));
+			if (i > line->len) i = line->len;
+			if (i && !text[i]) i--;
+
+			while (i && (text[i] == ' ' || text[i] == '\t' || text[i] == '\n')) i--;
+			if (i) end = i + 1;
+			while (i && !strchr(" \n\t;|&", text[i])) i--;
+			while (i != end && (text[i] == ' ' || text[i] == '\t' || text[i] == '\n')) i++;
+
+			if (!end) end = i + 1;
+			char *result = lex_alloc(end - i + 1);
+			memcpy(result, text + i, end - i);
+			result[end - i] = '\0';
+			return (result);
 		}
 
 	#pragma endregion

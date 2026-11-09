@@ -1,0 +1,412 @@
+Extensiones de bash de la etapa 8: for aritmético, [[ ]], arrays y coproc.
+Los casos de sintaxis comparan los mensajes de error con los de bash -n.
+
+@ sintaxis: for aritmético con ; do
+for ((i=0;i<3;i++)); do :; done
+
+@ sintaxis: for aritmético con do sin ;
+for ((i=0;i<3;i++)) do :; done
+
+@ sintaxis: for aritmético con { }
+for ((i=0;i<3;i++)) { :; }
+
+@ sintaxis: for aritmético con do en otra línea
+for ((i=0;i<3;i++))
+do :; done
+
+@ sintaxis: for aritmético con las tres expresiones vacías
+for (( ; ; )); do :; done
+
+@ sintaxis: for aritmético con paréntesis en una expresión
+for ((i=0; (i<3); i++)); do :; done
+
+@ sintaxis: for aritmético con líneas vacías antes de do
+for ((;;));
+
+do :; done
+
+@ sintaxis: for aritmético con dos expresiones
+for ((i=0;i<3)); do :; done
+
+@ sintaxis: for aritmético con cuatro expresiones
+for ((i=0;i<3;i++;x)); do :; done
+
+@ sintaxis: for aritmético con ; al final
+for ((i=0;i<3;i++;)); do :; done
+
+@ sintaxis: for aritmético sin cerrar
+for ((i=0;
+
+@ sintaxis: for aritmético sin do
+for ((;;)) echo
+
+@ sintaxis: for aritmético sin cuerpo
+for ((;;))
+
+@ sintaxis: for con un solo paréntesis
+for (i=0); do :; done
+
+@ sintaxis: [[ ]] con una palabra sola
+[[ a ]]
+
+@ sintaxis: [[ ]] vacío
+[[ ]]
+
+@ sintaxis: [[ ]] sin operando derecho
+[[ a == ]]
+
+@ sintaxis: [[ ]] sin operando izquierdo
+[[ == a ]]
+
+@ sintaxis: [[ ]] con dos palabras
+[[ a b ]]
+
+@ sintaxis: [[ ]] con operador unario sin operando
+[[ -f ]]
+
+@ sintaxis: [[ ]] con operador unario y dos palabras
+[[ -f a b ]]
+
+@ sintaxis: [[ ]] con ! solo
+[[ ! ]]
+
+@ sintaxis: [[ ]] con ( sin cerrar
+[[ ( a ]]
+
+@ sintaxis: [[ ]] con ) de más
+[[ a ) ]]
+
+@ sintaxis: [[ ]] con && sin operando
+[[ a && ]]
+
+@ sintaxis: [[ ]] con << como operador
+[[ a << b ]]
+
+@ sintaxis: [[ ]] con < y > como operadores
+[[ a < b ]] && [[ a > b && c ]]
+
+@ sintaxis: [[ ]] con salto de línea tras &&
+[[ a &&
+ b ]]
+
+@ sintaxis: [[ ]] con salto de línea antes de &&
+[[ a
+ && b ]]
+
+@ sintaxis: [[ ]] con salto de línea tras [[
+[[
+ a ]]
+
+@ sintaxis: [[ ]] con un número delante de >
+[[ 2 > 1 ]]
+
+@ sintaxis: [[ ]] con grupos en la regex
+[[ a =~ ^(a|b)b$ ]]
+
+@ sintaxis: [[ ]] con blancos dentro de un grupo de la regex
+[[ a =~ (a b) ]]
+
+@ sintaxis: [[ ]] con | en la regex
+[[ a =~ a|b ]]
+
+@ sintaxis: [[ ]] con la regex dentro de paréntesis
+[[ (a =~ b) ]]
+
+@ sintaxis: [[ ]] con && pegado a la regex
+[[ a =~ b&&c ]]
+
+@ sintaxis: [[ ]] con < pegado a la regex
+[[ a =~ b<c ]]
+
+@ sintaxis: [[ ]] con extglob a la derecha de ==
+[[ a == @(x|y) ]]
+
+@ sintaxis: [[ ]] con | a la derecha de ==
+[[ a == x|y ]]
+
+@ sintaxis: [[ ]] con ]] de más
+[[ a ]] ]]
+
+@ sintaxis: [[ como argumento
+x [[ a ]]
+
+@ sintaxis: [[ ]] con redirección detrás
+[[ a ]] > f
+
+@ sintaxis: [[ ]] con -o sin operando
+[[ -o ]]
+
+@ sintaxis: [[ ]] con -eq sin operando
+[[ a -eq ]]
+
+@ sintaxis: [[ ]] con ;
+[[ a ; ]]
+
+@ sintaxis: [[ ]] cerrado con ]
+[[ a ]
+
+@ sintaxis: [[ ]] cortado tras &&
+[[ a &&
+
+@ sintaxis: [[ ]] cortado tras una palabra
+[[ a
+
+@ sintaxis: [[ ]] cortado tras ==
+[[ a ==
+
+@ sintaxis: [[ ]] cortado tras -f
+[[ -f
+
+@ sintaxis: [[ ]] cortado tras (
+[[ (
+
+@ sintaxis: [[ solo
+[[
+
+@ sintaxis: [[ ]] con texto pegado detrás
+[[ a ]]x
+
+@ sintaxis: [[ ]] seguido de ;
+[[ a ]];x
+
+@ sintaxis: [[ ]] con ) pegado a la regex
+[[ a =~ b) ]]
+
+@ sintaxis: [[ ]] con ( a la derecha de ==
+[[ a == (b) ]]
+
+@ sintaxis: [[ ]] con || y &&
+[[ a || b && c ]]
+
+@ sintaxis: [[ ]] con dos !
+[[ ! ! a ]]
+
+@ sintaxis: [[ ]] con -n sin operando
+[[ -n ]]
+
+@ sintaxis: [[ ]] con -nt y -t
+[[ a -nt b ]] && [[ -t 1 ]]
+
+@ sintaxis: [[ ]] con =~ sin patrón
+[[ a =~ ]]
+
+@ sintaxis: [[ ]] con < sin operando
+[[ a < ]]
+
+@ sintaxis: [[ ]] con < al principio
+[[ <b ]]
+
+@ sintaxis: [[ ]] con grupos y negación
+[[ ( a ) && ( b || ! c ) ]]
+
+@ sintaxis: [[ ]] en listas y en if
+[[ a ]] && [[ b ]] || echo
+if [[ a ]]; then :; fi
+
+@ sintaxis: coproc con un comando simple
+coproc cat file
+
+@ sintaxis: coproc con nombre y grupo
+coproc name { cat; }
+
+@ sintaxis: coproc con grupo sin nombre
+coproc { cat; }
+
+@ sintaxis: coproc con subshell, con y sin nombre
+coproc ( cat )
+coproc name ( cat )
+
+@ sintaxis: coproc con nombre e if
+coproc name if true; then :; fi
+
+@ sintaxis: coproc con while
+coproc while true; do :; done
+
+@ sintaxis: coproc con asignación o redirección delante
+coproc a=1 cat
+coproc >f cat
+
+@ sintaxis: coproc solo
+coproc
+
+@ sintaxis: coproc en un pipeline
+coproc cat | cat
+cat | coproc cat
+
+@ sintaxis: coproc con dos palabras es un comando
+coproc name cat
+
+@ sintaxis: coproc con ! y time
+! coproc cat
+time coproc cat
+
+@ sintaxis: coproc dentro de coproc
+coproc coproc cat
+
+@ sintaxis: coproc con redirecciones detrás
+coproc { cat; } >f
+coproc n { cat; } >f | x
+
+@ sintaxis: array con comillas y sustitución
+a=(1 2 "tres" $(echo cuatro))
+
+@ sintaxis: array en varias líneas con comentario
+a=(1
+2 # c
+3)
+
+@ sintaxis: array con índices
+a=([1]=x [k]=y)
+
+@ sintaxis: array con ;
+a=(1 ; 2)
+
+@ sintaxis: array con ( dentro
+a=(1 (2))
+
+@ sintaxis: array con |
+a=(1 | 2)
+
+@ sintaxis: array sin cerrar
+a=(1 2
+
+@ sintaxis: array con +=, a[i]= y a[i]+=
+a+=(y)
+a[5]=x
+a[5]+=x
+a[1]=(x)
+
+@ sintaxis: array como argumento de echo
+echo a=(1)
+
+@ sintaxis: array como argumento de declare y compañía
+declare -a b=(1 2)
+local b=(1 2)
+export b=(1 2)
+readonly b=(1 2)
+typeset b=(1 2)
+
+@ sintaxis: array tras command declare
+command declare b=(1)
+
+@ sintaxis: array tras builtin declare
+builtin declare b=(1)
+
+@ sintaxis: array con el nombre entre comillas en declare
+declare -a "b"=(1)
+
+@ sintaxis: varios arrays delante de un comando
+a=(1) b=(2) env
+
+@ sintaxis: array con texto pegado detrás
+a=(1)b
+
+@ sintaxis: array vacío
+a=( )
+
+@ sintaxis: array con palabras reservadas
+a=(if then fi)
+
+@ sintaxis: array con <
+a=(<f)
+
+@ sintaxis: array con el nombre entre comillas
+"a"=(1)
+
+@ sintaxis: array y después un comando
+f=(1) g
+
+@ sintaxis: declare con varios arrays
+declare a=(1) b c=(2)
+
+@ sintaxis: array con comillas sin cerrar
+a=(1 "2
+
+@ sintaxis: array con $( sin cerrar
+a=(1 $(echo
+
+@ sintaxis: declare tras asignaciones
+x=(a b) declare y=(c)
+
+@ sintaxis: array dentro de $( )
+echo $(a=(1 2); echo)
+
+@ ast: [[ ]] con grupos, !, < y =~
+[[ ( a < b ) && ! -f c || x =~ ^(a|b)$ ]]
+@@
+conditional
+  or
+    and
+      binary <
+        word a
+        word b
+      not
+        unary -f
+          word c
+    binary =~
+      word x
+      word ^(a|b)$
+
+@ ast: una palabra sola en [[ ]] es -n
+[[ a ]] > f
+@@
+conditional
+  unary -n
+    word a
+  redir > f
+
+@ ast: for aritmético
+for (( i = 0; i < 3; i++ )); do ls; done
+@@
+arith_for i = 0; i < 3; i++ 
+  body
+    simple
+      word ls
+
+@ ast: for aritmético vacío con { }
+for ((;;)) { ls; }
+@@
+arith_for ; ; 
+  body
+    group
+      simple
+        word ls
+
+@ ast: arrays en asignaciones y en declare
+a=(1 "dos" [k]=v) declare -a x=(1)
+@@
+simple
+  assign a=(1 "dos" [k]=v)
+    element 1
+    element "dos"
+    element [k]=v
+  word declare
+  word -a
+  word x=(1)
+    element 1
+
+@ ast: coproc con nombre y redirección
+coproc n { ls; } >f
+@@
+coproc n
+  group
+    simple
+      word ls
+    redir > f
+
+@ ast: coproc con un comando simple
+coproc ls -l
+@@
+coproc
+  simple
+    word ls
+    word -l
+
+@ tokens: los elementos de un array van debajo de su palabra
+a=(1 $x)
+@@
+1 WORD a=(1 $x) [asig] [array]
+  1 WORD 1
+  1 WORD $x = param{x}
+1 NEWLINE \n
+2 EOF

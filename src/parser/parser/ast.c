@@ -20,7 +20,7 @@
 		return (node);
 	}
 
-	// La palabra se queda con el texto y los segmentos del token
+	// La palabra se queda con el texto, los segmentos y los elementos de array del token
 	t_word *word_from_token(t_token *token) {
 		t_word *word = lex_alloc(sizeof(t_word));
 
@@ -28,9 +28,16 @@
 		word->parts = token->parts;
 		word->flags = token->flags;
 		word->line = token->line;
+		word->array = NULL;
 		word->next = NULL;
 		token->text = NULL;
 		token->parts = NULL;
+
+		t_word **tail = &word->array;
+		for (t_token *element = token->elements; element; element = element->next) {
+			*tail = word_from_token(element);
+			tail = &(*tail)->next;
+		}
 
 		return (word);
 	}
@@ -46,9 +53,25 @@
 				t_word *next = word->next;
 				free(word->text);
 				part_free(word->parts);
+				word_free(word->array);
 				free(word);
 				word = next;
 			}
+		}
+
+	#pragma endregion
+
+	#pragma region "Conditional"
+
+		void cond_free(t_cond *cond) {
+			if (!cond) return;
+
+			free(cond->operator);
+			word_free(cond->left);
+			word_free(cond->right);
+			cond_free(cond->first);
+			cond_free(cond->second);
+			free(cond);
 		}
 
 	#pragma endregion
@@ -135,7 +158,7 @@
 					free(node->arith_for.step);
 					node_free(node->arith_for.body);
 					break;
-				case NODE_CONDITIONAL:																			break;
+				case NODE_CONDITIONAL:	cond_free(node->conditional.expression);								break;
 				case NODE_COPROC:		free(node->coproc.name); node_free(node->coproc.body);					break;
 			}
 
@@ -155,6 +178,11 @@
 
 	#pragma region "Helpers"
 
+		static const char *text_or_empty(const char *text) {
+			if (!text) return ("");
+			return (text);
+		}
+
 		static void dump_indent(int depth) {
 			for (int i = 0; i < depth; ++i) fputs("  ", stdout);
 		}
@@ -169,8 +197,28 @@
 			fputc('\n', stdout);
 		}
 
+		// Los elementos de un array van debajo de su palabra
 		static void dump_words(int depth, const char *label, const t_word *word) {
-			for (; word; word = word->next) dump_line(depth, label, word->text);
+			for (; word; word = word->next) {
+				dump_line(depth, label, word->text);
+				dump_words(depth + 1, "element", word->array);
+			}
+		}
+
+		static void dump_cond(int depth, const t_cond *cond) {
+			static const char *names[] = {
+				[COND_AND] = "and",	[COND_OR] = "or",	[COND_NOT] = "not",	[COND_UNARY] = "unary",	[COND_BINARY] = "binary",
+			};
+
+			dump_indent(depth);
+			fputs(names[cond->type], stdout);
+			if (cond->operator) printf(" %s", cond->operator);
+			fputc('\n', stdout);
+
+			if (cond->left)		dump_words(depth + 1, "word", cond->left);
+			if (cond->right)	dump_words(depth + 1, "word", cond->right);
+			if (cond->first)	dump_cond(depth + 1, cond->first);
+			if (cond->second)	dump_cond(depth + 1, cond->second);
 		}
 
 		static void dump_child(int depth, const char *label, const t_node *node) {
@@ -304,14 +352,16 @@
 					printf(" %s\n", node->arith.expression);
 					break;
 				case NODE_ARITH_FOR:
-					printf(" %s; %s; %s\n", node->arith_for.init, node->arith_for.condition, node->arith_for.step);
+					printf(" %s; %s; %s\n", text_or_empty(node->arith_for.init), text_or_empty(node->arith_for.condition), text_or_empty(node->arith_for.step));
 					dump_child(depth + 1, "body", node->arith_for.body);
 					break;
 				case NODE_CONDITIONAL:
 					fputc('\n', stdout);
+					dump_cond(depth + 1, node->conditional.expression);
 					break;
 				case NODE_COPROC:
-					printf(" %s\n", node->coproc.name);
+					if (node->coproc.name) printf(" %s", node->coproc.name);
+					fputc('\n', stdout);
 					dump_node(node->coproc.body, depth + 1);
 					break;
 			}

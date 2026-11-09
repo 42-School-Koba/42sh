@@ -45,6 +45,15 @@
 			REDIR_APPEND_ALL			// &>>f
 		} t_redir_type;
 
+		// Nodos de [[ ]]. Una palabra sola es -n palabra, como en bash
+		typedef enum e_cond_type {
+			COND_AND,					// a && b
+			COND_OR,					// a || b
+			COND_NOT,					// ! a
+			COND_UNARY,					// -f palabra
+			COND_BINARY					// palabra == palabra
+		} t_cond_type;
+
 		// Destino de <& y >&. Cuando es una palabra con expansiones se decide al ejecutar
 		typedef enum e_dup_kind {
 			DUP_WORD,					// hay que expandirla para saber qué es
@@ -64,8 +73,18 @@
 			t_part			*parts;
 			int				flags;				// TOKEN_FLAG_*
 			int				line;
+			struct s_word	*array;				// elementos de nombre=(...), con TOKEN_FLAG_ARRAY
 			struct s_word	*next;
 		} t_word;
+
+		typedef struct s_cond {
+			t_cond_type		type;
+			char			*operator;			// en COND_UNARY y COND_BINARY
+			t_word			*left;				// operando de COND_UNARY, izquierdo de COND_BINARY
+			t_word			*right;				// derecho de COND_BINARY
+			struct s_cond	*first;				// en COND_AND, COND_OR y COND_NOT
+			struct s_cond	*second;			// en COND_AND y COND_OR
+		} t_cond;
 
 		typedef struct s_redir {
 			t_redir_type	type;
@@ -116,6 +135,7 @@
 				struct { char *expression; }											arith;
 				struct { char *init; char *condition; char *step; t_node *body; }		arith_for;
 				struct { char *name; t_node *body; }									coproc;
+				struct { t_cond *expression; }											conditional;
 			};
 		};
 
@@ -134,5 +154,6 @@
 	t_word		*word_from_token(t_token *token);
 	void		word_free(t_word *word);
 	void		redir_free(t_redir *redir);
+	void		cond_free(t_cond *cond);
 
 #pragma endregion

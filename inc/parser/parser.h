@@ -63,6 +63,9 @@
 	void			parser_skip(t_parser *parser);
 	void			parser_skip_newlines(t_parser *parser);
 	void			*parser_error(t_parser *parser);
+	void			parser_message(t_parser *parser, const char *message, int line, int show_line);
+	void			*parser_fail(t_parser *parser);
+	char			*parser_near_text(const t_parser *parser);
 
 	// Gramática
 	int				starts_command(t_token_type type);
@@ -72,6 +75,9 @@
 	t_node			*parse_pipeline(t_parser *parser);
 	t_node			*parse_command(t_parser *parser);
 	t_node			*parse_simple_command(t_parser *parser);
+	t_node			*parse_simple_command_from(t_parser *parser, t_token *first);
+	t_node			*parse_conditional(t_parser *parser);
+	t_node			*parse_coproc(t_parser *parser);
 	int				parse_redirections(t_parser *parser, t_redir **redirs);
 
 	// Compuestos

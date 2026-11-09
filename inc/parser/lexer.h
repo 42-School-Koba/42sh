@@ -94,6 +94,7 @@
 		enum e_token_flag {
 			TOKEN_FLAG_QUOTED		= 1 << 0,	// la palabra lleva comillas o \ en algún punto
 			TOKEN_FLAG_ASSIGNMENT	= 1 << 1,	// nombre=valor en posición de asignación
+			TOKEN_FLAG_ARRAY		= 1 << 2,	// nombre=(...): los elementos van en elements
 		};
 
 	#pragma endregion
@@ -121,6 +122,8 @@
 			int				flags;
 			char			*text;				// texto original, o el mensaje en TOKEN_ERROR
 			t_part			*parts;				// solo en TOKEN_WORD
+			struct s_token	*elements;			// elementos de nombre=(...), unidos por next
+			struct s_token	*next;
 			int				line;
 		} t_token;
 
@@ -181,6 +184,13 @@
 			int				redirect_target;	// la siguiente palabra es el destino de una redirección
 			int				alias_next;			// un alias acabado en blanco deja expandir la siguiente palabra
 			int				case_pattern;		// en los patrones de case
+			int				declaration;		// el comando es declare, typeset, local, export o readonly
+			int				in_array;			// leyendo los elementos de nombre=(...)
+
+			// [[ ]]
+			int				conditional;		// dentro de [[ ]]: sin reservadas, alias ni descriptores
+			int				cond_pattern;		// la palabra siguiente es un patrón: extglob activo
+			int				cond_regex;			// la palabra siguiente es el patrón de =~
 
 			// Heredocs y sustituciones
 			t_pending_heredoc	*heredocs;		// en orden, esperando el siguiente salto de línea
@@ -198,6 +208,7 @@
 			// Error
 			char			*error;				// "" si el parser ya ha informado del error
 			int				error_line;
+			int				error_show_line;	// el mensaje lleva detrás la línea, como un error de sintaxis
 		} t_lexer;
 
 		// Estado que se guarda al analizar una sustitución $(...) y se recupera al terminarla
@@ -235,10 +246,13 @@
 	void		lexer_init(t_lexer *lexer, char *first_line, t_read_line read_line, void *context, int interactive);
 	void		lexer_free(t_lexer *lexer);
 	t_token		*lexer_next(t_lexer *lexer);
+	int			lex_assignment_end(const char *text);
+	void		lex_set_conditional(t_lexer *lexer, int enabled);
 
 	// Token
 	t_token		*token_new(t_lexer *lexer, t_token_type type, int line);
 	void		token_free(t_token *token);
+	void		token_free_list(t_token *token);
 	const char	*token_type_name(t_token_type type);
 	void		token_dump(const t_token *token);
 	void		dump_escaped(const char *value, size_t len, FILE *out);
@@ -253,6 +267,7 @@
 	void		lex_unread(t_lexer *lexer, t_lex_mark mark);
 	void		lex_push_alias(t_lexer *lexer, const char *name, const char *value);
 	int			lex_alias_active(t_lexer *lexer, const char *name);
+	size_t		lex_line_column(const t_lexer *lexer);
 	// Historial
 	void		lex_history_finish_line(t_lexer *lexer);
 	void		lex_history_reset(t_lexer *lexer);

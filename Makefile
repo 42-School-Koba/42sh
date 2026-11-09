@@ -84,6 +84,7 @@ SRCS	=	main.c											\
 			parser/lexer/token.c							\
 			parser/lexer/word.c								\
 			parser/parser/ast.c								\
+			parser/parser/conditional.c						\
 			parser/parser/command.c							\
 			parser/parser/compound.c						\
 			parser/parser/list.c							\

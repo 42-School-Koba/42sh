@@ -192,13 +192,111 @@
 
 	#pragma endregion
 
+	#pragma region "Arithmetic For"
+
+		#pragma region "Split"
+
+			// Fin de una de las tres expresiones: el siguiente ; fuera de comillas y paréntesis
+			static size_t expression_end(const char *text, size_t i) {
+				int		depth = 0;
+				char	quote = 0;
+
+				for (; text[i]; ++i) {
+					if (quote) {
+						if (text[i] == '\\' && quote == '"' && text[i + 1])	i++;
+						else if (text[i] == quote)							quote = 0;
+						continue;
+					}
+					if (text[i] == '\\' && text[i + 1])	i++;
+					else if (text[i] == '\'' || text[i] == '"')	quote = text[i];
+					else if (text[i] == '(')			depth++;
+					else if (text[i] == ')' && depth)	depth--;
+					else if (text[i] == ';' && !depth)	break;
+				}
+
+				return (i);
+			}
+
+			// Parte la expresión en inicio, condición y paso, como make_arith_for_command de bash.
+			// Una vacía queda a NULL. Devuelve 0 si no son tres
+			static int split_arith_for(t_parser *parser, t_node *node, const char *text, int line) {
+				char	**parts[3] = { &node->arith_for.init, &node->arith_for.condition, &node->arith_for.step };
+				int		count = 0;
+				size_t	i = 0;
+
+				while (count < 4) {
+					while (text[i] == ' ' || text[i] == '\t' || text[i] == '\n') i++;
+					size_t start = i;
+					i = expression_end(text, start);
+
+					if (count < 3 && i > start) {
+						*parts[count] = lex_alloc(i - start + 1);
+						memcpy(*parts[count], text + start, i - start);
+						(*parts[count])[i - start] = '\0';
+					}
+					count++;
+
+					if (!text[i]) break;
+					i++;
+				}
+
+				if (count == 3) return (1);
+				if (count < 3)	parser_message(parser, "syntax error: arithmetic expression required", line, 0);
+				else			parser_message(parser, "syntax error: `;' unexpected", line, 0);
+
+				char *message = lex_alloc(strlen(text) + 32);
+				sprintf(message, "syntax error: `((%s))'", text);
+				parser_message(parser, message, line, 0);
+				free(message);
+				return (0);
+			}
+
+		#pragma endregion
+
+		#pragma region "Arithmetic For"
+
+			// for (( inicio; condición; paso )) [;] do lista; done, o con { lista; }. Como bash,
+			// las tres expresiones se comprueban después de leer el cuerpo
+			static t_node *parse_arith_for(t_parser *parser, int line) {
+				t_node	*node = node_new(NODE_ARITH_FOR, line);
+				t_token	*token = parser_take(parser);
+				char	*expression = token->parts->value;
+				int		expression_line = token->line;
+
+				token->parts->value = NULL;
+				token_free(token);
+
+				if (parser_peek_type(parser) == TOKEN_SEMI) parser_skip(parser);
+				parser_skip_newlines(parser);
+
+				if (parser_peek_type(parser) == TOKEN_LBRACE)	node->arith_for.body = parse_grouping(parser, NODE_GROUP, TOKEN_RBRACE, 0);
+				else											node->arith_for.body = parse_do_group(parser);
+
+				if (!node->arith_for.body || !split_arith_for(parser, node, expression, expression_line)) {
+					free(expression);
+					node_free(node);
+					if (parser->error) return (NULL);
+					return (parser_fail(parser));
+				}
+
+				free(expression);
+				return (node);
+			}
+
+		#pragma endregion
+
+	#pragma endregion
+
 	#pragma region "For And Select"
 
 		// for nombre [in palabras]; do lista; done. Sin in, el ; es opcional, y bash acepta
 		// también un grupo { lista; } en lugar de do y done. select tiene la misma forma
 		static t_node *parse_for(t_parser *parser, t_node_type type) {
-			t_node *node = node_new(type, parser_peek(parser)->line);
+			int line = parser_peek(parser)->line;
 			parser_skip(parser);
+			if (type == NODE_FOR && parser_peek_type(parser) == TOKEN_ARITH_COMMAND) return (parse_arith_for(parser, line));
+
+			t_node *node = node_new(type, line);
 
 			if (parser_peek_type(parser) != TOKEN_WORD) return (node_free(node), parser_error(parser));
 			t_token *name = parser_take(parser);
@@ -351,6 +449,7 @@
 				case TOKEN_FOR:				return (parse_for(parser, NODE_FOR));
 				case TOKEN_SELECT:			return (parse_for(parser, NODE_SELECT));
 				case TOKEN_CASE:			return (parse_case(parser));
+				case TOKEN_DLBRACKET:		return (parse_conditional(parser));
 				default:					return (parser_error(parser));
 			}
 		}

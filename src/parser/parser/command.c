@@ -255,20 +255,29 @@
 	#pragma region "Simple Command"
 
 		// Asignaciones, palabras y redirecciones en cualquier orden. Las asignaciones solo cuentan
-		// antes de la primera palabra; el lexer ya las ha marcado
-		t_node *parse_simple_command(t_parser *parser) {
-			t_node *node = node_new(NODE_SIMPLE, parser_peek(parser)->line);
+		// antes de la primera palabra; el lexer ya las ha marcado. first es una primera palabra
+		// ya leída, como tras coproc, o NULL
+		t_node *parse_simple_command_from(t_parser *parser, t_token *first) {
+			int line = 0;
+			if (first)	line = first->line;
+			else		line = parser_peek(parser)->line;
+			t_node *node = node_new(NODE_SIMPLE, line);
 
 			while (1) {
-				t_token_type type = parser_peek_type(parser);
+				t_token *token = first;
+				first = NULL;
 
-				if (starts_redirection(type)) {
-					if (parse_redirections(parser, &node->redirs)) return (node_free(node), NULL);
-					continue;
+				if (!token) {
+					t_token_type type = parser_peek_type(parser);
+
+					if (starts_redirection(type)) {
+						if (parse_redirections(parser, &node->redirs)) return (node_free(node), NULL);
+						continue;
+					}
+					if (type != TOKEN_WORD) break;
+					token = parser_take(parser);
 				}
-				if (type != TOKEN_WORD) break;
 
-				t_token	*token = parser_take(parser);
 				t_word	*word = word_from_token(token);
 				token_free(token);
 
@@ -287,7 +296,45 @@
 			return (node);
 		}
 
+		t_node *parse_simple_command(t_parser *parser) {
+			return (parse_simple_command_from(parser, NULL));
+		}
+
 	#pragma endregion
+
+#pragma endregion
+
+#pragma region "Coproc"
+
+	// coproc [nombre] compuesto o coproc comando simple. La palabra que sigue es el nombre solo si
+	// detrás viene un compuesto; si no, es el principio del comando
+	t_node *parse_coproc(t_parser *parser) {
+		t_node *node = node_new(NODE_COPROC, parser_peek(parser)->line);
+		parser_skip(parser);
+
+		t_token_type type = parser_peek_type(parser);
+		if (starts_compound(type)) {
+			node->coproc.body = parse_compound_command(parser);
+		} else if (type == TOKEN_WORD) {
+			t_token *first = parser_take(parser);
+
+			if (starts_compound(parser_peek_type(parser))) {
+				node->coproc.name = first->text;
+				first->text = NULL;
+				token_free(first);
+				node->coproc.body = parse_compound_command(parser);
+			} else {
+				node->coproc.body = parse_simple_command_from(parser, first);
+			}
+		} else {
+			node->coproc.body = parse_simple_command(parser);
+		}
+
+		if (!node->coproc.body) return (node_free(node), NULL);
+		return (node);
+	}
+
+#pragma endregion
 
 #pragma endregion
 
@@ -298,6 +345,7 @@
 		t_token_type type = parser_peek_type(parser);
 
 		if (type == TOKEN_FUNCTION)		return (parse_function_keyword(parser));
+		if (type == TOKEN_COPROC)		return (parse_coproc(parser));
 		if (starts_compound(type))		return (parse_compound_command(parser));
 		return (parse_simple_command(parser));
 	}

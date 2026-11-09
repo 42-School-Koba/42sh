@@ -17,6 +17,8 @@
 		token->flags = 0;
 		token->text = text_take(&lexer->record);
 		token->parts = NULL;
+		token->elements = NULL;
+		token->next = NULL;
 		token->line = line;
 
 		return (token);
@@ -30,8 +32,18 @@
 		if (!token) return;
 
 		part_free(token->parts);
+		token_free_list(token->elements);
 		free(token->text);
 		free(token);
+	}
+
+	// Una lista unida por next, como los elementos de un array
+	void token_free_list(t_token *token) {
+		while (token) {
+			t_token *next = token->next;
+			token_free(token);
+			token = next;
+		}
 	}
 
 #pragma endregion
@@ -124,6 +136,7 @@
 				dump_escaped(token->text, strlen(token->text), out);
 			}
 			if (token->flags & TOKEN_FLAG_ASSIGNMENT) fputs(" [asig]", out);
+			if (token->flags & TOKEN_FLAG_ARRAY) fputs(" [array]", out);
 
 			const t_part *part = token->parts;
 			int plain = (part && !part->next && part->type == PART_LITERAL && part->quote == QUOTE_NONE);
@@ -135,6 +148,12 @@
 				}
 			}
 			fputc('\n', out);
+
+			// Los elementos de un array, debajo y sangrados
+			for (const t_token *element = token->elements; element; element = element->next) {
+				fputs("  ", out);
+				token_dump(element);
+			}
 		}
 
 	#pragma endregion

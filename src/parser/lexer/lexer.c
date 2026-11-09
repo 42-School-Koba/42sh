@@ -107,11 +107,12 @@
 
 	#pragma region "Assignment"
 
-		// nombre=, nombre+= y nombre[índice]= al principio de la palabra, sin comillas en el nombre
-		static int is_assignment(const char *text) {
+		// nombre=, nombre+= y nombre[índice]= al principio de la palabra, sin comillas en el nombre.
+		// Devuelve la posición del '=', o -1 si no es una asignación
+		int lex_assignment_end(const char *text) {
 			size_t i = 0;
 
-			if (!isalpha((unsigned char)text[0]) && text[0] != '_') return (0);
+			if (!isalpha((unsigned char)text[0]) && text[0] != '_') return (-1);
 			while (isalnum((unsigned char)text[i]) || text[i] == '_') i++;
 
 			if (text[i] == '[') {
@@ -121,12 +122,17 @@
 					if (text[i] == ']' && --depth == 0) break;
 					i++;
 				}
-				if (text[i] != ']') return (0);
+				if (text[i] != ']') return (-1);
 				i++;
 			}
 
 			if (text[i] == '+') i++;
-			return (text[i] == '=');
+			if (text[i] != '=') return (-1);
+			return ((int)i);
+		}
+
+		static int is_assignment(const char *text) {
+			return (lex_assignment_end(text) >= 0);
 		}
 
 	#pragma endregion
@@ -148,6 +154,17 @@
 			{ "}", TOKEN_RBRACE },			{ "!", TOKEN_BANG },			{ "[[", TOKEN_DLBRACKET },
 			{ NULL, TOKEN_WORD },
 		};
+
+		// Reservadas que empiezan un compuesto: tras coproc nombre lo son aunque sea la tercera palabra
+		static int opens_compound(t_token_type type) {
+			switch (type) {
+				case TOKEN_LBRACE: case TOKEN_IF: case TOKEN_WHILE: case TOKEN_UNTIL: case TOKEN_FOR:
+				case TOKEN_SELECT: case TOKEN_CASE: case TOKEN_DLBRACKET:
+					return (1);
+				default:
+					return (0);
+			}
+		}
 
 		static t_token_type reserved_lookup(const char *text) {
 			for (int i = 0; g_reserved[i].word; ++i) {
@@ -174,6 +191,11 @@
 			if (type == TOKEN_IN && third_word && (after_name || lexer->before_last_type == TOKEN_CASE)) return (TOKEN_IN);
 			if (type == TOKEN_DO && third_word && after_name)	return (TOKEN_DO);
 			if (third_word && lexer->before_last_type == TOKEN_FUNCTION && type != TOKEN_IN)	return (type);
+			if (third_word && lexer->before_last_type == TOKEN_COPROC && opens_compound(type))	return (type);
+
+			// for (( ... )) do y for (( ... )) {
+			int after_arith_for = (lexer->last_type == TOKEN_ARITH_COMMAND && lexer->before_last_type == TOKEN_FOR);
+			if (after_arith_for && (type == TOKEN_DO || type == TOKEN_LBRACE))	return (type);
 			if (type == TOKEN_IN)					return (TOKEN_WORD);
 			if (lexer->command_position && !lexer->prefix_seen)	return (type);
 
@@ -205,6 +227,18 @@
 
 #pragma region "Position"
 
+	// Comandos cuyos argumentos nombre=(...) son asignaciones de arrays
+	static int is_declaration(const t_token *token) {
+		static const char *names[] = { "declare", "typeset", "local", "export", "readonly", NULL };
+		const char *text = plain_text(token);
+
+		if (!text) return (0);
+		for (int i = 0; names[i]; ++i) {
+			if (!strcmp(text, names[i])) return (1);
+		}
+		return (0);
+	}
+
 	// Actualiza lo que puede ser la siguiente palabra a partir del token que se acaba de leer
 	static void update_position(t_lexer *lexer, const t_token *token) {
 		t_token_type type = token->type;
@@ -225,6 +259,7 @@
 				} else if (lexer->command_position && (token->flags & TOKEN_FLAG_ASSIGNMENT)) {
 					lexer->prefix_seen = 1;
 				} else {
+					if (lexer->command_position) lexer->declaration = is_declaration(token);
 					lexer->command_position = 0;
 					lexer->prefix_seen = 0;
 				}
@@ -271,6 +306,19 @@
 
 		lexer->command_position = 1;
 		lexer->prefix_seen = 0;
+		lexer->declaration = 0;
+	}
+
+#pragma endregion
+
+#pragma region "Conditional"
+
+	// [[ ]] lo activa el parser al leer [[ y lo quita al leer ]]. Dentro no hay posición de comando
+	void lex_set_conditional(t_lexer *lexer, int enabled) {
+		lexer->conditional = enabled;
+		lexer->cond_pattern = 0;
+		lexer->cond_regex = 0;
+		if (enabled) lexer->command_position = 0;
 	}
 
 #pragma endregion
@@ -371,13 +419,20 @@
 			if (c == LEX_END) return (token_new(lexer, TOKEN_EOF, lexer->line));
 
 			t_token *token = NULL;
-			int arithmetic = (c == '(' && lex_peek_at(lexer, 1) == '(');
-			if (arithmetic && lexer->command_position && !lexer->prefix_seen && !lexer->case_pattern) {
+			// (( en posición de comando, en for (( y en coproc nombre ((
+			int arithmetic = (c == '(' && !lexer->conditional && lex_peek_at(lexer, 1) == '(');
+			int position = (lexer->command_position && !lexer->prefix_seen && !lexer->case_pattern);
+			int after_for = (lexer->last_type == TOKEN_FOR);
+			int after_coproc = (lexer->last_type == TOKEN_WORD && lexer->before_last_type == TOKEN_COPROC);
+			if (arithmetic && (position || after_for || after_coproc)) {
 				lexer->nesting++;
 				token = arithmetic_command(lexer, &failed);
 				lexer->nesting--;
 			}
-			if (!token && !failed) token = lex_operator(lexer);
+
+			// El patrón de =~ puede empezar por ( o |, que ahí son parte de la palabra
+			int regex_start = (lexer->cond_regex && (c == '(' || c == '|'));
+			if (!token && !failed && !regex_start) token = lex_operator(lexer);
 			if (!token && !failed) token = lex_word(lexer);
 
 			return (token);
@@ -400,6 +455,15 @@
 				lexer->recording = 0;
 
 				if (!token) return (error_token(lexer));
+
+				// En [[ ]] y en el patrón siguiente no hay descriptores, reservadas ni alias
+				lexer->cond_pattern = 0;
+				lexer->cond_regex = 0;
+				if (lexer->conditional) {
+					update_position(lexer, token);
+					lexer->command_position = 0;
+					return (token);
+				}
 
 				if (token->type == TOKEN_WORD) {
 					const char *text = plain_text(token);
