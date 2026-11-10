@@ -57,6 +57,7 @@
 
 	//	---------- COMMON -----------
 	t_var	*variable_get(t_env *env, const char *key, int reference);
+	t_env	*variable_global_env(t_env *env);
 	int		variable_validate(const char *key);
 	void	specials_set(t_env *env, const char *key, const char *value);
 		//	---------- SCALAR -----------

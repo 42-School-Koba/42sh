@@ -148,6 +148,7 @@
 	// Nodos
 	t_node		*node_new(t_node_type type, int line);
 	void		node_free(t_node *node);
+	t_node		*node_clone(const t_node *node);
 	void		node_dump(const t_node *node);
 
 	// Palabras y redirecciones

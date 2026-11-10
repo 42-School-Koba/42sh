@@ -2,6 +2,7 @@
 
 	#include "executor/executor.h"
 	#include "executor/assign.h"
+	#include "executor/function.h"
 	#include "internal/cleanup.h"
 	#include "internal/shell.h"
 	#include "internal/trap.h"
@@ -200,9 +201,9 @@
 
 	#pragma region "In Shell"
 
-		// Un builtin o autocd se ejecutan en el shell: las redirecciones se deshacen al terminar,
-		// salvo con exec sin comando, que las deja
-		static int run_in_shell(t_command *command, const t_node *node, const t_builtin *builtin, int special) {
+		// Una función, un builtin o autocd se ejecutan en el shell: las redirecciones se deshacen
+		// al terminar, salvo con exec sin comando, que las deja
+		static int run_in_shell(t_command *command, const t_node *node, t_function *function, const t_builtin *builtin, int special) {
 			t_redirections	undo;
 			int				exit_code = 1;
 
@@ -214,8 +215,9 @@
 
 			if (!apply_assignments(command, node->simple.assigns, special, &exit_code)) {
 				shell.keep_redirections = 0;
-				if (builtin)	exit_code = run_builtin(builtin, command->argc, command->argv, special);
-				else			exit_code = run_autocd(command->argv[0]);
+				if (function)		exit_code = function_call(function, command->argc, command->argv);
+				else if (builtin)	exit_code = run_builtin(builtin, command->argc, command->argv, special);
+				else				exit_code = run_autocd(command->argv[0]);
 			}
 			restore_temporary(&command->saved);
 
@@ -227,12 +229,17 @@
 
 	#pragma endregion
 
+	// Como bash: primero las funciones y después los builtins, salvo que en modo POSIX los
+	// builtins especiales van antes que las funciones
 	static int run_command(t_command *command, const t_node *node) {
 		const t_builtin	*builtin = find_builtin(command->argv[0]);
 		int				special = (builtin && builtin->special);
+		t_function		*function = function_find(command->argv[0]);
 		int				exit_code = 1;
 
-		if (builtin || is_autocd(command->argv[0])) return (run_in_shell(command, node, builtin, special));
+		if (special && shell.options.posix) function = NULL;
+		if (function) return (run_in_shell(command, node, function, NULL, 0));
+		if (builtin || is_autocd(command->argv[0])) return (run_in_shell(command, node, NULL, builtin, special));
 
 		if (apply_assignments(command, node->simple.assigns, 0, &exit_code)) {
 			restore_temporary(&command->saved);

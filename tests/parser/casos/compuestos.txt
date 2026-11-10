@@ -67,7 +67,7 @@ in a b; do echo $i; done
 @ sintaxis: for con { } como cuerpo
 for i in a b; { echo $i; }; for j; { :; }
 
-@ sintaxis: for con un nombre que no es identificador
+@ salida: for con un nombre que no es identificador: bash -n la acepta y falla al ejecutar
 for 1 in a; do :; done
 
 @ sintaxis: for con una palabra reservada como nombre

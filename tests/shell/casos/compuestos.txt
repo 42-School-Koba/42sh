@@ -1,0 +1,153 @@
+Compuestos (etapa 5): if, while, until, for, case, select, break, continue y set -e. Sin
+aritmética ni test todavía: los contadores crecen como cadenas y las condiciones son case,
+true y false.
+
+@ salida: if, elif y else
+if false; then echo a; elif true; then echo b; else echo c; fi
+if true; then echo d; fi
+if false; then echo e; else echo f; fi
+
+@ salida: código de if: el de la rama, o 0 sin rama
+false; if false; then :; fi; echo $?
+if true; then false; fi; echo $?
+if false; then :; elif false; then :; fi; echo $?
+if false; then :; else (exit 3); fi; echo $?
+
+@ salida: while y until con un contador de cadena
+i=
+while case $i in xxx) false;; *) true;; esac; do i=x$i; echo $i; done
+until case $i in xxxxx) true;; *) false;; esac; do i=x$i; echo "[$i]"; done
+echo fin
+
+@ salida: código de un bucle: la última vuelta del cuerpo, o 0 sin vueltas
+false; while false; do :; done; echo $?
+until true; do :; done; echo $?
+i=; until case $i in x) true;; *) false;; esac; do i=x; false; done; echo $?
+
+@ salida: for con lista, sin lista y con in vacío
+for i in a "b c" d; do echo "[$i]"; done
+set -- p q
+for i; do echo $i; done
+for i in; do echo no; done; echo $?
+f() { for x do echo f$x; done; }; f 1 2
+
+@ salida: for con una variable de solo lectura
+readonly x
+for x in 1 2; do echo $x; done
+echo $?
+
+@ salida script: la variable del for se queda con el último valor
+for v in a b c; do :; done
+echo $v
+
+@ salida: case con ;;, ;& y ;;&
+case abc in a*) echo 1;& x) echo 2;;& *c) echo 3;; *) echo 4;; esac
+case x in a|x) echo alt;; esac
+case ab in a\*) echo no;; a?) echo yes;; esac
+case a in [[:alpha:]]) echo clase;; esac
+case "*" in "*") echo literal;; esac
+case x in "*") echo no;; *) echo resto;; esac
+
+@ salida: case con patrones de variables y código
+x='*'; case abc in $x) echo var;; esac
+false; case a in b) ;; esac; echo $?
+case a in a) false;; esac; echo $?
+case a in a) ;; esac; echo $?
+
+@ salida: break y continue con niveles
+for i in 1 2 3; do for j in a b; do continue 2; echo no; done; echo $i; done; echo fin
+for i in 1 2 3; do for j in a b; do echo $i$j; break 2; done; done; echo fin
+for i in 1 2; do for j in a b; do echo $i$j; break; done; done
+while true; do break 9; done; echo $?
+
+@ salida: break y continue fuera de rango o fuera de un bucle
+for i in 1 2; do continue 0; echo no; done; echo $?
+while true; do break -1; done; echo $?
+break; echo $?
+continue 3; echo $?
+f() { break; }; for i in a b; do f; echo $i; done
+
+@ salida: break con un argumento no numérico termina el shell con 128 más el código
+$0 -c 'false; for i in 1; do break x; done; echo no'
+echo $?
+$0 -c 'for i in 1; do continue 1x; done
+echo no'
+echo $?
+
+@ salida: break con demasiados argumentos descarta la orden
+for i in 1; do break 1 2; echo no; done; echo no
+echo sigue
+
+@ salida script: break con demasiados argumentos en un script
+for i in 1; do break 1 2; done; echo no
+echo sigue $?
+
+@ salida: break y continue dentro de eval
+for i in 1 2; do eval break; echo no; done; echo $i
+for i in 1 2; do eval 'continue'; echo no; done; echo $i
+
+@ salida: set -e y sus excepciones
+set -e
+if false; then :; fi
+while false; do :; done
+! true
+false && true
+false || true
+echo vivo
+{ false; true; }
+echo no
+
+@ salida: set -e en una función llamada a la izquierda de ||
+set -e
+f() { false; echo sigue; }
+f || echo no
+f
+echo no
+
+@ salida: set -e con un subshell y un pipeline
+set -e
+false | true
+echo pipe
+(false)
+echo no
+
+@ salida: set -e con la trampa ERR
+set -e
+trap 'echo err $?' ERR
+false
+echo no
+
+@ salida: select con PS3, respuestas válidas, no válidas y vacías
+printf '2\n\nx\n9\n1\n' > entrada
+PS3='> '
+select v in uno dos 'tres cuatro'; do echo "[$v][$REPLY]"; done < entrada
+echo $?
+
+@ salida: select con break y sin lista
+printf '1\n2\n' > entrada
+select v in a b; do echo $v; break; done < entrada
+set --
+select v; do echo no; done; echo $?
+select v in; do echo no; done; echo $?
+
+@ salida: select con una línea a medias al final y con barras
+printf '1' > a
+printf 'a\\\nb\n' > b
+select v in a; do echo "[$v]"; done < a; echo $?
+select v in a; do echo "[$REPLY]"; break; done < b
+
+@ salida: select en columnas según COLUMNS
+COLUMNS=40
+select v in a bb ccc dddd eeeee f g h i j k l m n o p q r s t u v w x y z aa bb2 cc3 dd4 ée; do break; done < /dev/null
+COLUMNS=20
+select v in a bb ccc dddd eeeee f g; do break; done < /dev/null
+
+@ salida: la trampa DEBUG antes de for, case y select
+trap 'echo dbg' DEBUG
+for i in 1 2; do :; done
+case x in x) ;; esac
+trap - DEBUG
+
+@ salida: exit dentro de un bucle termina el shell
+for i in 1 2; do echo $i; exit 3; done
+echo no

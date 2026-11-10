@@ -4,6 +4,7 @@
 	#include "terminal/input.h"
 	#include "internal/cleanup.h"
 	#include "internal/shell.h"
+	#include "executor/function.h"
 	#include "internal/trap.h"
 	#include "utils/utils.h"
 	#include "utils/getopt.h"
@@ -229,6 +230,13 @@
 			return (free_options(result), 2);
 		}
 
+		// Sin pila para anidar más, descarta la orden, como el SOURCENEST_MAX de bash
+		if (executor_stack_exhausted()) {
+			error_print("%s: maximum source nesting level exceeded (%d)", result->argv[0], shell.source_level);
+			shell.discard = DISCARD_COMMAND;
+			return (free_options(result), 1);
+		}
+
 		char		*path = find_source_file(result->argv[0]);
 		int			ret = 1;
 		t_cleanup	cleanup_path;
@@ -237,7 +245,11 @@
 		// Las órdenes del fichero pueden no volver, como un exit: la ruta y las opciones se apuntan
 		cleanup_push(&cleanup_options, release_options, result);
 		cleanup_push(&cleanup_path, free, path);
+		// return termina el fichero y vuelve aquí
+		shell.source_level++;
 		if (path) ret = run_file(path, SOURCE_FILE);
+		shell.source_level--;
+		shell.returning = 0;
 		// La trampa RETURN, al terminar el fichero, con $? el de su última orden
 		if (ret != -1 && !shell.exit) trap_run_return();
 		cleanup_pop(&cleanup_path);

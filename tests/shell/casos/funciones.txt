@@ -1,0 +1,249 @@
+Funciones (etapa 5): definición, llamada, parámetros, return, local, FUNCNAME, el prefijo de
+los errores dentro de una función, FUNCNEST, trampas, type, declare -f, unset -f y export -f.
+
+@ salida: definición y llamada con parámetros
+f() { echo "$# [$1] [$2]"; }
+f a 'b c'
+function g { echo g "$@"; }
+g x y
+function h() { echo h; }
+h
+
+@ salida: los posicionales de la función y los de fuera
+f() { echo $1; shift; echo $#; set x y z; echo $# $1; }
+set -- p q
+f a b
+echo $# $1
+
+@ salida: return con y sin número
+f() { return 3; }; f; echo $?
+f() { false; return; }; f; echo $?
+f() { return 300; }; f; echo $?
+f() { return -1; }; f; echo $?
+f() { for i in 1 2; do return 7; done; echo no; }; f; echo $?
+
+@ salida: return con errores
+f() { return x; echo no; }; f; echo $?
+return 5; echo $?
+f() { return 1 2; echo no; }; f; echo no
+echo sigue
+
+@ salida: return termina un fichero leído con .
+echo 'echo dentro; return 4; echo no' > fichero
+. ./fichero; echo $?
+f() { . ./fichero; echo f$?; }; f
+
+@ salida: local, el ámbito dinámico y las asignaciones sin local
+x=global
+f() { local x=local; g; echo "f: $x"; }
+g() { echo "g: $x"; x=cambiada; }
+f
+echo "fuera: $x"
+h() { y=nueva; local z=oculta; }
+h
+echo "[$y][$z]"
+
+@ salida: local sin valor, repetida y sin argumentos
+x=1
+f() { local x; echo "[$x]"; local x=2; local x; echo $x; local a=1 b; local; }
+f
+
+@ salida: local fuera de una función y con errores
+local a; echo $?
+readonly R=1
+f() { local R=2; echo $?; local 1x=2; echo $?; }
+f
+
+@ salida: local hereda la exportación de la variable que tapa
+export X=1
+f() { local X=2; env | grep '^X='; local Y=3; env | grep -c '^Y='; }
+f
+env | grep '^X='
+
+@ salida: unset de una local en su función y en otra
+x=global
+f() { local x=local; unset x; echo "[$x]"; x=otra; echo $x; }
+f
+echo $x
+f() { local x=1; g; echo "f[$x]"; }
+g() { unset x; }
+f
+echo $x
+
+@ salida: local - restaura las opciones de set
+f() { local -; set -u -C; echo dentro; }
+f
+case $- in *u*) echo con u;; *) echo sin u;; esac
+
+@ salida: asignaciones delante de una función
+f() { echo "[$x]"; x=dentro; }
+x=temporal f
+echo "[$x]"
+
+@ salida: FUNCNAME en -c
+f() { echo $FUNCNAME; g; }
+g() { echo $FUNCNAME; }
+f
+echo "[$FUNCNAME]"
+
+@ salida script: FUNCNAME, BASH_SOURCE y BASH_LINENO en un script
+f() { echo "$FUNCNAME $BASH_SOURCE $BASH_LINENO"; }
+g() {
+	f
+}
+g
+echo "[$FUNCNAME] $BASH_SOURCE $BASH_LINENO"
+
+@ salida: prefijo de los errores dentro de una función con -c
+f() { nope; }
+f
+g() {
+	local R=1
+}
+readonly R
+g
+
+@ salida script: prefijo de los errores dentro de una función en un script
+f() { nope; }
+f
+eval f
+echo 'g() { nope; }' > lib
+. ./lib
+g
+
+@ salida stdin: prefijo de los errores dentro de una función desde stdin
+f() { nope; }
+f
+
+@ salida: FUNCNEST descarta la orden
+FUNCNEST=3
+f() { echo $1; f x$1; echo no; }
+f 1; echo no
+echo $?
+FUNCNEST=x
+g() { echo sin límite; }
+g
+
+@ salida script: FUNCNEST en un script sigue con la orden siguiente
+FUNCNEST=2
+f() { f; }
+f
+echo sigue $?
+eval 'f; echo no'
+echo fin
+
+@ salida: redefinir y borrar una función mientras se ejecuta
+f() { f() { echo nueva; }; echo vieja; }
+f; f
+g() { unset -f g; echo sigue; }
+g; g 2>/dev/null; echo $?
+
+@ salida: funciones en pipelines, en segundo plano y con redirecciones
+f() { echo dentro; return 3; }
+f | cat; echo $PIPESTATUS
+f & wait $!; echo $?
+g() { echo a; echo b >&2; } 2>&1
+g > salida
+cat salida
+
+@ salida: exit dentro de una función termina el shell
+f() { exit 4; }
+f
+echo no
+
+@ salida: break dentro de una función no ve los bucles de fuera
+f() { break; }
+for i in a b; do f; echo $i; done
+
+@ salida: ERR y DEBUG dentro de las funciones, con y sin set -E y set -T
+trap 'echo err' ERR
+f() { false; echo f; }
+f
+set -E
+f
+set +E
+trap - ERR
+trap 'echo dbg' DEBUG
+g() { :; }
+g
+set -T
+g
+trap - DEBUG
+
+@ salida: RETURN solo con set -T o puesta dentro de la función
+trap 'echo ret' RETURN
+f() { :; }
+f
+set -T
+f
+set +T
+trap - RETURN
+h() { trap 'echo hret' RETURN; }
+h
+h
+
+@ salida: type y command con funciones
+f() { echo hi; }
+type f
+type -t f
+command -v f
+command -V f
+type -f f; echo $?
+type -P f; echo $?
+
+@ salida: type escribe la función como bash
+f() { if a; then b; elif c; then d; else e; fi; while a; do b; done; until a; do :; done; for i in a "b c"; do echo $i; done; for j; do :; done; case $x in a|b) echo 1;; c) echo 2;& d) ;;& *) echo z; esac; { a; b; } > f; ( c; d ); a && b || ! c; a | b |& c; time -p a; x=1 y=2 cmd arg >o 2>&1 <i; a & b; select v in 1 2; do break; done; [[ -f x && $y == z ]]; (( i++ )); for ((i=0;i<3;i++)); do :; done; g() { :; }; function h { :; }; coproc C { cat; }; }
+type f
+
+@ salida: type con heredocs y redirecciones
+g() { cat <<-'E1' <<E2 >o
+	uno
+	E1
+dos
+E2
+a & }
+type g
+h() { x=1; >f; 3<>g <&4 4>&- 5<&- 2>&$y >&$z {fd}>out <<<"str" &>a &>>b >|c 7>&8-; ! a | b; time a | b; }
+type h
+i() ( echo sub )
+type i
+if() { :; }
+type if
+
+@ salida: declare -f y -F
+b() { :; }
+a() { echo a; }
+declare -f
+declare -F
+declare -f a nope; echo $?
+declare -F a nope; echo $?
+typeset -F
+
+@ salida: unset -f y unset sin variable
+a() { :; }
+b() { :; }
+unset -f a; declare -F
+unset -f nope; echo $?
+b=1; unset b; declare -F
+unset -v b; declare -F
+unset b; declare -F
+unset -fv b
+
+@ salida: export -f a un bash hijo
+f() { echo hi; for i in 1; do echo $i; done; }
+export -f f
+bash -c 'f; declare -F'
+export -f
+export -nf f
+bash -c 'f' 2>/dev/null; echo $?
+export -f nope; echo $?
+
+@ salida: export -f a un 42sh hijo
+f() { echo hijo; nope; }
+export -f f
+$0 -c 'f; type f'
+
+@ salida: importar funciones del entorno no ejecuta nada más
+env 'BASH_FUNC_h%%=() { echo h; }; echo pwned' $0 -c 'type h'
+env 'BASH_FUNC_i%%=() { echo i; } ;' $0 -c 'i'
+env 'BASH_FUNC_k=() { echo k; }' $0 -c 'k'

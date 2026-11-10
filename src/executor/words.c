@@ -188,6 +188,61 @@
 
 #pragma endregion
 
+#pragma region "Pattern"
+
+	// Lo entrecomillado de un patrón es literal: se escapan sus caracteres especiales
+	static void append_escaped(t_text *out, const char *value, size_t len) {
+		for (size_t i = 0; i < len; ++i) {
+			if (strchr("*?[]\\!@+()|", value[i])) text_append_char(out, '\\');
+			text_append_char(out, value[i]);
+		}
+	}
+
+	static void append_pattern(t_text *out, const t_part *part, const char *value, size_t len) {
+		if (part->quote == QUOTE_NONE)	text_append(out, value, len);
+		else							append_escaped(out, value, len);
+	}
+
+	// Un patrón de case para fnmatch (provisional hasta los patrones de la etapa 7): lo que va
+	// sin comillas, también lo que sale de un parámetro, conserva *, ? y [...]
+	char *word_to_pattern(const t_word *word) {
+		t_text out = {0};
+
+		for (const t_part *part = word->parts; part; part = part->next) {
+			if (part->type == PART_LITERAL) {
+				append_pattern(&out, part, part->value, part->len);
+				continue;
+			}
+
+			t_text expanded = {0};
+			int done = 0;
+			if (part->type == PART_PARAMETER || part->type == PART_BRACE) done = expand_parameter(&expanded, part);
+			if (!done) {
+				const char *open = "";
+				const char *close = "";
+				switch (part->type) {
+					case PART_PARAMETER:	open = "$";								break;
+					case PART_BRACE:		open = "${";	close = "}";			break;
+					case PART_COMMAND:		open = "$(";	close = ")";			break;
+					case PART_BACKTICK:		open = "`";		close = "`";			break;
+					case PART_ARITHMETIC:	open = "$((";	close = "))";			break;
+					case PART_PROCESS_IN:	open = "<(";	close = ")";			break;
+					case PART_PROCESS_OUT:	open = ">(";	close = ")";			break;
+					default:														break;
+				}
+				append_written(&expanded, open, part, close);
+			}
+			char *value = text_take(&expanded);
+			if (value) append_pattern(&out, part, value, strlen(value));
+			free(value);
+		}
+
+		if (!out.len) text_append(&out, "", 0);
+		return (text_take(&out));
+	}
+
+#pragma endregion
+
 #pragma region "Argv"
 
 	// Una palabra sin comillas que se queda vacía al sustituir sus parámetros desaparece, como
@@ -234,94 +289,6 @@
 			text_append(&out, word->text, strlen(word->text));
 		}
 
-		return (text_take(&out));
-	}
-
-#pragma endregion
-
-#pragma region "Node Text"
-
-	static void node_text_append(t_text *out, const t_node *node);
-
-	static void append_string(t_text *out, const char *value) {
-		text_append(out, value, strlen(value));
-	}
-
-	static void list_text(t_text *out, const t_node *node) {
-		for (const t_list_item *item = node->list.items; item; item = item->next) {
-			node_text_append(out, item->node);
-			if (item->background)	append_string(out, (item->next) ? " & " : " &");
-			else if (item->next)	append_string(out, "; ");
-		}
-	}
-
-	static void pipeline_text(t_text *out, const t_node *node) {
-		if (node->pipeline.timed)	append_string(out, (node->pipeline.posix) ? "time -p " : "time ");
-		if (node->pipeline.negate)	append_string(out, "! ");
-
-		for (const t_pipe_item *item = node->pipeline.commands; item; item = item->next) {
-			node_text_append(out, item->command);
-			if (item->next) append_string(out, (item->pipe_stderr) ? " |& " : " | ");
-		}
-	}
-
-	// Los compuestos que aún no se ejecutan solo dan su palabra reservada
-	static const char *compound_name(t_node_type type) {
-		switch (type) {
-			case NODE_IF:			return ("if");
-			case NODE_WHILE:		return ("while");
-			case NODE_UNTIL:		return ("until");
-			case NODE_FOR:			return ("for");
-			case NODE_SELECT:		return ("select");
-			case NODE_CASE:			return ("case");
-			case NODE_FUNCTION:		return ("function");
-			case NODE_ARITH:		return ("((");
-			case NODE_ARITH_FOR:	return ("for ((");
-			case NODE_CONDITIONAL:	return ("[[");
-			case NODE_COPROC:		return ("coproc");
-			default:				return ("");
-		}
-	}
-
-	static void node_text_append(t_text *out, const t_node *node) {
-		if (!node) return;
-
-		switch (node->type) {
-			case NODE_SIMPLE: {
-				char *simple = command_text(node);
-				if (simple) append_string(out, simple);
-				free(simple);
-				break;
-			}
-			case NODE_LIST:		list_text(out, node);									break;
-			case NODE_PIPELINE:	pipeline_text(out, node);								break;
-			case NODE_AND:
-			case NODE_OR:
-				node_text_append(out, node->binary.left);
-				append_string(out, (node->type == NODE_AND) ? " && " : " || ");
-				node_text_append(out, node->binary.right);
-				break;
-			case NODE_SUBSHELL:
-				append_string(out, "( ");
-				node_text_append(out, node->compound.body);
-				append_string(out, " )");
-				break;
-			case NODE_GROUP:
-				append_string(out, "{ ");
-				node_text_append(out, node->compound.body);
-				append_string(out, "; }");
-				break;
-			default:			append_string(out, compound_name(node->type));			break;
-		}
-	}
-
-	// El texto de cualquier orden para los mensajes, como make_command_string de bash: los
-	// comandos simples tal como se escribieron y la estructura con los separadores de bash
-	char *node_text(const t_node *node) {
-		t_text out = {0};
-
-		node_text_append(&out, node);
-		if (!out.len) text_append(&out, "", 0);
 		return (text_take(&out));
 	}
 

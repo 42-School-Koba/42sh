@@ -8,6 +8,7 @@
 	#include "parser/parser.h"
 	#include "internal/cleanup.h"
 	#include "internal/shell.h"
+	#include "executor/function.h"
 	#include "utils/utils.h"
 	#include "utils/getopt.h"
 
@@ -116,9 +117,19 @@
 		free_options(result);
 		if (!command) return (0);
 
+		// Sin pila para anidar más, descarta la orden, como el EVALNEST_MAX de bash
+		if (executor_stack_exhausted()) {
+			error_print("eval: maximum eval nesting level exceeded (%d)", shell.eval_depth);
+			shell.discard = DISCARD_COMMAND;
+			free(command);
+			return (1);
+		}
+
 		t_cleanup cleanup;
 		cleanup_push(&cleanup, free, command);
+		shell.eval_depth++;
 		int exit_code = run_string(command, SOURCE_EVAL);
+		shell.eval_depth--;
 		cleanup_pop(&cleanup);
 		free(command);
 

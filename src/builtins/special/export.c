@@ -1,6 +1,8 @@
 #pragma region "Includes"
 
 	#include "internal/shell.h"
+	#include "executor/executor.h"
+	#include "executor/function.h"
 	#include "utils/utils.h"
 	#include "utils/getopt.h"
 
@@ -151,9 +153,13 @@
 		static int add_export_function(char *arg) {
 			if (!arg) return (0);
 
-			int ret = 0;
-
-			return (ret);
+			t_function *function = function_find(arg);
+			if (!function) {
+				error_print("export: %s: not a function", arg);
+				return (1);
+			}
+			function->exported = 1;
+			return (0);
 		}
 
 	#pragma endregion
@@ -224,12 +230,34 @@
 		static int delete_export_function(char *arg) {
 			if (!arg) return (0);
 
-			int ret = 0;
-
-			return (ret);
+			t_function *function = function_find(arg);
+			if (!function) {
+				error_print("export: %s: not a function", arg);
+				return (1);
+			}
+			function->exported = 0;
+			return (0);
 		}
 
 	#pragma endregion
+
+#pragma endregion
+
+#pragma region "Print Functions"
+
+	// export -f sin nombres: las exportadas, como declare -fx
+	static void export_functions_print(void) {
+		int count = 0;
+		t_function **functions = functions_sorted(&count);
+
+		for (int i = 0; i < count; ++i) {
+			if (!functions[i]->exported) continue;
+			char *text = function_text(functions[i]->name, functions[i]->body);
+			printf("%s\ndeclare -fx %s\n", (text) ? text : "", functions[i]->name);
+			free(text);
+		}
+		free(functions);
+	}
 
 #pragma endregion
 
@@ -252,7 +280,7 @@
 		int ret = 0;
 
 		if (!result->argc) {
-			if (has_option(result, 'f', 0))	variable_print(shell.env, VAR_EXPORTED, SORT_NORMAL, 0, 1);	// function
+			if (has_option(result, 'f', 0))	export_functions_print();
 			else							variable_print(shell.env, VAR_EXPORTED, SORT_NORMAL, 0, 1);
 			return (free_options(result), 0);
 		}
@@ -260,13 +288,16 @@
 		print(STDERR_FILENO, NULL, P_RESET);
 
 		for (int i = 0; i < result->argc; ++i) {
-			if (has_option(result, 'n', 0)) {
-				if (has_option(result, 'f', 0))	ret = delete_export_function(result->argv[i]);
-				else							ret = delete_export(result->argv[i]);
-			} else {
-				if (has_option(result, 'f', 0))	ret = add_export_function(result->argv[i]);
-				else							ret = add_export(result->argv[i]);
-			}
+			int failed = 0;
+			int functions = has_option(result, 'f', 0);
+
+			int remove = has_option(result, 'n', 0);
+
+			if (remove && functions)	failed = delete_export_function(result->argv[i]);
+			else if (remove)			failed = delete_export(result->argv[i]);
+			else if (functions)			failed = add_export_function(result->argv[i]);
+			else						failed = add_export(result->argv[i]);
+			if (failed) ret = 1;
 		}
 
 		print(STDERR_FILENO, NULL, P_PRINT);

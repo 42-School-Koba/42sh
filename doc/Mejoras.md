@@ -15,6 +15,19 @@ $ 42sh -c "$(printf '$(%.0s' {1..1200})"
 42sh: -c: line 1: syntax error: nesting too deep
 ```
 
+## Recursión infinita de funciones, `eval` y `.`
+
+**bash:** sin `FUNCNEST`, una función que se llama a sí misma sin fin gasta la pila de C hasta morir con `SIGSEGV`. Lo mismo pasa con un fichero que se lee a sí mismo con `.` (hacia los 3900 niveles) y con un `eval` que se evalúa a sí mismo: `EVALNEST_MAX` y `SOURCENEST_MAX` existen en el código de bash pero vienen desactivados.
+
+**42sh:** antes de cada llamada, `eval` o `.` mira cuánta pila de C lleva gastada, comparando la dirección actual con la de `main`. Si pasa de tres cuartos del límite (`RLIMIT_STACK`, o 8 MiB si no tiene), no anida más: da el mensaje de bash con la profundidad alcanzada y descarta la orden, como cuando se pasa de `FUNCNEST`, y el shell sigue vivo. No hay un tope fijo: un script que en bash recursa 5000 niveles sin caerse también funciona aquí. Una guarda de pila y no un contador, porque lo que gasta cada nivel depende de lo que hay en medio: un `.` con su parser gasta unas diez veces más que una llamada simple (sin guarda, 42sh se caía hacia los 870 `.` anidados), y ASan multiplica el gasto por tres. `FUNCNEST` sigue mandando si es menor.
+
+```
+$ 42sh -c 'f() { f; }; f'
+environment: line 1: f: maximum function nesting level exceeded (10081)
+$ 42sh -c 'a="eval \"\$a\""; eval "$a"'
+42sh: line 1: eval: maximum eval nesting level exceeded (5617)
+```
+
 ## Caracteres multibyte en las opciones no válidas
 
 **bash:** al rechazar una opción que es un carácter multibyte, solo copia su primer byte, y el mensaje queda con un byte suelto: `cd: -\303: invalid option`.
@@ -44,7 +57,6 @@ $ 42sh -c "$(printf '$(%.0s' {1..1200})"
 Están en el plan de trabajo. Se describirán aquí al hacerlas:
 
 - **Historial con varias sesiones abiertas.** bash pierde o intercala entradas cuando varias sesiones escriben el mismo fichero. 42sh escribirá con bloqueo y reemplazo atómico, y mezclará las entradas de todas las sesiones por orden de marca de tiempo.
-- **Recursión de funciones.** Sin `FUNCNEST`, bash muere con `SIGSEGV` ante una recursión infinita. 42sh tendrá un tope propio con el mensaje de bash.
 
 ## Redirigir al descriptor del script
 

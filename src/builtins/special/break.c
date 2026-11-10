@@ -1,6 +1,7 @@
 #pragma region "Includes"
 
 	#include "internal/shell.h"
+	#include "executor/executor.h"
 	#include "utils/utils.h"
 	#include "utils/getopt.h"
 
@@ -88,16 +89,14 @@
 			{NULL, 0, 0}
 		};
 
-		t_parse_result *result = parse_options(argc, argv, "", NULL, long_opts, "break [n]", IGNORE_OFF);
+		t_parse_result *result = parse_options(argc, argv, NULL, NULL, long_opts, "break [n]", IGNORE_OFF);
 		if (!result) return (free_options(result), (shell.error == E_OPT_MAX || shell.error == E_OPT_INVALID || shell.error == E_OPT_NO_ARGUMENT) ? 2 : 1);
 
 		if (find_long_option(result, "help"))		return (free_options(result), bt_break_help(HELP_NORMAL, 0));
 		if (find_long_option(result, "version"))	return (free_options(result), version());
 
 
-		int ret = 0;
-
-
+		int ret = executor_loop_control("break", result->argc, result->argv, 0);
 		return (free_options(result), ret);
 	}
 

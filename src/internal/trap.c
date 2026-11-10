@@ -214,6 +214,26 @@
 
 #pragma endregion
 
+#pragma region "Functions"
+
+	// Quita la orden de una trampa sin tocar las señales y la devuelve, para las que una función
+	// no ve (DEBUG, RETURN y ERR). NULL si no había
+	char *trap_take(int index) {
+		char *command = g_traps[index];
+
+		g_traps[index] = NULL;
+		return (command);
+	}
+
+	// Devuelve lo que quitó trap_take, salvo que entretanto se haya puesto otra, como bash
+	void trap_give(int index, char *command) {
+		if (!command) return;
+		if (g_traps[index])	free(command);
+		else				g_traps[index] = command;
+	}
+
+#pragma endregion
+
 #pragma region "Child"
 
 	// Un subshell vuelve a la acción por defecto de las trampas que no ignoran la señal, como

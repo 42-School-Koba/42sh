@@ -1,0 +1,536 @@
+#pragma region "Includes"
+
+	#include "executor/executor.h"
+	#include "executor/function.h"
+	#include "parser/parser.h"
+	#include "terminal/input.h"
+	#include "internal/shell.h"
+	#include "internal/trap.h"
+	#include "utils/utils.h"
+
+	#include <ctype.h>
+	#include <limits.h>
+	#include <stdio.h>
+	#include <string.h>
+	#include <sys/resource.h>
+
+#pragma endregion
+
+#pragma region "Table"
+
+	#pragma region "Hash"
+
+		static unsigned int function_hash(const char *name) {
+			unsigned int hash = 5381;
+
+			while (*name) hash = hash * 33 + (unsigned char)*name++;
+			return (hash % HASH_SIZE);
+		}
+
+	#pragma endregion
+
+	#pragma region "Free"
+
+		static void function_free(t_function *function) {
+			if (!function) return;
+
+			free(function->name);
+			free(function->source);
+			node_free(function->body);
+			free(function);
+		}
+
+		// Sale de la tabla. Si alguna llamada la está ejecutando, la libera la última al terminar
+		static void function_detach(t_function *function) {
+			function->removed = 1;
+			function->next = NULL;
+			if (!function->calls) function_free(function);
+		}
+
+	#pragma endregion
+
+	#pragma region "Find"
+
+		t_function *function_find(const char *name) {
+			if (!name) return (NULL);
+
+			for (t_function *function = shell.function[function_hash(name)]; function; function = function->next)
+				if (!strcmp(function->name, name)) return (function);
+			return (NULL);
+		}
+
+	#pragma endregion
+
+	#pragma region "Unset"
+
+		// Devuelve 1 si no existía
+		int function_unset(const char *name) {
+			t_function **link = &shell.function[function_hash(name)];
+
+			for (; *link; link = &(*link)->next) {
+				t_function *function = *link;
+				if (strcmp(function->name, name)) continue;
+				*link = function->next;
+				function_detach(function);
+				return (0);
+			}
+			return (1);
+		}
+
+	#pragma endregion
+
+	#pragma region "Define"
+
+		// El cuerpo es el compuesto de la definición, con sus redirecciones. Una redefinición
+		// conserva export -f, como en bash
+		void function_define(const char *name, const t_node *body) {
+			t_function *function = calloc(1, sizeof(t_function));
+			if (!function) {
+				error_print("%s: cannot allocate memory", name);
+				return;
+			}
+
+			function->name = ft_strdup(name);
+			function->source = ft_strdup(parser_source_name());
+			function->body = node_clone(body);
+			function->line = body->line;
+			if (!function->name || !function->source) {
+				function_free(function);
+				error_print("%s: cannot allocate memory", name);
+				return;
+			}
+
+			t_function *old = function_find(name);
+			if (old) {
+				function->exported = old->exported;
+				function_unset(name);
+			}
+
+			unsigned int hash = function_hash(name);
+			function->next = shell.function[hash];
+			shell.function[hash] = function;
+		}
+
+	#pragma endregion
+
+	#pragma region "Sorted"
+
+		// Todas las funciones por orden alfabético, para declare -f y -F. El array es de quien llama
+		t_function **functions_sorted(int *count) {
+			int total = 0;
+
+			for (int i = 0; i < HASH_SIZE; ++i)
+				for (t_function *function = shell.function[i]; function; function = function->next) total++;
+
+			t_function **array = calloc(total + 1, sizeof(t_function *));
+			if (!array) return (*count = 0, NULL);
+
+			int n = 0;
+			for (int i = 0; i < HASH_SIZE; ++i)
+				for (t_function *function = shell.function[i]; function; function = function->next) array[n++] = function;
+
+			// Inserción: suele haber pocas
+			for (int i = 1; i < n; ++i) {
+				t_function *current = array[i];
+				int j = i - 1;
+				for (; j >= 0 && strcmp(array[j]->name, current->name) > 0; --j) array[j + 1] = array[j];
+				array[j + 1] = current;
+			}
+
+			*count = n;
+			return (array);
+		}
+
+	#pragma endregion
+
+	#pragma region "Clear"
+
+		void functions_clear(void) {
+			for (int i = 0; i < HASH_SIZE; ++i) {
+				t_function *function = shell.function[i];
+				shell.function[i] = NULL;
+				while (function) {
+					t_function *next = function->next;
+					function_detach(function);
+					function = next;
+				}
+			}
+		}
+
+	#pragma endregion
+
+#pragma endregion
+
+#pragma region "Environment"
+
+	#define EXPORT_PREFIX	"BASH_FUNC_"
+	#define EXPORT_SUFFIX	"%%"
+
+	#pragma region "Export"
+
+		// export -f: cada función exportada va al entorno de los hijos como BASH_FUNC_nombre%%,
+		// con el formato de bash, así un bash hijo también la recibe. Se añaden al final del
+		// array, que se agranda. Devuelve el array, o NULL sin memoria (y lo libera)
+		char **functions_environment(char **envp) {
+			if (!envp) return (NULL);
+
+			int count = 0;
+			while (envp[count]) count++;
+
+			for (int i = 0; i < HASH_SIZE; ++i) {
+				for (t_function *function = shell.function[i]; function; function = function->next) {
+					if (!function->exported) continue;
+
+					char *text = function_export_text(function->body);
+					char *entry = ft_strjoin_sep(EXPORT_PREFIX, function->name, EXPORT_SUFFIX "=", J_FREE_NONE);
+					if (entry) entry = ft_strjoin(entry, text, J_FREE_VAL_1);
+					free(text);
+
+					char **grown = realloc(envp, (count + 2) * sizeof(char *));
+					if (!entry || !grown) {
+						free(entry);
+						array_free((grown) ? grown : envp);
+						return (NULL);
+					}
+					envp = grown;
+					envp[count++] = entry;
+					envp[count] = NULL;
+				}
+			}
+			return (envp);
+		}
+
+	#pragma endregion
+
+	#pragma region "Import"
+
+		// Una sola definición con ese nombre, como bash desde shellshock: si el texto trae algo
+		// más que la función, no se importa y no se ejecuta nada
+		static void function_import(const char *name, const char *value) {
+			char prefix[4096];
+			snprintf(prefix, sizeof(prefix), "%s: %s", shell.name, name);
+
+			char *text = ft_strjoin_sep(name, " ", value, J_FREE_NONE);
+			if (!text) return;
+			// Como bash, las líneas de una función importada empiezan en 0: la primera no tiene número
+			t_node *node = parse_first_command(text, prefix, 0);
+			free(text);
+
+			t_node *definition = node;
+			while (definition && definition->type == NODE_LIST && !definition->redirs && definition->list.items
+				&& !definition->list.items->next && !definition->list.items->background)
+				definition = definition->list.items->node;
+
+			int valid = (definition && definition->type == NODE_FUNCTION && !strcmp(definition->function.name, name));
+			if (definition && !valid) dprintf(STDERR_FILENO, "%s: warning: %s: ignoring function definition attempt\n", shell.name, name);
+			if (!valid) {
+				dprintf(STDERR_FILENO, "%s: error importing function definition for `%s'\n", shell.name, name);
+				node_free(node);
+				return;
+			}
+
+			function_define(name, definition->function.body);
+			node_free(node);
+
+			t_function *function = function_find(name);
+			if (!function) return;
+			function->exported = 1;
+			char *source = ft_strdup("environment");
+			if (source) {
+				free(function->source);
+				function->source = source;
+			}
+		}
+
+		// Al arrancar: BASH_FUNC_nombre%%=() { ... } en el entorno
+		void functions_import(const char **envp) {
+			const size_t prefix_len = strlen(EXPORT_PREFIX);
+
+			for (int i = 0; envp && envp[i]; ++i) {
+				if (strncmp(envp[i], EXPORT_PREFIX, prefix_len)) continue;
+
+				const char *name = envp[i] + prefix_len;
+				const char *end = strstr(name, EXPORT_SUFFIX "=");
+				if (!end || end == name) continue;
+
+				const char *value = end + strlen(EXPORT_SUFFIX "=");
+				if (strncmp(value, "() {", 4)) continue;
+
+				char *function_name = ft_strndup(name, end - name);
+				if (!function_name) continue;
+				if (!strchr(function_name, '/') && !strchr(function_name, '=')) function_import(function_name, value);
+				free(function_name);
+			}
+		}
+
+	#pragma endregion
+
+#pragma endregion
+
+#pragma region "Call"
+
+	#pragma region "Nest Limit"
+
+		// FUNCNEST, si es un número positivo, o 0 sin límite: el tope de verdad es la guarda de pila
+		int function_nest_limit(void) {
+			const char *value = variable_scalar_get(shell.env, "FUNCNEST");
+			if (!value || !*value) return (0);
+
+			long limit = 0;
+			for (const char *c = value; *c; ++c) {
+				if (!isdigit((unsigned char)*c)) return (0);
+				limit = limit * 10 + (*c - '0');
+				if (limit > INT_MAX) return (0);
+			}
+			return ((int)limit);
+		}
+
+	#pragma endregion
+
+	#pragma region "Stack Guard"
+
+		// Además del tope de llamadas, la pila de verdad: una función, un eval o un . anidados
+		// gastan pila de C distinta según su cuerpo (un . con su parser gasta unas diez veces
+		// más que una llamada simple), y bash se cae con SIGSEGV. Si ya se han gastado tres
+		// cuartos del límite de la pila (8 MiB si no tiene), no se anida más
+		int executor_stack_exhausted(void) {
+			static size_t	budget;
+			char			*here = __builtin_frame_address(0);
+
+			if (!budget) {
+				struct rlimit	limit;
+				size_t			size = 8 * 1024 * 1024;
+
+				if (!getrlimit(RLIMIT_STACK, &limit) && limit.rlim_cur != RLIM_INFINITY && limit.rlim_cur < size) size = limit.rlim_cur;
+				budget = size / 4 * 3;
+			}
+			if (!shell.stack_base || here > shell.stack_base) return (0);
+			return ((size_t)(shell.stack_base - here) > budget);
+		}
+
+	#pragma endregion
+
+	#pragma region "Traps"
+
+		static const int g_hidden_traps[CALL_HIDDEN_TRAPS] = {TRAP_DEBUG, TRAP_RETURN, TRAP_ERR};
+
+		// Como bash, una función no ve DEBUG ni RETURN sin set -T, ni ERR sin set -E. Al volver
+		// se restauran, salvo que la función haya puesto otra
+		static void traps_hide(t_call *call) {
+			for (int i = 0; i < CALL_HIDDEN_TRAPS; ++i) {
+				int index = g_hidden_traps[i];
+				int inherit = shell.options.functrace;
+				if (index == TRAP_ERR) inherit = shell.options.errtrace;
+				if (!inherit) call->hidden[i] = trap_take(index);
+			}
+		}
+
+		static void traps_unhide(t_call *call) {
+			for (int i = 0; i < CALL_HIDDEN_TRAPS; ++i) {
+				trap_give(g_hidden_traps[i], call->hidden[i]);
+				call->hidden[i] = NULL;
+			}
+		}
+
+	#pragma endregion
+
+	#pragma region "Options"
+
+		// local -: las opciones de set (no las de shopt) vuelven a como estaban al terminar la
+		// función, como en bash. Una segunda vez no cambia lo guardado
+		int function_save_options(void) {
+			if (!shell.call) return (1);
+			if (shell.call->saved_options) return (0);
+
+			int count = 0;
+			int type = 0;
+			while (option_name(count, &type)) count++;
+
+			shell.call->saved_options = calloc(count + 1, sizeof(int));
+			if (!shell.call->saved_options) return (1);
+			for (int i = 0; i < count; ++i) {
+				const char *name = option_name(i, &type);
+				shell.call->saved_options[i] = (type == O_SET) ? option_get(name) : -1;
+			}
+			return (0);
+		}
+
+		static void options_restore(t_call *call) {
+			if (!call->saved_options) return;
+
+			int type = 0;
+			for (int i = 0; option_name(i, &type); ++i) {
+				const char *name = option_name(i, &type);
+				int saved = call->saved_options[i];
+				if (type == O_SET && saved >= 0 && option_get(name) != saved) option_set(name, saved, O_SET);
+			}
+			free(call->saved_options);
+			call->saved_options = NULL;
+		}
+
+	#pragma endregion
+
+	#pragma region "End"
+
+		// Deshace la llamada: el entorno de la función, los bucles y las trampas de quien llamó.
+		// También desde la pila de limpieza, si un hijo sale en mitad de la función
+		static void call_end(t_call *call) {
+			t_env *env = call->env;
+
+			if (shell.env == env) shell.env = env->parent;
+			positional_params_clear(env);
+			variable_clear_table(env->variable);
+			free(env);
+			call->env = NULL;
+
+			shell.call = call->outer;
+			shell.call_depth--;
+			shell.loop_level = call->loop_level;
+			traps_unhide(call);
+			options_restore(call);
+
+			t_function *function = call->function;
+			function->calls--;
+			if (function->removed && !function->calls) function_free(function);
+		}
+
+		static void call_release(void *data) {
+			call_end(data);
+		}
+
+	#pragma endregion
+
+	#pragma region "Begin"
+
+		// Un entorno nuevo con los parámetros posicionales. $0 no cambia
+		static t_env *call_env(int argc, char **argv) {
+			t_env *env = calloc(1, sizeof(t_env));
+			if (!env) return (NULL);
+
+			env->sourced = SRC_FUNCTION;
+			env->parent = shell.env;
+			env->argv0 = shell.env->argv0;
+			env->optpos = 1;
+			if (positional_params_set(env, argc - 1, argv + 1)) {
+				free(env);
+				return (NULL);
+			}
+			return (env);
+		}
+
+	#pragma endregion
+
+	// Ejecuta la función con argv como parámetros posicionales. Pasar de FUNCNEST, o quedarse sin
+	// pila (bash se caería), descarta la orden en curso, en el nivel más cercano (eval, . o la entrada), como el
+	// jump_to_top_level (DISCARD) de bash. Devuelve el código de salida
+	int function_call(t_function *function, int argc, char **argv) {
+		int limit = function_nest_limit();
+		int over_limit = (limit > 0 && shell.call_depth >= limit);
+		if (over_limit || executor_stack_exhausted()) {
+			if (!over_limit) limit = shell.call_depth;
+			error_print("%s: maximum function nesting level exceeded (%d)", argv[0], limit);
+			shell.discard = DISCARD_COMMAND;
+			return (1);
+		}
+
+		t_call call;
+		memset(&call, 0, sizeof(t_call));
+		call.env = call_env(argc, argv);
+		if (!call.env) {
+			error_print("%s: cannot allocate memory", argv[0]);
+			return (1);
+		}
+
+		call.function = function;
+		call.parser = parser_active();
+		call.line = shell.lineno;
+		call.loop_level = shell.loop_level;
+		call.outer = shell.call;
+		function->calls++;
+		traps_hide(&call);
+
+		shell.env = call.env;
+		shell.call = &call;
+		shell.call_depth++;
+		shell.loop_level = 0;
+		cleanup_push(&call.cleanup, call_release, &call);
+
+		// Con set -T, la trampa DEBUG también salta al entrar, como en bash
+		trap_run_debug();
+		execute(function->body);
+
+		// return termina aquí. La trampa RETURN va antes de salir de la función, con su $?
+		shell.returning = 0;
+		int exit_code = shell.exit_code;
+		if (!executor_stopped()) trap_run_return();
+		shell.exit_code = exit_code;
+
+		cleanup_pop(&call.cleanup);
+		call_end(&call);
+		return (exit_code);
+	}
+
+	#pragma region "Messages"
+
+		// Los errores dentro de una función llevan el fichero donde se definió, mientras no se
+		// haya empezado a leer otro (un . dentro de la función)
+		const void *function_call_parser(void) {
+			if (!shell.call) return (NULL);
+			return (shell.call->parser);
+		}
+
+		const char *function_call_source(void) {
+			if (!shell.call) return (NULL);
+			return (shell.call->function->source);
+		}
+
+
+
+	#pragma endregion
+
+#pragma endregion
+
+#pragma region "Stack"
+
+	// FUNCNAME, BASH_SOURCE y BASH_LINENO se calculan al leerlos, con la pila de llamadas: el 0
+	// es la llamada más interna. En un script, al fondo están main, el script y 0, como en bash.
+	// Fuera de una función, FUNCNAME no existe y los otros dos solo tienen el fondo
+
+	static int script_bottom(void) {
+		return (shell.mode == MD_FILE && shell.startup.script);
+	}
+
+	int function_stack_count(const char *key) {
+		int bottom = script_bottom();
+
+		if (!strcmp(key, "FUNCNAME")) {
+			if (!shell.call_depth) return (0);
+			return (shell.call_depth + bottom);
+		}
+		if (!strcmp(key, "BASH_SOURCE") || !strcmp(key, "BASH_LINENO")) return (shell.call_depth + bottom);
+		return (-1);
+	}
+
+	char *function_stack_get(const char *key, int index) {
+		static char number[32];
+		int count = function_stack_count(key);
+
+		if (count < 0 || index < 0 || index >= count) return (NULL);
+
+		const t_call *call = shell.call;
+		for (int i = 0; i < index && call; ++i) call = call->outer;
+
+		if (!strcmp(key, "FUNCNAME")) {
+			if (!call) return ("main");
+			return (call->function->name);
+		}
+		if (!strcmp(key, "BASH_SOURCE")) {
+			if (!call) return ((char *)shell.startup.script);
+			return (call->function->source);
+		}
+
+		snprintf(number, sizeof(number), "%d", (call) ? call->line : 0);
+		return (number);
+	}
+
+#pragma endregion

@@ -324,6 +324,7 @@
 				else if (WIFCONTINUED(status))	process->state = PROCESS_RUNNING;
 				else							process->state = PROCESS_DONE;
 				if (!WIFCONTINUED(status)) process->status = status;
+				if (process->state == PROCESS_DONE) coproc_reaped(pid);
 				job->notified = 0;
 				// Uno que se detiene en segundo plano pasa a ser el actual, como en bash
 				if (WIFSTOPPED(status) && !job->foreground && job_is_stopped(job)) reset_current();

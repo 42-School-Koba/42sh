@@ -53,3 +53,24 @@ echo hola >&255
 exec 255>&-
 cat f
 echo sigue
+
+@ mejora: una recursión infinita de funciones, . o eval da un error en vez de agotar la pila
+f() { f; }
+f 2>/dev/null
+echo vivo $?
+echo '. ./propio' > propio
+. ./propio 2>/dev/null
+echo vivo $?
+a='eval "$a"'
+eval "$a" 2>/dev/null
+echo vivo $?
+@@
+rc: 0
+--- stdout
+vivo 1
+vivo 1
+vivo 1
+--- stderr
+--- ficheros
+== ./propio
+. ./propio

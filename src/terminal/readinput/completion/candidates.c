@@ -2,6 +2,7 @@
 
 	#include "terminal/readinput/completion.h"
 	#include "internal/shell.h"
+	#include "executor/function.h"
 	#include "utils/utils.h"
 
 	#include <ctype.h>
@@ -172,7 +173,7 @@
 
 		static void add_functions(t_matches *matches, const char *prefix) {
 			for (int i = 0; i < HASH_SIZE; ++i)
-				for (t_hash *function = shell.function[i]; function; function = function->next) add_if_prefix(matches, function->name, prefix, 0);
+				for (t_function *function = shell.function[i]; function; function = function->next) add_if_prefix(matches, function->name, prefix, 0);
 		}
 
 		static void add_hashed(t_matches *matches, const char *prefix) {

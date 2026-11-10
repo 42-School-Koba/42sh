@@ -3,6 +3,7 @@
 	#include "terminal/terminal.h"
 	#include "terminal/readinput/history.h"
 	#include "internal/shell.h"
+	#include "executor/function.h"
 	#include "utils/utils.h"
 
 	#include <stdio.h>
@@ -18,9 +19,12 @@
 	#pragma region "Specials"
 
 		char *specials_get(t_env *env, const char *key) {
-			if (!env || !key || env->sourced != SRC_SHELL) return (NULL);
+			if (!env || !key) return (NULL);
 
 			static char special[4096];
+
+			// FUNCNAME, BASH_SOURCE y BASH_LINENO salen de la pila de llamadas: sin índice, el 0
+			if (function_stack_count(key) > 0) return (function_stack_get(key, 0));
 
 			if (!strcmp(key, "DIRSTACK")) {
 				return (shell.dirs.cwd);
@@ -49,7 +53,7 @@
 		}
 
 		void specials_set(t_env *env, const char *key, const char *value) {
-			if (!env || !key || env->sourced != SRC_SHELL) return;
+			if (!env || !key) return;
 
 			// History
 			if (!strcmp(key, "42_HISTFILE"))		history_file_set(value);
@@ -64,7 +68,7 @@
 		}
 
 		void specials_unset(t_env *env, const char *key) {
-			if (!env || !key || env->sourced != SRC_SHELL) return;
+			if (!env || !key) return;
 
 			// History
 			if (!strcmp(key, "42_HISTFILE"))		history_file_set(NULL);
@@ -118,6 +122,16 @@
 			}
 
 			return (ret);
+		}
+
+	#pragma endregion
+
+	#pragma region "Global"
+
+		// El entorno global, al fondo de la cadena de las funciones
+		t_env *variable_global_env(t_env *env) {
+			while (env && env->parent) env = env->parent;
+			return (env);
 		}
 
 	#pragma endregion
@@ -264,7 +278,8 @@
 				t_var *var = (local) ? NULL : variable_get(env, key, 1);
 				if (shell.error) return (1);
 
-				// If not found or local, search only in current environment
+				// Sin local, una variable nueva va al entorno global, como en bash. Con local, al actual
+				if (!var && !local) env = variable_global_env(env);
 				if (!var) {
 					t_var *local_var = env->variable[hash_index(key)];
 					while (local_var) {
@@ -340,6 +355,7 @@
 			char *variable_array_get(t_env *env, const char *key, int index) {
 				if (!env || !key)	return (NULL);
 				if (index < 0)		return (shell.error = E_VAR_INVALID_INDEX, NULL);
+				if (function_stack_count(key) > 0) return (function_stack_get(key, index));
 
 				t_var *var = variable_get(env, key, 1);
 				if (!var) return (NULL);
@@ -374,7 +390,8 @@
 				t_var *var = (local) ? NULL : variable_get(env, key, 1);
 				if (shell.error) return (1);
 
-				// If not found or local, search only in current environment
+				// Sin local, una variable nueva va al entorno global, como en bash. Con local, al actual
+				if (!var && !local) env = variable_global_env(env);
 				if (!var) {
 					t_var *local_var = env->variable[hash_index(key)];
 					while (local_var) {
@@ -658,7 +675,8 @@
 				t_var *var = (local) ? NULL : variable_get(env, key, 1);
 				if (shell.error) return (1);
 
-				// If not found or local, search only in current environment
+				// Sin local, una variable nueva va al entorno global, como en bash. Con local, al actual
+				if (!var && !local) env = variable_global_env(env);
 				if (!var) {
 					t_var *local_var = env->variable[hash_index(key)];
 					while (local_var) {
@@ -899,7 +917,8 @@
 				t_var *var = (local) ? NULL : variable_get(env, key, 1);
 				if (shell.error) return (1);
 
-				// If not found or local, search only in current environment
+				// Sin local, una variable nueva va al entorno global, como en bash. Con local, al actual
+				if (!var && !local) env = variable_global_env(env);
 				if (!var) {
 					t_var *local_var = env->variable[hash_index(key)];
 					while (local_var) {
@@ -998,7 +1017,10 @@
 				for (int i = 0; i < HASH_SIZE; ++i) {
 					t_var *var = e->variable[i];
 					while (var) {
-						if (var->flags & VAR_EXPORTED && !(var->flags & (VAR_ARRAY | VAR_ASSOCIATIVE)) && var->data.scalar) {
+						// Todas se apuntan, también las que no se exportan: una local sin exportar
+						// tapa a la global del mismo nombre, como en bash
+						int exported = (var->flags & VAR_EXPORTED && !(var->flags & (VAR_ARRAY | VAR_ASSOCIATIVE)) && var->data.scalar);
+						{
 
 							// Check if already in hash
 							int hash = hash_index(var->key);
@@ -1021,17 +1043,18 @@
 									return (shell.error = E_NO_MEMORY, NULL);
 								}
 								entry->key = ft_strdup(var->key);
-								entry->data.scalar = ft_strjoin_sep(var->key, "=", var->data.scalar, J_FREE_NONE);
+								entry->data.scalar = NULL;
+								if (exported) entry->data.scalar = ft_strjoin_sep(var->key, "=", var->data.scalar, J_FREE_NONE);
 								entry->flags = VAR_NONE;
 								entry->next = seen[hash];
 								seen[hash] = entry;
 
-								if (!entry->key || !entry->data.scalar) {
+								if (!entry->key || (exported && !entry->data.scalar)) {
 									variable_clear_table(seen);
 									return (shell.error = E_NO_MEMORY, NULL);
 								}
 
-								count++;
+								if (exported) count++;
 							}
 						}
 						var = var->next;
@@ -1051,7 +1074,7 @@
 			for (int i = 0; i < HASH_SIZE; ++i) {
 				t_var *entry = seen[i];
 				while (entry) {
-					array[index++] = entry->data.scalar;
+					if (entry->data.scalar) array[index++] = entry->data.scalar;
 					t_var *next = entry->next;
 					free(entry->key);
 					free(entry);
@@ -1059,6 +1082,10 @@
 				}
 			}
 			array[index] = NULL;
+
+			// Y las funciones de export -f
+			array = functions_environment(array);
+			if (!array) return (shell.error = E_NO_MEMORY, NULL);
 
 			return (array);
 		}
@@ -1082,7 +1109,7 @@
 				if (var->flags & VAR_READONLY)			var_type[j++] = 'r';
 				if (var->flags & VAR_EXPORTED)			var_type[j++] = 'x';
 				if (j == 1)								var_type[j++] = '-';
-				while (j < 6)							var_type[j++] = ' ';
+				var_type[j++] = ' ';
 				var_type[j] = '\0';
 
 				if (reuse) {
@@ -1125,13 +1152,26 @@
 
 		#pragma endregion
 
+		#pragma region "Compare"
+
+			static int compare_keys(const void *a, const void *b) {
+				return (strcmp((*(t_var *const *)a)->key, (*(t_var *const *)b)->key));
+			}
+
+			static int compare_keys_reverse(const void *a, const void *b) {
+				return (compare_keys(b, a));
+			}
+
+		#pragma endregion
+
 		#pragma region "Print"
 
 			void variable_print(t_env *env, unsigned int type, int sort, int local, int reuse) {
 				if (!env) return;
 
 				shell.error = 0;
-				if (local) env->parent = NULL;
+				// local: solo las del entorno actual, sin romper la cadena
+				t_env *last = (local) ? env : NULL;
 
 				// First pass: count total variables
 				int count = 0;
@@ -1144,6 +1184,7 @@
 							var = var->next;
 						}
 					}
+					if (current == last) break;
 					current = current->parent;
 				}
 				if (!count) return;
@@ -1167,6 +1208,7 @@
 							var = var->next;
 						}
 					}
+					if (current == last) break;
 					current = current->parent;
 				}
 				if (!count) {
@@ -1183,6 +1225,9 @@
 					return;
 				}
 
+				// Por nombre, antes de dar formato: el texto empieza por "declare" y sus atributos
+				if (sort) qsort(seen, count, sizeof(t_var *), (sort == SORT_REVERSE) ? compare_keys_reverse : compare_keys);
+
 				// Third pass: format variables
 				int i = 0;
 				for (int j = 0; j < count; ++j) {
@@ -1195,8 +1240,6 @@
 				}
 				array[i] = NULL;
 
-				// Sort
-				if (sort) array_nsort(array, sort, 13);
 
 				// Print
 				if (array && array[0]) {
@@ -1410,8 +1453,9 @@
 		default_add(env,		"PPID",				ft_itoa(shell.parent_pid),		VAR_INTEGER,				1, 1);		//	Update var when expanded (parent_pid) VAR_READONLY
 
 		// Terminal
-		default_add(env,		"COLUMNS",			ft_itoa(terminal.cols),			VAR_INTEGER,				1, 1);		//	Update var when expanded (terminal_columns)
-		default_add(env,		"LINES",			ft_itoa(terminal.rows),			VAR_INTEGER,				1, 1);		//	Update var when expanded (terminal_rows)
+		// Las del entorno mandan, y sin terminal no hay tamaño que poner, como en bash
+		if (terminal.cols > 0) default_add(env,	"COLUMNS",	ft_itoa(terminal.cols),			VAR_INTEGER,				0, 1);
+		if (terminal.rows > 0) default_add(env,	"LINES",	ft_itoa(terminal.rows),			VAR_INTEGER,				0, 1);
 		default_add(env,		"SECONDS",			"0",							VAR_NONE,					1, 0);		//	Can be modified, but expand dinamic value
 		default_add(env,		"EPOCHSECONDS",		ft_itoa(shell.epoch_seconds),	VAR_READONLY | VAR_INTEGER,	1, 1);		//	Update everytime (even with env)
 		default_add(env,		"EPOCHREALTIME",	ft_itoa(shell.epoch_realtime),	VAR_READONLY | VAR_INTEGER,	1, 1);		//	Update everytime (even with env)

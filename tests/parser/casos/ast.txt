@@ -338,7 +338,7 @@ if
   redir > f
 
 @ ast: while y until
-while ls a; do ls b; done; until ls c; do ls d; done
+while ls a; do ls b; done; until cd .; do ls d; done
 @@
 list
   item
@@ -355,8 +355,8 @@ list
     until
       condition
         simple
-          word ls
-          word c
+          word cd
+          word .
       body
         simple
           word ls
@@ -495,7 +495,7 @@ uno
 A
 dos
 B
-while : <<C
+while false <<C
 x
 C
 do ls; done
@@ -513,7 +513,7 @@ group
 while
   condition
     simple
-      word :
+      word false
       redir << C (expand) x\n
   body
     simple

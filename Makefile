@@ -96,10 +96,14 @@ SRCS	=	main.c											\
 			parser/parser/substitution.c					\
 															\
 			executor/assign.c								\
+			executor/compound.c								\
+			executor/coproc.c								\
 			executor/execute.c								\
+			executor/function.c								\
 			executor/jobcontrol.c							\
 			executor/jobs.c									\
 			executor/pipeline.c								\
+			executor/print.c								\
 			executor/process.c								\
 			executor/redirect.c								\
 			executor/saved.c								\

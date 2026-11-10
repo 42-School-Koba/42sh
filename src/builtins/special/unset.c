@@ -1,6 +1,7 @@
 #pragma region "Includes"
 
 	#include "internal/shell.h"
+	#include "executor/function.h"
 	#include "utils/utils.h"
 	#include "utils/getopt.h"
 
@@ -88,14 +89,23 @@
 
 #pragma region "Delete"
 
-	static int delete_variable(char *arg) {
+	// Sin -v ni -f, si no hay ninguna variable con ese nombre se borra la función, como en bash
+	static int delete_variable(char *arg, int only_variable) {
 		if (!arg) return (0);
 
 		t_var *var = variable_get(shell.env, arg, 1);
 		if (var && var->flags & VAR_READONLY) {
 			error_print("unset: %s: cannot unset: readonly variable", arg);
 			return (1);
-		} else variable_unset(shell.env, arg, 1);
+		}
+		// Una local de la propia función queda declarada y vacía, y sigue tapando a la de fuera
+		if (var && shell.env->parent && var != variable_get(shell.env->parent, arg, 1) && !(var->flags & (VAR_ARRAY | VAR_ASSOCIATIVE))) {
+			free(var->data.scalar);
+			var->data.scalar = NULL;
+			return (0);
+		}
+		if (var)					variable_unset(shell.env, arg, 1);
+		else if (!only_variable)	function_unset(arg);
 
 		return (0);
 	}
@@ -103,6 +113,7 @@
 	static int delete_function(char *arg) {
 		if (!arg) return (0);
 
+		function_unset(arg);
 		return (0);
 	}
 
@@ -117,7 +128,7 @@
 			{NULL, 0, 0}
 		};
 
-		t_parse_result *result = parse_options(argc, argv, "vn", NULL, long_opts, "unset [-f] [-v] [-n] [name ...]", IGNORE_OFF);
+		t_parse_result *result = parse_options(argc, argv, "fvn", NULL, long_opts, "unset [-f] [-v] [-n] [name ...]", IGNORE_OFF);
 		if (!result) return (free_options(result), (shell.error == E_OPT_MAX || shell.error == E_OPT_INVALID || shell.error == E_OPT_NO_ARGUMENT) ? 2 : 1);
 
 		if (find_long_option(result, "help"))		return (free_options(result), bt_unset_help(HELP_NORMAL, 0));
@@ -127,15 +138,18 @@
 		int ret = 0;
 
 		if (has_option(result, 'f', 0) && has_option(result, 'v', 0)) {
-			print(STDERR_FILENO, ft_strjoin(error_prefix(), ": unset: cannot simultaneously unset a function and a variable", J_FREE_NONE), P_FREE_RESET_PRINT);
+			error_print("unset: cannot simultaneously unset a function and a variable");
 			return (free_options(result), 1);
 		}
 
 		print(STDERR_FILENO, NULL, P_RESET);
 
 		for (int i = 0; i < result->argc; ++i) {
-			if (has_option(result, 'f', 0))	ret = delete_function(result->argv[i]);
-			else							ret = delete_variable(result->argv[i]);
+			if (has_option(result, 'f', 0)) {
+				if (delete_function(result->argv[i])) ret = 1;
+			} else if (delete_variable(result->argv[i], has_option(result, 'v', 0))) {
+				ret = 1;
+			}
 		}
 
 		print(STDERR_FILENO, NULL, P_PRINT);

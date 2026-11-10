@@ -199,6 +199,13 @@
 					if (parser->outer || parser->source == SOURCE_ARGUMENT) return (count);
 					shell.discard = DISCARD_NONE;
 				}
+
+				// break, continue y return salen del eval o del . hacia el bucle, la función o el .
+				// que los espera. En la entrada principal no queda nadie que los espere
+				if (shell.breaking || shell.continuing || shell.returning) {
+					if (parser->outer) return (count);
+					shell.breaking = shell.continuing = shell.returning = 0;
+				}
 			}
 			return (count);
 		}
@@ -242,6 +249,28 @@
 			if (source == SOURCE_EVAL && shell.lineno > 0) first_line = shell.lineno;
 			if (!run_source(read_string_line, &string_source, source, NULL, first_line) && !shell.exit) shell.exit_code = 0;
 			return (shell.exit_code);
+		}
+
+	#pragma endregion
+
+	#pragma region "First Command"
+
+		// Analiza solo la primera orden de un texto y devuelve una copia, sin ejecutar nada. La
+		// usa la importación de funciones del entorno, como el SEVAL_ONECMD de bash. Los errores
+		// de sintaxis llevan delante el nombre dado. NULL si hay un error o no hay orden
+		t_node *parse_first_command(const char *text, const char *name, int first_line) {
+			t_string_source	string_source = { text, 0 };
+			t_parser		parser;
+			t_node			*node = NULL;
+
+			parser_init(&parser, read_string_line(&string_source), read_string_line, &string_source, SOURCE_FILE, name);
+			parser.lexer.line = first_line;
+			t_parse_status status = parser_next(&parser, &node);
+
+			t_node *copy = NULL;
+			if (status == PARSE_OK && node) copy = node_clone(node);
+			parser_free(&parser);
+			return (copy);
 		}
 
 	#pragma endregion

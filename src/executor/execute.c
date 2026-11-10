@@ -25,9 +25,15 @@
 		return (g_ignore_errors > 0);
 	}
 
-	// Se ha pedido salir del shell o descartar el resto de la orden, o Ctrl+C ha cortado la línea
+	// Las condiciones de if, while y until tampoco cuentan
+	void executor_ignore_errors(int delta) {
+		g_ignore_errors += delta;
+	}
+
+	// Se ha pedido salir del shell o descartar el resto de la orden, Ctrl+C ha cortado la línea,
+	// o break, continue o return están saliendo de un bucle, una función o un .
 	int executor_stopped(void) {
-		return (shell.exit || shell.discard || shell.interrupted);
+		return (shell.exit || shell.discard || shell.interrupted || shell.breaking || shell.continuing || shell.returning);
 	}
 
 #pragma endregion
@@ -56,10 +62,18 @@
 		if (traps_pending()) traps_run_pending();
 	}
 
-	// La trampa ERR, cuando un comando simple, un subshell o un pipeline fallan fuera de los
-	// sitios donde un fallo no cuenta
+	// La trampa ERR y set -e, cuando un comando simple, un subshell o un pipeline fallan fuera
+	// de los sitios donde un fallo no cuenta: las condiciones, la izquierda de && y || y detrás
+	// de !. Como bash, primero la trampa y después la salida
 	static void check_failure(void) {
-		if (shell.exit_code && !executor_ignoring_errors() && !executor_stopped()) trap_run_err();
+		if (!shell.exit_code || executor_ignoring_errors() || executor_stopped()) return;
+
+		int exit_code = shell.exit_code;
+		trap_run_err();
+		if (shell.options.errexit && !shell.exit) {
+			shell.exit_code = exit_code;
+			shell.exit = 1;
+		}
 	}
 
 #pragma endregion
@@ -250,6 +264,14 @@
 			case NODE_SIMPLE:		execute_simple_status(node);				break;
 			case NODE_SUBSHELL:		execute_subshell_status(node);				break;
 			case NODE_GROUP:		execute(node->compound.body);				break;
+			case NODE_IF:			execute_if(node);							break;
+			case NODE_WHILE:
+			case NODE_UNTIL:		execute_while(node);						break;
+			case NODE_FOR:			execute_for(node);							break;
+			case NODE_SELECT:		execute_select(node);						break;
+			case NODE_CASE:			execute_case(node);							break;
+			case NODE_FUNCTION:		execute_function_definition(node);			break;
+			case NODE_COPROC:		execute_coproc(node);						break;
 			default:				execute_not_implemented(node);				break;
 		}
 	}

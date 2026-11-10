@@ -2,6 +2,7 @@
 
 	#include "parser/parser.h"
 	#include "internal/shell.h"
+	#include "executor/function.h"
 	#include "terminal/terminal.h"
 
 	#include <stdio.h>
@@ -255,21 +256,70 @@
 
 #pragma endregion
 
-#pragma region "Runtime Prefix"
+#pragma region "Messages"
 
-	// Prefijo de los errores de ejecución, como en bash: "42sh: line N" con -c o stdin (o el
-	// $0 dado a -c, como en 42sh -c 'orden' nombre),
-	// "fichero: line N" en un script o en un fichero leído con . y solo "42sh" en modo
-	// interactivo. Un eval usa el de la entrada que lo llama
-	void parser_runtime_prefix(char *out, size_t size) {
-		const t_parser *parser = g_active;
+	#pragma region "Message Parser"
 
-		while (parser && parser->source == SOURCE_EVAL) parser = parser->outer;
+		// La entrada de la que son los mensajes: la del parser activo saltando los eval, salvo que
+		// antes se llegue al que estaba activo al llamar a la función en curso. Entonces los
+		// mensajes son de la función (in_function), hasta que se lea otro fichero con .
+		static const t_parser *message_parser(int *in_function) {
+			const t_parser	*parser = g_active;
+			const void		*call_parser = function_call_parser();
 
-		if (!parser || parser->source == SOURCE_INTERACTIVE)	snprintf(out, size, "%s", shell.name);
-		else if (parser->source == SOURCE_FILE)				snprintf(out, size, "%s: line %d", parser->filename, shell.lineno);
-		else													snprintf(out, size, "%s: line %d", shell.message_name, shell.lineno);
-	}
+			while (parser && parser != call_parser && parser->source == SOURCE_EVAL) parser = parser->outer;
+			*in_function = (call_parser && parser == call_parser);
+			return (parser);
+		}
+
+	#pragma endregion
+
+	#pragma region "Active"
+
+		const t_parser *parser_active(void) {
+			return (g_active);
+		}
+
+	#pragma endregion
+
+	#pragma region "Source Name"
+
+		// El fichero al que pertenece lo que se ejecuta, como BASH_SOURCE: el script o el fichero
+		// de un ., "main" desde stdin o en modo interactivo y "environment" con -c, como en bash.
+		// Dentro de una función, el de la función
+		const char *parser_source_name(void) {
+			int				in_function = 0;
+			const t_parser	*parser = message_parser(&in_function);
+
+			if (in_function)							return (function_call_source());
+			if (!parser)								return ("main");
+			if (parser->source == SOURCE_FILE)			return (parser->filename);
+			if (parser->source == SOURCE_ARGUMENT)		return ("environment");
+			return ("main");
+		}
+
+	#pragma endregion
+
+	#pragma region "Runtime Prefix"
+
+		// Prefijo de los errores de ejecución, como en bash: "42sh: line N" con -c o stdin (o el
+		// $0 dado a -c, como en 42sh -c 'orden' nombre),
+		// "fichero: line N" en un script o en un fichero leído con . y solo "42sh" en modo
+		// interactivo. Un eval usa el de la entrada que lo llama. Dentro de una función, el
+		// fichero donde se definió: "main" desde stdin y "environment" con -c. En la primera
+		// línea de una función importada del entorno, que es la 0, sin número, como bash
+		void parser_runtime_prefix(char *out, size_t size) {
+			int				in_function = 0;
+			const t_parser	*parser = message_parser(&in_function);
+
+			if (!parser || parser->source == SOURCE_INTERACTIVE)	snprintf(out, size, "%s", shell.name);
+			else if (in_function && shell.lineno <= 0)			snprintf(out, size, "%s", function_call_source());
+			else if (in_function)								snprintf(out, size, "%s: line %d", function_call_source(), shell.lineno);
+			else if (parser->source == SOURCE_FILE)				snprintf(out, size, "%s: line %d", parser->filename, shell.lineno);
+			else												snprintf(out, size, "%s: line %d", shell.message_name, shell.lineno);
+		}
+
+	#pragma endregion
 
 #pragma endregion
 

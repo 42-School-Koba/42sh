@@ -4,6 +4,7 @@
 	#include "terminal/readinput/history.h"
 	#include "terminal/readinput/prompt.h"
 	#include "internal/shell.h"
+	#include "executor/function.h"
 	#include "utils/utils.h"
 
 
@@ -42,6 +43,7 @@
 		options_initialize();
 		shell.options.login_shell = shell.login_shell;
 		variable_initialize(shell.env, envp);
+		functions_import(envp);
 		shell.mode = MD_NO_INTERACTIVE;
 		shell.pid = getpid();
 		shell.parent_pid = getppid();

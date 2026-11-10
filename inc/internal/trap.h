@@ -38,5 +38,7 @@
 	int			trap_running(void);
 	void		traps_child_reset(void);
 	void		traps_clear(void);
+	char		*trap_take(int index);
+	void		trap_give(int index, char *command);
 
 #pragma endregion

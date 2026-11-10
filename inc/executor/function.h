@@ -1,0 +1,74 @@
+#pragma once
+
+#pragma region "Includes"
+
+	#include "parser/ast.h"
+	#include "internal/cleanup.h"
+	#include "internal/shell.h"
+
+#pragma endregion
+
+#pragma region "Variables"
+
+	// Las trampas que una función no ve salvo con set -T (DEBUG y RETURN) o set -E (ERR)
+	#define CALL_HIDDEN_TRAPS	3
+
+	#pragma region "Structures"
+
+		// Una función definida. El cuerpo es una copia del compuesto, independiente del AST de la
+		// orden que la definió. Si se redefine o se borra mientras se ejecuta, sale de la tabla
+		// pero vive hasta que termina su última llamada
+		typedef struct s_function {
+			char				*name;
+			t_node				*body;
+			char				*source;		// fichero donde se definió, para los errores y BASH_SOURCE
+			int					line;
+			int					exported;		// export -f
+			int					calls;			// llamadas en curso
+			int					removed;		// ya no está en la tabla
+			struct s_function	*next;
+		} t_function;
+
+		// Una llamada en curso. Vive en la pila de C de quien llama
+		typedef struct s_call {
+			t_function			*function;
+			const void			*parser;		// parser activo al llamar: los mensajes son de la función hasta otro
+			int					line;			// línea de la llamada (BASH_LINENO)
+			int					loop_level;		// bucles de quien llama: break no los ve
+			t_env				*env;
+			char				*hidden[CALL_HIDDEN_TRAPS];
+			int					*saved_options;	// local -: las opciones de set al hacerlo, por índice
+			t_cleanup			cleanup;
+			struct s_call		*outer;
+		} t_call;
+
+	#pragma endregion
+
+#pragma endregion
+
+#pragma region "Methods"
+
+	// Tabla
+	t_function	*function_find(const char *name);
+	void		function_define(const char *name, const t_node *body);
+	int			function_unset(const char *name);
+	t_function	**functions_sorted(int *count);
+	void		functions_clear(void);
+
+	// Entorno: export -f
+	char		**functions_environment(char **envp);
+	void		functions_import(const char **envp);
+
+	// Llamadas
+	int			function_call(t_function *function, int argc, char **argv);
+	int			function_nest_limit(void);
+	int			executor_stack_exhausted(void);
+	const void	*function_call_parser(void);
+	const char	*function_call_source(void);
+	int			function_save_options(void);
+
+	// FUNCNAME, BASH_SOURCE y BASH_LINENO
+	char		*function_stack_get(const char *key, int index);
+	int			function_stack_count(const char *key);
+
+#pragma endregion

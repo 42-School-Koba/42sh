@@ -187,6 +187,265 @@
 
 #pragma endregion
 
+#pragma region "Clone"
+
+	// Copia profunda de un nodo, para las funciones: la definición se queda con su copia y el
+	// AST de la orden se puede liberar. Las cadenas largas (listas, && y ||) se recorren en bucle
+
+	#pragma region "Strings"
+
+		static char *string_clone(const char *value) {
+			if (!value) return (NULL);
+			return (lex_strdup(value));
+		}
+
+	#pragma endregion
+
+	#pragma region "Word"
+
+		static t_part *part_clone(const t_part *part) {
+			t_part	*head = NULL;
+			t_part	**tail = &head;
+
+			for (; part; part = part->next) {
+				t_part *copy = lex_alloc(sizeof(t_part));
+
+				*copy = *part;
+				copy->value = lex_alloc(part->len + 1);
+				if (part->len) memcpy(copy->value, part->value, part->len);
+				copy->value[part->len] = '\0';
+				copy->next = NULL;
+				*tail = copy;
+				tail = &copy->next;
+			}
+			return (head);
+		}
+
+		static t_word *word_clone(const t_word *word) {
+			t_word	*head = NULL;
+			t_word	**tail = &head;
+
+			for (; word; word = word->next) {
+				t_word *copy = lex_alloc(sizeof(t_word));
+
+				*copy = *word;
+				copy->text = string_clone(word->text);
+				copy->parts = part_clone(word->parts);
+				copy->array = word_clone(word->array);
+				copy->next = NULL;
+				*tail = copy;
+				tail = &copy->next;
+			}
+			return (head);
+		}
+
+	#pragma endregion
+
+	#pragma region "Conditional"
+
+		// Las cadenas de && y || de [[ ]] crecen por second, como en cond_free
+		static t_cond *cond_clone(const t_cond *cond) {
+			t_cond	*head = NULL;
+			t_cond	**tail = &head;
+
+			for (; cond; cond = cond->second) {
+				t_cond *copy = lex_alloc(sizeof(t_cond));
+
+				*copy = *cond;
+				copy->operator = string_clone(cond->operator);
+				copy->left = word_clone(cond->left);
+				copy->right = word_clone(cond->right);
+				copy->first = cond_clone(cond->first);
+				copy->second = NULL;
+				*tail = copy;
+				tail = &copy->second;
+			}
+			return (head);
+		}
+
+	#pragma endregion
+
+	#pragma region "Redirection"
+
+		static t_heredoc *heredoc_clone(const t_heredoc *heredoc) {
+			if (!heredoc) return (NULL);
+
+			t_heredoc *copy = lex_alloc(sizeof(t_heredoc));
+			*copy = *heredoc;
+			copy->delimiter = string_clone(heredoc->delimiter);
+			copy->body = string_clone(heredoc->body);
+			return (copy);
+		}
+
+		static t_redir *redir_clone(const t_redir *redir) {
+			t_redir	*head = NULL;
+			t_redir	**tail = &head;
+
+			for (; redir; redir = redir->next) {
+				t_redir *copy = lex_alloc(sizeof(t_redir));
+
+				*copy = *redir;
+				copy->fd_variable = string_clone(redir->fd_variable);
+				copy->target = word_clone(redir->target);
+				copy->heredoc = heredoc_clone(redir->heredoc);
+				copy->next = NULL;
+				*tail = copy;
+				tail = &copy->next;
+			}
+			return (head);
+		}
+
+	#pragma endregion
+
+	#pragma region "Items"
+
+		static t_list_item *list_items_clone(const t_list_item *item) {
+			t_list_item	*head = NULL;
+			t_list_item	**tail = &head;
+
+			for (; item; item = item->next) {
+				t_list_item *copy = lex_alloc(sizeof(t_list_item));
+
+				copy->node = node_clone(item->node);
+				copy->background = item->background;
+				copy->next = NULL;
+				*tail = copy;
+				tail = &copy->next;
+			}
+			return (head);
+		}
+
+		static t_pipe_item *pipe_items_clone(const t_pipe_item *item) {
+			t_pipe_item	*head = NULL;
+			t_pipe_item	**tail = &head;
+
+			for (; item; item = item->next) {
+				t_pipe_item *copy = lex_alloc(sizeof(t_pipe_item));
+
+				copy->command = node_clone(item->command);
+				copy->pipe_stderr = item->pipe_stderr;
+				copy->next = NULL;
+				*tail = copy;
+				tail = &copy->next;
+			}
+			return (head);
+		}
+
+		static t_case_item *case_items_clone(const t_case_item *item) {
+			t_case_item	*head = NULL;
+			t_case_item	**tail = &head;
+
+			for (; item; item = item->next) {
+				t_case_item *copy = lex_alloc(sizeof(t_case_item));
+
+				copy->patterns = word_clone(item->patterns);
+				copy->body = node_clone(item->body);
+				copy->terminator = item->terminator;
+				copy->next = NULL;
+				*tail = copy;
+				tail = &copy->next;
+			}
+			return (head);
+		}
+
+		// a && b && c crece por la izquierda: se copia desde el fondo de la espina, en bucle
+		static t_node *and_or_clone(const t_node *node) {
+			size_t			count = 0;
+			const t_node	*leftmost = node;
+
+			while (leftmost->type == NODE_AND || leftmost->type == NODE_OR) {
+				leftmost = leftmost->binary.left;
+				count++;
+			}
+
+			const t_node **spine = lex_alloc(count * sizeof(t_node *));
+			const t_node *current = node;
+			for (size_t i = 0; i < count; ++i) {
+				spine[i] = current;
+				current = current->binary.left;
+			}
+
+			t_node *result = node_clone(leftmost);
+			for (size_t i = count; i > 0; --i) {
+				const t_node	*original = spine[i - 1];
+				t_node			*copy = node_new(original->type, original->line);
+
+				copy->binary.left = result;
+				copy->binary.right = node_clone(original->binary.right);
+				copy->redirs = redir_clone(original->redirs);
+				result = copy;
+			}
+			free(spine);
+			return (result);
+		}
+
+	#pragma endregion
+
+	#pragma region "Node"
+
+		t_node *node_clone(const t_node *node) {
+			if (!node) return (NULL);
+			if (node->type == NODE_AND || node->type == NODE_OR) return (and_or_clone(node));
+
+			t_node *copy = node_new(node->type, node->line);
+			*copy = *node;
+			copy->redirs = redir_clone(node->redirs);
+
+			switch (node->type) {
+				case NODE_LIST:			copy->list.items = list_items_clone(node->list.items);					break;
+				case NODE_AND:
+				case NODE_OR:																					break;
+				case NODE_PIPELINE:		copy->pipeline.commands = pipe_items_clone(node->pipeline.commands);	break;
+				case NODE_SIMPLE:
+					copy->simple.assigns = word_clone(node->simple.assigns);
+					copy->simple.words = word_clone(node->simple.words);
+					break;
+				case NODE_SUBSHELL:
+				case NODE_GROUP:		copy->compound.body = node_clone(node->compound.body);					break;
+				case NODE_IF:
+					copy->branch.condition = node_clone(node->branch.condition);
+					copy->branch.then_body = node_clone(node->branch.then_body);
+					copy->branch.else_body = node_clone(node->branch.else_body);
+					break;
+				case NODE_WHILE:
+				case NODE_UNTIL:
+					copy->loop.condition = node_clone(node->loop.condition);
+					copy->loop.body = node_clone(node->loop.body);
+					break;
+				case NODE_FOR:
+				case NODE_SELECT:
+					copy->for_loop.name = string_clone(node->for_loop.name);
+					copy->for_loop.words = word_clone(node->for_loop.words);
+					copy->for_loop.body = node_clone(node->for_loop.body);
+					break;
+				case NODE_CASE:
+					copy->case_command.subject = word_clone(node->case_command.subject);
+					copy->case_command.items = case_items_clone(node->case_command.items);
+					break;
+				case NODE_FUNCTION:
+					copy->function.name = string_clone(node->function.name);
+					copy->function.body = node_clone(node->function.body);
+					break;
+				case NODE_ARITH:		copy->arith.expression = string_clone(node->arith.expression);			break;
+				case NODE_ARITH_FOR:
+					copy->arith_for.init = string_clone(node->arith_for.init);
+					copy->arith_for.condition = string_clone(node->arith_for.condition);
+					copy->arith_for.step = string_clone(node->arith_for.step);
+					copy->arith_for.body = node_clone(node->arith_for.body);
+					break;
+				case NODE_CONDITIONAL:	copy->conditional.expression = cond_clone(node->conditional.expression);	break;
+				case NODE_COPROC:
+					copy->coproc.name = string_clone(node->coproc.name);
+					copy->coproc.body = node_clone(node->coproc.body);
+					break;
+			}
+			return (copy);
+		}
+
+	#pragma endregion
+
+#pragma endregion
+
 #pragma region "Dump"
 
 	// Volcado de depuración, con SH42_DEBUG_AST. Una línea por elemento, sangrada según la profundidad

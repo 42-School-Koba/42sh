@@ -60,8 +60,25 @@
 	void	execute_simple_in_place(const t_node *node, int err_trap) __attribute__((noreturn));
 	int		execute_argv(int argc, char **argv, int flags);
 	int		executor_ignoring_errors(void);
+	void	executor_ignore_errors(int delta);
 	int		executor_stopped(void);
 	void	executor_checkpoint(void);
+
+	// Compuestos
+	void	execute_if(const t_node *node);
+	void	execute_while(const t_node *node);
+	void	execute_for(const t_node *node);
+	void	execute_select(const t_node *node);
+	void	execute_case(const t_node *node);
+	void	execute_function_definition(const t_node *node);
+
+	// coproc
+	void	execute_coproc(const t_node *node);
+	void	coproc_reaped(pid_t pid);
+	void	coproc_clear(void);
+	int		executor_loop_control(const char *name, int argc, char **argv, int is_continue);
+	int		executor_number(const char *text, long *number);
+	int		executor_throw_to_top(void);
 
 	// Pipelines, subshells y segundo plano
 	int		pipeline_run(const t_node *node, int async);
@@ -78,8 +95,13 @@
 	char	*word_to_string(const t_word *word);
 	char	**words_to_argv(const t_word *words, int *argc);
 	char	*command_text(const t_node *simple);
-	char	*node_text(const t_node *node);
 	char	*word_to_target(const t_word *word, int *ambiguous);
+	char	*word_to_pattern(const t_word *word);
+
+	// Texto de las órdenes, como print_cmd.c de bash
+	char	*node_text(const t_node *node);
+	char	*function_text(const char *name, const t_node *body);
+	char	*function_export_text(const t_node *body);
 
 	// Redirecciones
 	void	redirect_begin(t_redirections *undo, int flags);

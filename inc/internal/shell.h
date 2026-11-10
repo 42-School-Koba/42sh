@@ -90,6 +90,15 @@
 			t_discard		discard;				// An error discards the rest of the current command, like bash
 			int				builtin_failed;			// The builtin failed with a usage or assignment error (POSIX mode exits on special builtins)
 			int				keep_redirections;		// exec without a command: the redirections of the command stay
+			int				loop_level;				// Loops around the running command, in the current function
+			int				breaking;				// break n: loop levels left to leave
+			int				continuing;				// continue n: loop levels left, the last one goes on
+			int				returning;				// return: leaving the current function or sourced file
+			int				source_level;			// Files being read by . or source, for return
+			struct s_call	*call;					// Innermost function call (executor/function.h)
+			int				call_depth;				// Function calls in progress
+			int				eval_depth;				// eval in progress
+			char			*stack_base;			// Address near the bottom of the C stack, for the nesting guard
 			long			started;				// Timestamp when the shell was started
 			int				seconds;				// Elapsed time since shell start (in seconds)
 			int				epoch_seconds;			// Current UNIX time in seconds since the Epoch
@@ -100,7 +109,7 @@
 			t_dirs			dirs;					// Internal representation of the current working directory and directory stack
 			t_alias			*alias[HASH_SIZE];		// 
 			t_builtin		*builtin[HASH_SIZE];	// 
-			t_hash			*function[HASH_SIZE];	// Template para funcions
+			struct s_function	*function[HASH_SIZE];	// Functions (executor/function.h)
 			t_dirs			jobs;					// Template para jobs
 			t_hash			*hash[HASH_SIZE];		// 
 			t_options		options;				// 

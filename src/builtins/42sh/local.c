@@ -1,6 +1,7 @@
 #pragma region "Includes"
 
 	#include "internal/shell.h"
+	#include "executor/function.h"
 	#include "utils/utils.h"
 	#include "utils/getopt.h"
 
@@ -85,49 +86,50 @@
 
 #pragma region "Add"
 
-	static int add_local(char *arg) {
-		if (!arg) return (0);
+	// nombre[=valor] o nombre+=valor en el entorno de la función. Como bash: la variable nueva
+	// hereda la exportación de la que tapa, sin valor queda declarada y vacía, y si ya es local
+	// y no lleva valor no cambia. Una de solo lectura no se puede tapar
+	static int add_local(const char *arg) {
+		// local -: las opciones de set se restauran al volver
+		if (!strcmp(arg, "-")) return (function_save_options());
 
-		if (!strchr(arg, '=')) {
-			if (variable_validate(arg)) {
-				print(STDERR_FILENO, ft_strjoin(error_prefix(), ": local: `",           J_FREE_NONE), P_FREE_JOIN);
-				print(STDERR_FILENO, ft_strjoin(arg, "': not a valid identifier\n", J_FREE_NONE), P_FREE_JOIN);
-				return (1);
-			}
-		}
+		const char	*equal = strchr(arg, '=');
+		size_t		len = (equal) ? (size_t)(equal - arg) : strlen(arg);
+		int			append = (equal && len && arg[len - 1] == '+');
+		char		*key = ft_strndup(arg, (append) ? len - 1 : len);
 
-		char *key = NULL, *value = NULL;
-		get_key_value(arg, &key, &value, '=');
-		int len = ft_strlen(key);
-
-		int append = 0;
-		if (key && len > 0 && key[len - 1] == '+') {
-			key[len - 1] = '\0'; append = 1;
-		}
-
+		if (!key) return (1);
 		if (variable_validate(key)) {
-			if (append) key[len - 1] = '+';
-			print(STDERR_FILENO, ft_strjoin_sep(error_prefix(), ": local: `", key,             J_FREE_VAL_3), P_FREE_JOIN);
-			print(STDERR_FILENO, ft_strjoin_sep("=", value, "': not a valid identifier\n", J_FREE_VAL_2), P_FREE_JOIN);
+			error_print("local: `%s': not a valid identifier", arg);
+			free(key);
 			return (1);
 		}
 
-		t_var *var = variable_get(shell.env, key, 1);
-		if (var && var->flags & VAR_READONLY) {
-			print(STDERR_FILENO, ft_strjoin(error_prefix(), ": local: `",      J_FREE_NONE), P_FREE_JOIN);
-			print(STDERR_FILENO, ft_strjoin(key, "': readonly variable\n", J_FREE_VAL_1), P_FREE_JOIN);
-			free(value);
+		t_var *visible = variable_get(shell.env, key, 0);
+		t_var *outer = variable_get(shell.env->parent, key, 0);
+		int is_local = (visible && visible != outer);
+		shell.error = 0;
+
+		if (visible && (visible->flags & VAR_READONLY)) {
+			error_print("local: %s: readonly variable", key);
+			free(key);
 			return (1);
 		}
+		if (is_local && !equal) {
+			free(key);
+			return (0);
+		}
+
+		int type = VAR_NONE;
+		if (!is_local && outer && (outer->flags & VAR_EXPORTED)) type = VAR_EXPORTED;
 
 		int ret = 0;
-
-		// Esto depende del tipo de variable (se pueden crear de tipo scalar, array o associativa si ya existia de antes... creo)
-		ret = variable_scalar_set(shell.env, key, value, append, VAR_NONE, 1);
-
+		if (variable_scalar_set(shell.env, key, (equal) ? equal + 1 : NULL, append, type, 1)) {
+			if (shell.error == E_VAR_INVALID_TYPE)	error_print("local: %s: cannot assign to an array", key);
+			else									error_print("local: %s: cannot assign", key);
+			ret = 1;
+		}
 		free(key);
-		free(value);
-
 		return (ret);
 	}
 
@@ -142,32 +144,26 @@
 			{NULL, 0, 0}
 		};
 
-		t_parse_result *result = parse_options(argc, argv, "", NULL, long_opts, " local [option] name[=value] ...", IGNORE_OFF);
+		t_parse_result *result = parse_options(argc, argv, "", NULL, long_opts, "local [option] name[=value] ...", IGNORE_OFF);
 		if (!result) return (free_options(result), (shell.error == E_OPT_MAX || shell.error == E_OPT_INVALID || shell.error == E_OPT_NO_ARGUMENT) ? 2 : 1);
 
 		if (find_long_option(result, "help"))		return (free_options(result), bt_local_help(HELP_NORMAL, 0));
 		if (find_long_option(result, "version"))	return (free_options(result), version());
 
+		if (shell.env->sourced != SRC_FUNCTION) {
+			error_print("local: can only be used in a function");
+			return (free_options(result), 1);
+		}
+
+		// Sin nombres, las variables locales de la función
+		if (!result->argc) {
+			variable_print(shell.env, VAR_NONE, SORT_NORMAL, 1, 1);
+			return (free_options(result), 0);
+		}
 
 		int ret = 0;
-
-		if (!result->argc) {
-			if (shell.env->sourced != SRC_FUNCTION) {
-				print(STDERR_FILENO, ft_strjoin(error_prefix(), ": local: can only be used in a function\n", J_FREE_NONE), P_FREE_RESET_PRINT);
-				ret = 1;
-			} else {
-				variable_print(shell.env, VAR_NONE, SORT_NORMAL, 1, 1);
-			}
-			return (free_options(result), ret);
-		}
-
-		print(STDERR_FILENO, NULL, P_RESET);
-
-		for (int i = 0; i < result->argc; ++i) {
-			ret = add_local(result->argv[i]);
-		}
-
-		print(STDERR_FILENO, NULL, P_PRINT);
+		for (int i = 0; i < result->argc; ++i)
+			if (add_local(result->argv[i])) ret = 1;
 
 		return (free_options(result), ret);
 	}

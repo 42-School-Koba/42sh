@@ -3,6 +3,7 @@
 	#include "executor/executor.h"
 	#include "parser/lexer.h"
 	#include "internal/shell.h"
+	#include "executor/function.h"
 	#include "utils/utils.h"
 	#include "utils/getopt.h"
 
@@ -201,6 +202,27 @@
 
 	#pragma endregion
 
+	#pragma region "Function"
+
+		// type la escribe entera; command -v solo da el nombre
+		static int describe_function(const char *name, int flags) {
+			if (flags & (DESCRIBE_FORCE_PATH | DESCRIBE_NO_FUNCS)) return (0);
+
+			t_function *function = function_find(name);
+			if (!function) return (0);
+
+			if (flags & DESCRIBE_SHORT) {
+				char *text = function_text(name, function->body);
+				printf("%s is a function\n%s\n", name, (text) ? text : "");
+				free(text);
+				return (1);
+			}
+			describe_print(flags, "function", NULL, name);
+			return (1);
+		}
+
+	#pragma endregion
+
 	#pragma region "Builtin"
 
 		static int describe_builtin(const char *name, int flags) {
@@ -281,7 +303,10 @@
 				if (!all) return (1);
 				found = 1;
 			}
-			// Las funciones llegan en la etapa 5
+			if (describe_function(name, flags)) {
+				if (!all) return (1);
+				found = 1;
+			}
 			if (describe_builtin(name, flags)) {
 				if (!all) return (1);
 				found = 1;
