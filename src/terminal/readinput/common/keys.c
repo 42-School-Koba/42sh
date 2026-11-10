@@ -402,3 +402,13 @@
 	#pragma endregion
 
 #pragma endregion
+
+#pragma region "Free"
+
+	// Libera la cola de teclas, que dura toda la sesión. Se llama al salir del shell
+	void key_free(void) {
+		free(g_queue.value);
+		g_queue = (t_queue){0};
+	}
+
+#pragma endregion

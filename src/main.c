@@ -36,7 +36,7 @@
 		}
 
 		if (index + 1 == argc && !strcmp(argv[index], "-c")) {
-			exit_error(E_START_ARGS, 2, NULL, NULL, EE_FREE_NONE, EE_EXIT);
+			exit_error(E_START_ARGS, 2, "-c", NULL, EE_FREE_NONE, EE_EXIT);
 		} else if (index < argc && !strcmp(argv[index], "-c")) {
 			shell.mode = MD_ARGUMENT;
 			read_input((char *)argv[index + 1]);

@@ -3,6 +3,7 @@
 	#include "terminal/terminal.h"
 	#include "terminal/readinput/history.h"
 	#include "terminal/readinput/prompt.h"
+	#include "terminal/readinput/readinput.h"
 	#include "parser/parser.h"
 	#include "internal/shell.h"
 	#include "utils/utils.h"
@@ -18,7 +19,7 @@
 
 			if (error_type == E_STDIN_CLOSED)	print(STDERR_FILENO, "CATASTROPHIC - Standard input closed\n", P_PRINT);
 			if (error_type == E_STDOUT_CLOSED)	print(STDERR_FILENO, "CATASTROPHIC - Standard output closed\n", P_PRINT);
-			if (error_type == E_START_ARGS)		print(STDERR_FILENO, "-c: option requires an argument\n", P_PRINT);
+			if (error_type == E_START_ARGS)		print(STDERR_FILENO, ft_strjoin(value1, ": option requires an argument\n", J_FREE_NONE), P_FREE_PRINT);
 			if (error_type == E_START_BIN)		print(STDERR_FILENO, ft_strjoin(value1, ": cannot execute binary file\n", J_FREE_NONE), P_FREE_PRINT);
 			if (error_type == E_START_DIR)		print(STDERR_FILENO, ft_strjoin(value1, ": is a directory\n", J_FREE_NONE), P_FREE_PRINT);
 			// if (error_type == E_SHLVL_HIGH)		print(STDERR_FILENO, ft_strjoin_sep("warning: shell level (", value, ") too high, resetting to 1\n", 0), P_FREE_PRINT);
@@ -150,6 +151,7 @@
 		hash_clear();
 		tmp_clear();
 		prompt_clear(BOTH);
+		readinput_free();
 		parser_free_all();
 		free(shell.dirs.cwd);
 		dirs_clear();

@@ -318,4 +318,17 @@
 
 	#pragma endregion
 
+	#pragma region "Free"
+
+		// Libera lo que el editor conserva entre líneas: el pintado y la cola de teclas.
+		// buffer.value no, porque es la línea devuelta y la libera quien la recibe
+		void readinput_free(void) {
+			undo_clear();
+			autocomplete_forget();
+			display_free();
+			key_free();
+		}
+
+	#pragma endregion
+
 #pragma endregion

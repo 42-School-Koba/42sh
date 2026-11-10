@@ -346,6 +346,10 @@ test_asan: asan
 test_editor: all
 	@tests/editor/venv/bin/python tests/editor/run.py
 
+# Las dos baterías con 42sh bajo valgrind, con las opciones del script leaks. El editor necesita el entorno virtual
+test_valgrind: all
+	@tests/valgrind/run.sh
+
 # ───────────────────────────────────────────────────────────── #
 # ───────────────────────── FUNCTIONS ───────────────────────── #
 # ───────────────────────────────────────────────────────────── #
@@ -409,4 +413,4 @@ _progress:
 # ── PHONY ── #
 # ─────────── #
 
-.PHONY: all clean fclean re wipe asan fuzz test test_asan test_editor _show_title _title _hide_cursor _show_cursor _delete_objects _progress
+.PHONY: all clean fclean re wipe asan fuzz test test_asan test_editor test_valgrind _show_title _title _hide_cursor _show_cursor _delete_objects _progress

@@ -1077,6 +1077,22 @@
 
 	#pragma endregion
 
+	#pragma region "Free"
+
+		// Libera el prompt y el búfer de salida, que duran toda la sesión. Se llama al salir del shell
+		void display_free(void) {
+			free(g_output.value);
+			free(g_screen.prompt);
+			free(g_screen.shown_prompt);
+			free(g_screen.shown_text);
+			g_output = (t_output){0};
+			g_screen.prompt = NULL;
+			g_screen.shown_prompt = NULL;
+			g_screen.shown_text = NULL;
+		}
+
+	#pragma endregion
+
 	#pragma region "Clear Screen"
 
 		// Ctrl+L: limpia la pantalla. La línea se vuelve a pintar entera arriba del todo

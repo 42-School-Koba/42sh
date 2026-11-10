@@ -22,6 +22,7 @@
 	void	display_clear_screen(void);
 	void	display_beep(void);
 	void	display_flush(void);
+	void	display_free(void);
 
 	// Anchos
 	size_t	display_char_width(const char *value, size_t len, size_t *bytes);

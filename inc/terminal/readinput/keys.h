@@ -41,5 +41,6 @@
 	t_key_status	key_read(t_key *key, int meta);
 	int				key_cursor_position(size_t *row, size_t *column);
 	int				key_pending(void);
+	void			key_free(void);
 
 #pragma endregion
