@@ -4,6 +4,7 @@
 	#include "terminal/input.h"
 	#include "internal/cleanup.h"
 	#include "internal/shell.h"
+	#include "internal/trap.h"
 	#include "utils/utils.h"
 	#include "utils/getopt.h"
 
@@ -237,6 +238,8 @@
 		cleanup_push(&cleanup_options, release_options, result);
 		cleanup_push(&cleanup_path, free, path);
 		if (path) ret = run_file(path, SOURCE_FILE);
+		// La trampa RETURN, al terminar el fichero, con $? el de su última orden
+		if (ret != -1 && !shell.exit) trap_run_return();
 		cleanup_pop(&cleanup_path);
 		cleanup_pop(&cleanup_options);
 		if (ret == -1) {

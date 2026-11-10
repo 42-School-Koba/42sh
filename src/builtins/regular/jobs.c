@@ -3,6 +3,7 @@
 	#include "internal/shell.h"
 	#include "utils/utils.h"
 	#include "utils/getopt.h"
+	#include "executor/executor.h"
 
 #pragma endregion
 
@@ -95,6 +96,66 @@
 
 #pragma region "Jobs"
 
+	#pragma region "Execute"
+
+		// jobs -x orden args: cada referencia a un trabajo se cambia por el PID de su líder y se
+		// ejecuta la orden
+		static int jobs_execute(int argc, char **argv) {
+			char **args = calloc(argc + 1, sizeof(char *));
+			if (!args) return (1);
+
+			int exit_code = 0;
+			for (int i = 0; i < argc && !exit_code; ++i) {
+				if (argv[i][0] != '%') {
+					args[i] = ft_strdup(argv[i]);
+					continue;
+				}
+				int		ambiguous = 0;
+				t_job	*job = job_find(argv[i], "jobs", &ambiguous);
+				if (!job || !job->processes) {
+					exit_code = job_spec_error("jobs", argv[i], ambiguous);
+					continue;
+				}
+				pid_t pid = job->pgid;
+				if (!pid) pid = job->processes->pid;
+				args[i] = ft_itoa(pid);
+			}
+
+			if (!exit_code) exit_code = execute_argv(argc, args, 0);
+			array_free(args);
+			return (exit_code);
+		}
+
+	#pragma endregion
+
+	#pragma region "List"
+
+		// Lo que ya se ha listado queda avisado, y lo que había terminado se olvida, como bash
+		static void list_job(t_job *job, t_job_format format, int running, int stopped, int changed) {
+			if (running && !job_is_running(job)) return;
+			if (stopped && !job_is_stopped(job)) return;
+			if (changed && job->notified) return;
+
+			job_print(job, format, STDOUT_FILENO);
+			job->notified = 1;
+		}
+
+		static void forget_done(void) {
+			t_job *job = jobs_list();
+
+			while (job) {
+				t_job *next = job->next;
+				if (!job->foreground && job->notified && job_is_done(job)) {
+					for (t_process *process = job->processes; process; process = process->next)
+						saved_status_add(process->pid, process->status);
+					job_delete(job);
+				}
+				job = next;
+			}
+		}
+
+	#pragma endregion
+
 	int bt_jobs(int argc, char **argv) {
 		t_long_option long_opts[] = {
 			{"help",	NO_ARGUMENT, 0},
@@ -108,11 +169,43 @@
 		if (find_long_option(result, "help"))		return (free_options(result), bt_jobs_help(HELP_NORMAL, 0));
 		if (find_long_option(result, "version"))	return (free_options(result), version());
 
+		// Como bash, jobs entre dos exit no cuenta: el segundo sale aunque haya trabajos detenidos
+		if (shell.exit_warned && shell.exit_warned == shell.command_count - 1) shell.exit_warned = shell.command_count;
 
-		int ret = 0;
+		jobs_reap();
+		if (has_option(result, 'x', 0)) {
+			int exit_code = 0;
+			if (result->argc) exit_code = jobs_execute(result->argc, result->argv);
+			return (free_options(result), exit_code);
+		}
 
+		t_job_format format = JOB_FORMAT_STANDARD;
+		if (has_option(result, 'l', 0)) format = JOB_FORMAT_LONG;
+		if (has_option(result, 'p', 0)) format = JOB_FORMAT_PID;
+		int running = has_option(result, 'r', 0);
+		int stopped = has_option(result, 's', 0);
+		int changed = has_option(result, 'n', 0);
 
-		return (free_options(result), ret);
+		int exit_code = 0;
+		if (!result->argc) {
+			for (t_job *job = jobs_list(); job; job = job->next) {
+				if (!job->foreground) list_job(job, format, running, stopped, changed);
+			}
+		}
+		for (int i = 0; i < result->argc; ++i) {
+			int		ambiguous = 0;
+			t_job	*job = job_find(result->argv[i], "jobs", &ambiguous);
+			if (!job) {
+				// Como bash, una referencia ambigua avisa de las dos cosas
+				if (ambiguous) job_spec_error("jobs", result->argv[i], 1);
+				exit_code = job_spec_error("jobs", result->argv[i], 0);
+				continue;
+			}
+			list_job(job, format, running, stopped, changed);
+		}
+		forget_done();
+
+		return (free_options(result), exit_code);
 	}
 
 #pragma endregion

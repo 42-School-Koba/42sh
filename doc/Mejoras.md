@@ -56,3 +56,17 @@ Están en el plan de trabajo. Se describirán aquí al hacerlas:
 $ printf 'exec 255>f\necho hola >&255\ncat f\n' > s; 42sh s
 hola
 ```
+
+## Avisos inmediatos de los trabajos con `set -b`
+
+**bash:** con `set -b`, cuando termina un trabajo en segundo plano mientras se edita la línea, escribe el aviso pegado detrás del prompt y no lo vuelve a pintar: la pantalla queda `$ [1]+  Done  sleep 1` y lo que se escribe después sale detrás del aviso, sin prompt.
+
+**42sh:** cierra la línea que se está editando, escribe el aviso en la suya y vuelve a pintar el prompt con lo que ya estaba escrito y el cursor en su sitio. Sin `set -b`, el aviso sale antes del siguiente prompt, como en bash.
+
+```
+42sh> sleep 1 &
+[1] 4242
+42sh> echo a
+[1]+  Done                    sleep 1
+42sh> echo a
+```

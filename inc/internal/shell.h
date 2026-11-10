@@ -83,6 +83,10 @@
 			int				error;					// Error code (use as my own errno)
 			int				exit_code;				// Exit status of the last executed command or final shell exit status
 			int				exit;					// Non-zero when the shell is requested to terminate
+			int				exit_signal;			// The shell dies with this signal after cleaning up, like bash
+			int				interrupted;			// Ctrl+C killed the foreground job: the rest of the line is not run
+			long			command_count;			// Simple commands run, to know if exit is typed twice in a row
+			long			exit_warned;			// command_count when exit warned about stopped jobs
 			t_discard		discard;				// An error discards the rest of the current command, like bash
 			int				builtin_failed;			// The builtin failed with a usage or assignment error (POSIX mode exits on special builtins)
 			int				keep_redirections;		// exec without a command: the redirections of the command stay

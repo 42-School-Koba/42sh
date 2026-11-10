@@ -344,3 +344,16 @@ El control de jobs requiere:
 5. **Contextos limpios** en subshells
 
 La clave está en entender que un job puede tener múltiples procesos, pero todos se controlan como una unidad mediante el process group ID.
+
+## Implementación en 42sh
+
+Lo que se ha hecho en la etapa 4 del plan, y en qué se aparta de lo de arriba.
+
+- **Todo hijo que se espera es un trabajo.** No solo los de `&`: un comando externo, un subshell o un pipeline en primer plano también entran en la tabla (`src/executor/jobs.c`). Así Ctrl+Z los detiene y pasan a segundo plano sin un caso aparte. Al terminar, uno en primer plano se olvida; uno detenido se queda con su número.
+- **Un solo sitio crea procesos.** `job_spawn` hace el `fork`, pone el grupo con `setpgid` en el padre y en el hijo, da el terminal en el hijo si va en primer plano (con SIGTTOU aún ignorada) y después devuelve las señales a su acción por defecto.
+- **El terminal es una copia de stderr** a partir del 10, como el `shell_tty` de bash, y va al registro de descriptores internos. Al arrancar, un shell en segundo plano se detiene con SIGTTIN hasta que lo traen al primero. Sin terminal se avisa como bash (`no job control in this shell`).
+- **La recogida se hace en sitios seguros.** No hay manejador de SIGCHLD que toque la tabla: `jobs_reap` llama a `waitpid(-1, WNOHANG | WUNTRACED | WCONTINUED)` entre orden y orden, antes del prompt y dentro de `wait`. Con `set -b`, SIGCHLD solo despierta al editor para que avise en el acto.
+- **Los avisos siguen a bash.** En modo interactivo, antes del prompt; sin terminal y con `set -m`, después de cada orden. Sin control de trabajos solo se avisa de los que mata una señal, con el formato de los errores y el PID. El actual (`+`) y el anterior (`-`) se eligen como `set_current_job` y `reset_current` de bash.
+- **Subshells.** Un subshell vacía la tabla del padre, como bash, pero un builtin que es un elemento de un pipeline la conserva, así `jobs | wc -l` cuenta los trabajos del padre. En el hijo no hay control de trabajos: sus procesos se quedan en su grupo.
+- **Ctrl+C.** Si el trabajo en primer plano muere por SIGINT, el modo interactivo no ejecuta el resto de la línea. Un shell no interactivo que también ha recibido el SIGINT termina, al final y después de la trampa EXIT, mandándose la señal a sí mismo, para que quien lo espera vea la muerte por señal.
+- **Al salir.** Con trabajos detenidos, el primer `exit` o Ctrl+D avisa (`jobs` en medio no cuenta). Al salir de verdad, los detenidos reciben SIGTERM y SIGCONT, y con `huponexit` en un shell de login todos reciben SIGHUP. Un SIGHUP al shell interactivo hace lo mismo con todos los trabajos y termina con la señal.

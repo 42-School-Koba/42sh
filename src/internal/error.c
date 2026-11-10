@@ -8,9 +8,11 @@
 	#include "internal/cleanup.h"
 	#include "internal/descriptor.h"
 	#include "executor/executor.h"
+	#include "internal/trap.h"
 	#include "internal/shell.h"
 	#include "utils/utils.h"
 
+	#include <signal.h>
 	#include <stdarg.h>
 	#include <stdio.h>
 
@@ -146,13 +148,35 @@
 
 #pragma region "Free & Exit"
 
+	// La limpieza de glibc que exit() hace por su cuenta (lo que reserva setlocale, iconv...).
+	// Un proceso que muere por una señal no la hace, y valgrind contaría esos bloques
+	extern void __libc_freeres(void);
+
+	// Un shell que termina por una señal se la manda a sí mismo con la acción por defecto, para
+	// que quien lo espera vea la señal y no un código, como bash
+	static void die_by_signal(int sig) {
+		sigset_t unblock;
+
+		__libc_freeres();
+		signal(sig, SIG_DFL);
+		sigemptyset(&unblock);
+		sigaddset(&unblock, sig);
+		sigprocmask(SIG_UNBLOCK, &unblock, NULL);
+		kill(getpid(), sig);
+	}
+
 	static void free_and_exit() {
+		trap_run_exit();
+		job_control_end();
+
 		// Como bash, el modo interactivo guarda el historial al salir
 		if (shell.mode == MD_INTERACTIVE && shell.options.history && !shell.is_child) history_write(NULL, -1);
 
 		print(0, NULL, P_RESET_ALL);
 		cleanup_run_all();
-		background_clear();
+		jobs_clear();
+		saved_status_clear();
+		traps_clear();
 		history_clear();
 		alias_clear();
 		builtin_clear();
@@ -174,6 +198,7 @@
 
 		fd_close_user();
 		fd_close_internal();
+		if (shell.exit_signal) die_by_signal(shell.exit_signal);
 		exit(shell.exit_code % 256);
 	}
 

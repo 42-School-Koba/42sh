@@ -1,6 +1,7 @@
 #pragma region "Includes"
 
 	#include "internal/shell.h"
+	#include "executor/jobs.h"
 	#include "utils/utils.h"
 	#include "utils/getopt.h"
 
@@ -138,6 +139,9 @@
 
 		if (shell.login_shell  && shell.mode == MD_INTERACTIVE && !shell.is_child)	print(STDERR_FILENO, "logout\n", P_RESET_PRINT);
 		if (!shell.login_shell && shell.mode == MD_INTERACTIVE && !shell.is_child)	print(STDERR_FILENO, "exit\n", P_RESET_PRINT);
+
+		// Con trabajos detenidos, el primer exit solo avisa, como bash
+		if (jobs_block_exit()) return (free_options(result), 1);
 
 		int exit_code = exit_request(result->argc, result->argv);
 		free_options(result);

@@ -379,8 +379,12 @@
 			// Fork and execute the editor
 			char *tmp_file = tmp_find_path_fd(fd);
 
-			pid_t pid = spawn();
+			// El editor es un trabajo en primer plano: tiene el terminal y Ctrl+Z lo detiene
+			t_job *job = job_start(1);
+			pid_t pid = -1;
+			if (job) pid = job_spawn(job);
 			if (pid < 0) {
+				job_abandon(job);
 				free(editor);
 				tmp_delete_path(tmp_file);
 				return (1);
@@ -395,7 +399,8 @@
 				free(editor);
 				exit_error(NOTHING, 127, NULL, NULL, EE_FREE_NONE, EE_EXIT);
 			}
-			if (wait_child(pid, editor)) {
+			job_add_process(job, pid, ft_strdup(editor));
+			if (job_wait(job, NULL)) {
 				free(editor);
 				tmp_delete_path(tmp_file);
 				return (1);

@@ -3,6 +3,11 @@
 	#include "internal/shell.h"
 	#include "utils/utils.h"
 	#include "utils/getopt.h"
+	#include "terminal/terminal.h"
+	#include "internal/trap.h"
+
+	#include <stdio.h>
+	#include <string.h>
 
 #pragma endregion
 
@@ -105,6 +110,61 @@
 
 #pragma region "Trap"
 
+	#pragma region "Print"
+
+		// trap y trap -p: las trampas puestas, en el orden de bash (EXIT, las señales, DEBUG,
+		// ERR y RETURN), o las pedidas
+		static int print_traps(int argc, char **argv) {
+			if (!argc) {
+				for (int index = 0; index < TRAP_COUNT; ++index) trap_print(index);
+				return (0);
+			}
+
+			int exit_code = 0;
+			for (int i = 0; i < argc; ++i) {
+				int index = trap_index(argv[i]);
+				if (index < 0) {
+					error_print("trap: %s: invalid signal specification", argv[i]);
+					exit_code = 1;
+					continue;
+				}
+				trap_print(index);
+			}
+			return (exit_code);
+		}
+
+	#pragma endregion
+
+	#pragma region "Set"
+
+		// trap orden señal...: '' ignora, - restaura la acción por defecto. Como en POSIX, si la
+		// orden es un número, todo son señales que se restauran
+		static int set_traps(int argc, char **argv) {
+			const char	*command = argv[0];
+			int			first = 1;
+
+			if (ft_isdigit_s(command)) {
+				command = NULL;
+				first = 0;
+			} else if (!strcmp(command, "-")) {
+				command = NULL;
+			}
+
+			int exit_code = 0;
+			for (int i = first; i < argc; ++i) {
+				int index = trap_index(argv[i]);
+				if (index < 0) {
+					error_print("trap: %s: invalid signal specification", argv[i]);
+					exit_code = 1;
+					continue;
+				}
+				trap_set(index, command);
+			}
+			return (exit_code);
+		}
+
+	#pragma endregion
+
 	int bt_trap(int argc, char **argv) {
 		t_long_option long_opts[] = {
 			{"help",	NO_ARGUMENT, 0},
@@ -112,17 +172,32 @@
 			{NULL, 0, 0}
 		};
 
-		t_parse_result *result = parse_options(argc, argv, "", NULL, long_opts, "trap [-lp] [[arg] signal_spec ...]", IGNORE_OFF);
+		t_parse_result *result = parse_options(argc, argv, "lp", NULL, long_opts, "trap [-lp] [[arg] signal_spec ...]", IGNORE_OFF);
 		if (!result) return (free_options(result), (shell.error == E_OPT_MAX || shell.error == E_OPT_INVALID || shell.error == E_OPT_NO_ARGUMENT) ? 2 : 1);
 
 		if (find_long_option(result, "help"))		return (free_options(result), bt_trap_help(HELP_NORMAL, 0));
 		if (find_long_option(result, "version"))	return (free_options(result), version());
 
+		int exit_code = 0;
+		if (has_option(result, 'l', 0)) {
+			signal_list(STDOUT_FILENO);
+		} else if (has_option(result, 'p', 0) || !result->argc) {
+			exit_code = print_traps(result->argc, result->argv);
+		} else if (result->argc == 1) {
+			// Una sola palabra: si es una señal, se restaura; si no, falta la señal
+			int index = trap_index(result->argv[0]);
+			if (index >= 0) {
+				trap_set(index, NULL);
+			} else {
+				dprintf(STDERR_FILENO, "trap: usage: trap [-lp] [[arg] signal_spec ...]\n");
+				shell.builtin_failed = 1;
+				exit_code = 2;
+			}
+		} else {
+			exit_code = set_traps(result->argc, result->argv);
+		}
 
-		int ret = 0;
-
-
-		return (free_options(result), ret);
+		return (free_options(result), exit_code);
 	}
 
 #pragma endregion

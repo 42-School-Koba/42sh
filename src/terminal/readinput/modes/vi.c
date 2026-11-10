@@ -564,6 +564,7 @@
 
 							// La señal se deja marcada para que la atienda el bucle del editor
 							if (status == KEY_RESIZE)		terminal.pending_resize = 1;
+							if (status == KEY_CHILD)		terminal.pending_child = 1;
 							if (status == KEY_INTERRUPT)	terminal.pending_interrupt = 1;
 							free(key.paste);
 							if (status != KEY_OK || !key.len || key.len > 6) return;
@@ -708,6 +709,7 @@
 					t_key_status	status = key_read(&read, 0);
 
 					if (status == KEY_RESIZE)		terminal.pending_resize = 1;
+					if (status == KEY_CHILD)		terminal.pending_child = 1;
 					if (status == KEY_INTERRUPT)	terminal.pending_interrupt = 1;
 					free(read.paste);
 					if (status != KEY_OK || !read.len || read.len > 6) return (0);

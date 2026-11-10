@@ -4,7 +4,8 @@ Uso:	tests/editor/venv/bin/python tests/jobs/run.py [-v] [nombre...]
 		Sin nombres, ejecuta todos los tests.
 
 Variables:
-		SH42	binario a probar (por defecto, ./42sh en la raíz del repositorio)
+		SH42		binario a probar (por defecto, ./42sh en la raíz del repositorio)
+		SH42_SLOW	multiplica las esperas, para un binario lento como bajo valgrind (por defecto, 1)
 
 Usa el emulador de terminal de los tests del editor (tests/editor/term.py), con su entorno
 virtual. No compara con bash, porque la pantalla tiene PID y tiempos: cada test busca los
@@ -28,15 +29,28 @@ from term import Term  # noqa: E402
 
 SH42 = os.path.abspath(os.environ.get("SH42", os.path.join(ROOT, "42sh")))
 
+# Las esperas de cada tecla se multiplican por este factor
+SLOW = float(os.environ.get("SH42_SLOW", "1"))
+
 # Duraciones de sleep reservadas para estos tests
-MARKS = ("4242", "4243", "4244", "4245")
+MARKS = ("4242", "4243", "4244", "4245", "4246", "4247", "4248", "4249")
 
 #pragma region "Utilidades"
 
 
+class SlowTerm(Term):
+	"""El terminal emulado con las esperas multiplicadas por SLOW."""
+
+	def action(self, data, quiet=0.25):
+		return super().action(data, quiet=quiet * SLOW)
+
+	def kill(self, sig, quiet=0.4):
+		return super().kill(sig, quiet=quiet * SLOW)
+
+
 def start(home, cols=100, rows=30):
-	term = Term([SH42], cols, rows, home)
-	term.pump(quiet=0.6)
+	term = SlowTerm([SH42], cols, rows, home)
+	term.pump(quiet=0.6 * SLOW)
 	return term
 
 
@@ -71,7 +85,7 @@ def kill_leftovers():
 
 def finish(term, ok, detail):
 	"""Cierra el shell y devuelve el resultado del test."""
-	term.close(keys="\x15exit\rexit\r", wait=3.0)
+	term.close(keys="\x15exit\rexit\r", wait=3.0 * SLOW)
 	return ok, detail
 
 
@@ -133,6 +147,42 @@ def test_senales_de_los_hijos(home):
 		term.action("\x0c", quiet=0.3)
 	ok = not missing and alive_and_responds(term)
 	return finish(term, ok, "" if ok else f"sin mensaje: {missing}")
+
+
+def test_ctrl_c_corta_la_linea(home):
+	"""Ctrl+C mata el comando en primer plano y el resto de la línea no se ejecuta, con $? a 130."""
+	term = start(home)
+	term.action("sleep 4246; echo despues\r", quiet=0.6)
+	term.action("\x03", quiet=0.6)
+	term.action("echo codigo $?\r", quiet=0.5)
+	ok = not has_line(term, r"^despues$") and has_line(term, r"^codigo 130$") and alive_and_responds(term)
+	return finish(term, ok, "" if ok else f"pantalla: {screen(term)}")
+
+
+def test_ctrl_c_corta_wait(home):
+	"""Ctrl+C corta un wait en marcha con 130, y el trabajo sigue en segundo plano."""
+	term = start(home)
+	term.action("sleep 4247 &\r", quiet=0.5)
+	term.action("wait\r", quiet=0.6)
+	term.action("\x03", quiet=0.6)
+	term.action("echo codigo $?\r", quiet=0.5)
+	term.action("jobs\r", quiet=0.5)
+	running = has_line(term, r"^\[1\]\+  Running +sleep 4247 &$")
+	term.action("kill %1\r", quiet=0.6)
+	ok = has_line(term, r"^codigo 130$") and running and alive_and_responds(term)
+	return finish(term, ok, "" if ok else f"pantalla: {screen(term)}")
+
+
+def test_sighup_al_shell(home):
+	"""SIGHUP al shell: manda SIGHUP a sus trabajos, también a los detenidos, y muere con la señal."""
+	term = start(home)
+	term.action("sleep 4248 &\r", quiet=0.5)
+	term.action("sleep 4249\r", quiet=0.6)
+	term.action("\x1a", quiet=0.6)
+	term.kill(signal.SIGHUP, quiet=0.8)
+	status = term.poll()
+	ok = status == -signal.SIGHUP and not leftover_processes()
+	return finish(term, ok, "" if ok else f"estado={status} quedan={leftover_processes()}")
 
 
 #pragma endregion
@@ -198,6 +248,29 @@ def test_kill_de_un_detenido(home):
 	term.action("jobs\r", quiet=0.6)
 	ok = has_line(term, r"Terminated +sleep 4244") and alive_and_responds(term)
 	return finish(term, ok, "" if ok else f"pantalla: {screen(term)}")
+
+
+def test_aviso_inmediato_con_set_b(home):
+	"""Con set -b, el fin de un trabajo en segundo plano se avisa sin esperar al siguiente prompt."""
+	term = start(home)
+	term.action("set -b\r", quiet=0.4)
+	term.action("sleep 0.3 &\r", quiet=1.2)
+	ok = has_line(term, r"^\[1\]\+  Done +sleep 0\.3$") and alive_and_responds(term)
+	return finish(term, ok, "" if ok else f"pantalla: {screen(term)}")
+
+
+def test_jobs_entre_dos_exit(home):
+	"""jobs entre dos exit no cuenta como orden intermedia: el segundo exit sale."""
+	term = start(home)
+	term.action("sleep 4242\r", quiet=0.6)
+	term.action("\x1a", quiet=0.6)
+	term.action("exit\r", quiet=0.6)
+	warned = has_line(term, r"There are stopped jobs\.") and term.poll() is None
+	term.action("jobs\r", quiet=0.5)
+	term.action("exit\r", quiet=1.0)
+	exited = term.poll() is not None
+	ok = warned and exited
+	return finish(term, ok, "" if ok else f"aviso={warned} salió={exited}; pantalla: {screen(term)}")
 
 
 def test_salir_con_trabajos_detenidos(home):

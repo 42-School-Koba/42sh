@@ -3,6 +3,7 @@
 	#include "internal/shell.h"
 	#include "utils/utils.h"
 	#include "utils/getopt.h"
+	#include "executor/executor.h"
 
 #pragma endregion
 
@@ -94,11 +95,34 @@
 		if (find_long_option(result, "help"))		return (free_options(result), bt_bg_help(HELP_NORMAL, 0));
 		if (find_long_option(result, "version"))	return (free_options(result), version());
 
+		if (!job_control_active()) {
+			error_print("bg: no job control");
+			return (free_options(result), 1);
+		}
 
-		int ret = 0;
+		jobs_reap();
+		int exit_code = 0;
+		int count = result->argc;
+		if (!count) count = 1;
+		for (int i = 0; i < count; ++i) {
+			const char	*spec = NULL;
+			int			ambiguous = 0;
+			if (result->argc) spec = result->argv[i];
 
+			t_job *job = job_find(spec, "bg", &ambiguous);
+			if (!job) {
+				exit_code = job_spec_error("bg", spec, ambiguous);
+				continue;
+			}
+			// Como bash: uno que ya está en marcha solo avisa
+			if (job_is_running(job)) {
+				error_print("bg: job %d already in background", job->number);
+				continue;
+			}
+			job_continue(job, 0);
+		}
 
-		return (free_options(result), ret);
+		return (free_options(result), exit_code);
 	}
 
 #pragma endregion

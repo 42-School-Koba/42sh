@@ -1,7 +1,12 @@
 #pragma region "Includes"
 
 	#include "executor/executor.h"
+	#include "terminal/terminal.h"
 	#include "internal/shell.h"
+	#include "internal/trap.h"
+
+	#include <signal.h>
+	#include <unistd.h>
 
 #pragma endregion
 
@@ -20,9 +25,41 @@
 		return (g_ignore_errors > 0);
 	}
 
-	// Se ha pedido salir del shell o descartar el resto de la orden
+	// Se ha pedido salir del shell o descartar el resto de la orden, o Ctrl+C ha cortado la línea
 	int executor_stopped(void) {
-		return (shell.exit || shell.discard);
+		return (shell.exit || shell.discard || shell.interrupted);
+	}
+
+#pragma endregion
+
+#pragma region "Checkpoint"
+
+	// Entre orden y orden: se recogen los hijos que han cambiado, se avisa de los trabajos en
+	// segundo plano (en modo interactivo, antes del prompt) y se atienden las señales. Un
+	// SIGINT corta la línea en modo interactivo y termina un shell no interactivo, como bash
+	void executor_checkpoint(void) {
+		jobs_reap();
+		if (shell.mode != MD_INTERACTIVE) jobs_notify();
+		if (terminal.pending_hangup) shell_hangup();
+
+		if (terminal.pending_interrupt) {
+			terminal.pending_interrupt = 0;
+			if (shell.mode != MD_INTERACTIVE) {
+				shell_die_by_signal(SIGINT);
+				return;
+			}
+			// El terminal ya ha escrito ^C: falta el salto de línea, como bash
+			write(STDERR_FILENO, "\n", 1);
+			shell.interrupted = 1;
+			shell.exit_code = 128 + SIGINT;
+		}
+		if (traps_pending()) traps_run_pending();
+	}
+
+	// La trampa ERR, cuando un comando simple, un subshell o un pipeline fallan fuera de los
+	// sitios donde un fallo no cuenta
+	static void check_failure(void) {
+		if (shell.exit_code && !executor_ignoring_errors() && !executor_stopped()) trap_run_err();
 	}
 
 #pragma endregion
@@ -35,7 +72,7 @@
 		for (const t_list_item *item = node->list.items; item && !executor_stopped(); item = item->next) {
 			if (item->background)	execute_background(item->node);
 			else					execute(item->node);
-			background_reap();
+			executor_checkpoint();
 		}
 	}
 
@@ -71,8 +108,12 @@
 		// ! solo es un pipeline vacío, que acaba bien
 		if (!commands) shell.exit_code = 0;
 		if (node->pipeline.negate) g_ignore_errors++;
-		if (commands && commands->next)	shell.exit_code = pipeline_run(node);
-		else if (commands)				execute(commands->command);
+		if (commands && commands->next) {
+			shell.exit_code = pipeline_run(node, 0);
+			check_failure();
+		} else if (commands) {
+			execute(commands->command);
+		}
 		if (node->pipeline.negate) g_ignore_errors--;
 
 		if (node->pipeline.timed) time_report(&start, &self, &children, node->pipeline.posix);
@@ -115,14 +156,14 @@
 			node = only_command(node);
 			if (!node) child_exit(shell.exit_code);
 
-			if (node->type == NODE_SIMPLE) execute_simple_in_place(node);
+			if (node->type == NODE_SIMPLE) execute_simple_in_place(node, 1);
 
 			if (node->type == NODE_LIST && !node->redirs) {
 				const t_list_item *item = node->list.items;
 				for (; item->next && !executor_stopped(); item = item->next) {
 					if (item->background)	execute_background(item->node);
 					else					execute(item->node);
-					background_reap();
+					executor_checkpoint();
 				}
 				if (!item->background && !executor_stopped()) execute_last(item->node);
 			} else if ((node->type == NODE_AND || node->type == NODE_OR) && !node->redirs) {
@@ -146,6 +187,7 @@
 		node = only_command(node);
 		if (async || !node || node->type != NODE_SIMPLE) subshell_enter();
 
+		if (node && node->type == NODE_SIMPLE) execute_simple_in_place(node, 0);
 		if (node && node->type == NODE_SUBSHELL) {
 			if (redirect_apply(node->redirs, NULL)) child_exit(1);
 			node = node->compound.body;
@@ -191,6 +233,12 @@
 
 		int code = shell.exit_code;
 		pipestatus_set(&code, 1);
+		check_failure();
+	}
+
+	static void execute_subshell_status(const t_node *node) {
+		execute_subshell(node);
+		check_failure();
 	}
 
 	static void execute_node(const t_node *node) {
@@ -200,7 +248,7 @@
 			case NODE_OR:			execute_and_or(node);						break;
 			case NODE_PIPELINE:		execute_pipeline(node);						break;
 			case NODE_SIMPLE:		execute_simple_status(node);				break;
-			case NODE_SUBSHELL:		execute_subshell(node);						break;
+			case NODE_SUBSHELL:		execute_subshell_status(node);				break;
 			case NODE_GROUP:		execute(node->compound.body);				break;
 			default:				execute_not_implemented(node);				break;
 		}
@@ -224,7 +272,7 @@
 	void execute(const t_node *node) {
 		if (!node || executor_stopped()) return;
 
-		if (node->type == NODE_SUBSHELL)					execute_subshell(node);
+		if (node->type == NODE_SUBSHELL)					execute_subshell_status(node);
 		else if (node->redirs && node->type != NODE_SIMPLE)	execute_redirected(node);
 		else											execute_node(node);
 	}

@@ -3,6 +3,9 @@
 	#include "internal/shell.h"
 	#include "utils/utils.h"
 	#include "utils/getopt.h"
+	#include "executor/executor.h"
+
+	#include <signal.h>
 
 #pragma endregion
 
@@ -93,17 +96,30 @@
 			{NULL, 0, 0}
 		};
 
-		t_parse_result *result = parse_options(argc, argv, "", NULL, long_opts, "suspend [-f]", IGNORE_OFF);
+		t_parse_result *result = parse_options(argc, argv, "f", NULL, long_opts, "suspend [-f]", IGNORE_OFF);
 		if (!result) return (free_options(result), (shell.error == E_OPT_MAX || shell.error == E_OPT_INVALID || shell.error == E_OPT_NO_ARGUMENT) ? 2 : 1);
 
 		if (find_long_option(result, "help"))		return (free_options(result), bt_suspend_help(HELP_NORMAL, 0));
 		if (find_long_option(result, "version"))	return (free_options(result), version());
 
+		int force = has_option(result, 'f', 0);
+		free_options(result);
 
-		int ret = 0;
+		// Como bash: sin control de trabajos no hay quien lo despierte, y un shell de login
+		// solo con -f
+		if (!job_control_active()) {
+			error_print("suspend: cannot suspend: no job control");
+			return (1);
+		}
+		if (shell.login_shell && !force) {
+			error_print("suspend: cannot suspend a login shell");
+			return (1);
+		}
 
-
-		return (free_options(result), ret);
+		// SIGTSTP está ignorada: SIGSTOP al grupo del shell. Al seguir, recupera el terminal
+		kill(0, SIGSTOP);
+		job_control_take_terminal(0);
+		return (0);
 	}
 
 #pragma endregion

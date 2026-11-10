@@ -7,6 +7,7 @@
 	#include "terminal/readinput/readinput.h"
 	#include "terminal/readinput/termcaps.h"
 	#include "internal/shell.h"
+	#include "executor/jobs.h"
 	#include "parser/lexer.h"
 	#include "utils/utils.h"
 
@@ -100,6 +101,26 @@
 		static void redisplay() {
 			if (hist_searching)	history_search_redisplay();
 			else				display_refresh();
+		}
+
+	#pragma endregion
+
+	#pragma region "Notify"
+
+		// set -b: un trabajo en segundo plano ha terminado o se ha detenido mientras se edita. La
+		// línea se cierra, el aviso sale con el terminal en modo normal y la línea se vuelve a pintar
+		// debajo, como bash
+		static void notify_now(void) {
+			struct termios raw;
+
+			if (!jobs_need_notify()) return;
+			display_finish("");
+			tcgetattr(STDIN_FILENO, &raw);
+			tcsetattr(STDIN_FILENO, TCSADRAIN, &terminal.term);
+			jobs_notify();
+			tcsetattr(STDIN_FILENO, TCSADRAIN, &raw);
+			display_restart();
+			redisplay();
 		}
 
 	#pragma endregion
@@ -290,6 +311,10 @@
 				if (status == KEY_RESIZE) {
 					display_resize();
 					redisplay();
+					continue;
+				}
+				if (status == KEY_CHILD) {
+					notify_now();
 					continue;
 				}
 

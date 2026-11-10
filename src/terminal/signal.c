@@ -1,5 +1,9 @@
 #pragma region "Includes"
 
+	#include "executor/jobs.h"
+	#include "internal/trap.h"
+	#include "parser/lexer.h"
+
 	#include "terminal/terminal.h"
 	#include "terminal/readinput/readinput.h"
 	#include "terminal/readinput/termcaps.h"
@@ -45,40 +49,40 @@
 			case SIGIO:		return ("SIGIO");
 			case SIGPWR:	return ("SIGPWR");
 			case SIGSYS:	return ("SIGSYS");
-
-			if (sig == SIGRTMIN)	return ("SIGRTMIN");
-			if (sig == SIGRTMIN+1)	return ("SIGRTMIN+1");
-			if (sig == SIGRTMIN+2)	return ("SIGRTMIN+2");
-			if (sig == SIGRTMIN+3)	return ("SIGRTMIN+3");
-			if (sig == SIGRTMIN+4)	return ("SIGRTMIN+4");
-			if (sig == SIGRTMIN+5)	return ("SIGRTMIN+5");
-			if (sig == SIGRTMIN+6)	return ("SIGRTMIN+6");
-			if (sig == SIGRTMIN+7)	return ("SIGRTMIN+7");
-			if (sig == SIGRTMIN+8)	return ("SIGRTMIN+8");
-			if (sig == SIGRTMIN+9)	return ("SIGRTMIN+9");
-			if (sig == SIGRTMIN+10)	return ("SIGRTMIN+10");
-			if (sig == SIGRTMIN+11)	return ("SIGRTMIN+11");
-			if (sig == SIGRTMIN+12)	return ("SIGRTMIN+12");
-			if (sig == SIGRTMIN+13)	return ("SIGRTMIN+13");
-			if (sig == SIGRTMIN+14)	return ("SIGRTMIN+14");
-			if (sig == SIGRTMIN+15)	return ("SIGRTMIN+15");
-
-			if (sig == SIGRTMAX-14)	return ("SIGRTMAX-14");
-			if (sig == SIGRTMAX-13)	return ("SIGRTMAX-13");
-			if (sig == SIGRTMAX-12)	return ("SIGRTMAX-12");
-			if (sig == SIGRTMAX-11)	return ("SIGRTMAX-11");
-			if (sig == SIGRTMAX-10)	return ("SIGRTMAX-10");
-			if (sig == SIGRTMAX-9)	return ("SIGRTMAX-9");
-			if (sig == SIGRTMAX-8)	return ("SIGRTMAX-8");
-			if (sig == SIGRTMAX-7)	return ("SIGRTMAX-7");
-			if (sig == SIGRTMAX-6)	return ("SIGRTMAX-6");
-			if (sig == SIGRTMAX-5)	return ("SIGRTMAX-5");
-			if (sig == SIGRTMAX-4)	return ("SIGRTMAX-4");
-			if (sig == SIGRTMAX-3)	return ("SIGRTMAX-3");
-			if (sig == SIGRTMAX-2)	return ("SIGRTMAX-2");
-			if (sig == SIGRTMAX-1)	return ("SIGRTMAX-1");
-			if (sig == SIGRTMAX)	return ("SIGRTMAX");
 		}
+
+		if (sig == SIGRTMIN)	return ("SIGRTMIN");
+		if (sig == SIGRTMIN+1)	return ("SIGRTMIN+1");
+		if (sig == SIGRTMIN+2)	return ("SIGRTMIN+2");
+		if (sig == SIGRTMIN+3)	return ("SIGRTMIN+3");
+		if (sig == SIGRTMIN+4)	return ("SIGRTMIN+4");
+		if (sig == SIGRTMIN+5)	return ("SIGRTMIN+5");
+		if (sig == SIGRTMIN+6)	return ("SIGRTMIN+6");
+		if (sig == SIGRTMIN+7)	return ("SIGRTMIN+7");
+		if (sig == SIGRTMIN+8)	return ("SIGRTMIN+8");
+		if (sig == SIGRTMIN+9)	return ("SIGRTMIN+9");
+		if (sig == SIGRTMIN+10)	return ("SIGRTMIN+10");
+		if (sig == SIGRTMIN+11)	return ("SIGRTMIN+11");
+		if (sig == SIGRTMIN+12)	return ("SIGRTMIN+12");
+		if (sig == SIGRTMIN+13)	return ("SIGRTMIN+13");
+		if (sig == SIGRTMIN+14)	return ("SIGRTMIN+14");
+		if (sig == SIGRTMIN+15)	return ("SIGRTMIN+15");
+
+		if (sig == SIGRTMAX-14)	return ("SIGRTMAX-14");
+		if (sig == SIGRTMAX-13)	return ("SIGRTMAX-13");
+		if (sig == SIGRTMAX-12)	return ("SIGRTMAX-12");
+		if (sig == SIGRTMAX-11)	return ("SIGRTMAX-11");
+		if (sig == SIGRTMAX-10)	return ("SIGRTMAX-10");
+		if (sig == SIGRTMAX-9)	return ("SIGRTMAX-9");
+		if (sig == SIGRTMAX-8)	return ("SIGRTMAX-8");
+		if (sig == SIGRTMAX-7)	return ("SIGRTMAX-7");
+		if (sig == SIGRTMAX-6)	return ("SIGRTMAX-6");
+		if (sig == SIGRTMAX-5)	return ("SIGRTMAX-5");
+		if (sig == SIGRTMAX-4)	return ("SIGRTMAX-4");
+		if (sig == SIGRTMAX-3)	return ("SIGRTMAX-3");
+		if (sig == SIGRTMAX-2)	return ("SIGRTMAX-2");
+		if (sig == SIGRTMAX-1)	return ("SIGRTMAX-1");
+		if (sig == SIGRTMAX)	return ("SIGRTMAX");
 
 		return (NULL);
 	}
@@ -165,19 +169,40 @@
 
 #pragma endregion
 
-#pragma region "SIG_INT"
+#pragma region "List"
 
-	// Ctrl+C llega al editor como el byte 3, porque el modo crudo quita ISIG. Esto es un SIGINT
-	// enviado desde fuera, como kill -INT, y el editor lo trata igual que Ctrl+C
-	static void sigint_handler(int sig) {
-		shell.exit_code = 128 + sig;
-		terminal.signal = sig;
-		terminal.pending_interrupt = 1;
+	// kill -l y trap -l: cinco por línea, separadas por tabuladores, como bash
+	void signal_list(int fd) {
+		t_text	out = {0};
+		int		column = 0;
+		char	buffer[64];
+
+		for (int sig = 1; sig < NSIG; ++sig) {
+			const char *name = signal_to_str(sig);
+			if (!name) continue;
+			snprintf(buffer, sizeof(buffer), "%2d) %s", sig, name);
+			text_append(&out, buffer, strlen(buffer));
+			if (++column % 5 == 0)	text_append_char(&out, '\n');
+			else					text_append_char(&out, '\t');
+		}
+		if (column % 5) text_append_char(&out, '\n');
+
+		size_t	len = out.len;
+		char	*list = text_take(&out);
+		if (list) write(fd, list, len);
+		free(list);
 	}
 
 #pragma endregion
 
-#pragma region "SIG_WINCH"
+#pragma region "Handlers"
+
+	// Ctrl+C llega al editor como el byte 3, porque el modo crudo quita ISIG. Esto es un SIGINT
+	// enviado desde fuera, o el de un shell no interactivo, que se atiende entre órdenes
+	static void sigint_handler(int sig) {
+		terminal.signal = sig;
+		terminal.pending_interrupt = 1;
+	}
 
 	// El editor lee el tamaño nuevo y repinta la línea cuando atiende la marca
 	static void sigwinch_handler(int sig) {
@@ -185,11 +210,50 @@
 		terminal.pending_resize = 1;
 	}
 
+	// El terminal se ha cerrado: el shell interactivo avisa a sus trabajos y termina, entre
+	// órdenes o en cuanto deja de esperar una tecla
+	static void sighup_handler(int sig) {
+		(void) sig;
+		terminal.pending_hangup = 1;
+		terminal.input_closed = 1;
+	}
+
+	// Un hijo ha cambiado de estado. Con set -b, el editor avisa sin esperar al siguiente prompt
+	static void sigchld_handler(int sig) {
+		(void) sig;
+		if (shell.options.notify) terminal.pending_child = 1;
+	}
+
 #pragma endregion
 
-#pragma region "Set"
+#pragma region "Install"
 
-	// Sin SA_RESTART, para que la espera de una tecla se corte al llegar la señal
+	#pragma region "Ignored At Start"
+
+		// Las señales que el shell recibió ya ignoradas. En un shell no interactivo siguen
+		// ignoradas, también en sus hijos, y no se pueden atrapar, como en POSIX
+		static int	g_ignored_at_start[NSIG];
+		static int	g_ignored_checked;
+
+		static void check_ignored(void) {
+			struct sigaction action;
+
+			if (g_ignored_checked) return;
+			g_ignored_checked = 1;
+			for (int sig = 1; sig < NSIG; ++sig) {
+				if (!sigaction(sig, NULL, &action) && action.sa_handler == SIG_IGN) g_ignored_at_start[sig] = 1;
+			}
+		}
+
+		int signal_ignored_at_start(int sig) {
+			check_ignored();
+			if (sig <= 0 || sig >= NSIG) return (0);
+			return (g_ignored_at_start[sig]);
+		}
+
+	#pragma endregion
+
+	// Sin SA_RESTART, para que la espera de una tecla o de un hijo se corte al llegar la señal
 	static void signal_handle(int sig, void (*handler)(int)) {
 		struct sigaction action;
 
@@ -200,19 +264,89 @@
 		sigaction(sig, &action, NULL);
 	}
 
-	void signals_set() {
-		signal_handle(SIGINT, sigint_handler);
-		signal_handle(SIGWINCH, sigwinch_handler);
-		signal_handle(SIGQUIT, SIG_IGN);
-		signal_handle(SIGTSTP, SIG_IGN);
-		// Como bash, solo el modo interactivo ignora SIGTERM
-		if (shell.mode == MD_INTERACTIVE)	signal_handle(SIGTERM, SIG_IGN);
-		else								signal_handle(SIGTERM, SIG_DFL);
+	// La acción del shell para una señal: la de su trampa si la tiene, y si no la del modo.
+	// El modo interactivo ignora SIGQUIT y SIGTERM, y con control de trabajos SIGTSTP, SIGTTIN
+	// y SIGTTOU, como bash. SIGINT siempre se atiende: un shell no interactivo la mira al
+	// terminar cada orden
+	void signal_install(int sig) {
+		if (sig <= 0 || sig >= NSIG || sig == SIGKILL || sig == SIGSTOP) return;
+
+		int			interactive = (shell.mode == MD_INTERACTIVE);
+		const char	*trap = trap_command(sig);
+
+		if (!interactive && signal_ignored_at_start(sig))	return (signal_handle(sig, SIG_IGN));
+		if (trap && !*trap)									return (signal_handle(sig, SIG_IGN));
+		if (trap)											return (signal_handle(sig, trap_handler));
+
+		// SIGCHLD reinicia las llamadas: solo tiene que despertar la espera de una tecla
+		if (sig == SIGCHLD && interactive) {
+			struct sigaction action;
+			memset(&action, 0, sizeof(action));
+			action.sa_handler = sigchld_handler;
+			sigemptyset(&action.sa_mask);
+			action.sa_flags = SA_RESTART;
+			sigaction(sig, &action, NULL);
+			return;
+		}
+
+		void (*action)(int) = SIG_DFL;
+		int job_control = (interactive && shell.options.monitor);
+
+		if (sig == SIGINT)								action = sigint_handler;
+		if (sig == SIGWINCH)							action = sigwinch_handler;
+		if (sig == SIGHUP && interactive)				action = sighup_handler;
+		if ((sig == SIGQUIT || sig == SIGTERM) && interactive)						action = SIG_IGN;
+		if ((sig == SIGTSTP || sig == SIGTTIN || sig == SIGTTOU) && job_control)	action = SIG_IGN;
+		signal_handle(sig, action);
+	}
+
+	void signals_set(void) {
+		check_ignored();
+		for (int sig = 1; sig < NSIG; ++sig) {
+			if (trap_command(sig) || sig == SIGINT || sig == SIGWINCH || sig == SIGHUP || sig == SIGQUIT || sig == SIGCHLD
+				|| sig == SIGTERM || sig == SIGTSTP || sig == SIGTTIN || sig == SIGTTOU)
+				signal_install(sig);
+		}
+	}
+
+	// En un hijo, antes de un execve: todo vuelve a la acción por defecto, salvo lo que el
+	// shell recibió ignorado y las trampas que ignoran la señal, que se heredan ignoradas
+	void signals_default(void) {
+		check_ignored();
+		for (int sig = 1; sig < NSIG; ++sig) {
+			if (sig == SIGKILL || sig == SIGSTOP) continue;
+			const char *trap = trap_command(sig);
+			if (g_ignored_at_start[sig] || (trap && !*trap))	signal(sig, SIG_IGN);
+			else												signal(sig, SIG_DFL);
+		}
+	}
+
+	// Los avisos pendientes de una señal se descartan, como al empezar cada orden interactiva
+	void signals_reset_pending(void) {
 		terminal.signal = 0;
 		terminal.pending_interrupt = 0;
 	}
 
 #pragma endregion
 
-// kill -SIGSEGV $(pgrep 42sh)
-// kill -SIGSEGV $(pgrep -f 'valgrind.*42sh')
+#pragma region "Terminate"
+
+	// El shell termina como si lo hubiera matado la señal: al salir, después de la trampa EXIT
+	// y de liberar todo, se la manda a sí mismo con la acción por defecto, como bash
+	void shell_die_by_signal(int sig) {
+		shell.exit_signal = sig;
+		shell.exit_code = 128 + sig;
+		shell.exit = 1;
+	}
+
+	// SIGHUP al shell interactivo: SIGHUP a todos los trabajos, con SIGCONT a los detenidos, y
+	// termina guardando el historial, como bash
+	void shell_hangup(void) {
+		terminal.pending_hangup = 0;
+		jobs_hangup(1);
+		shell_die_by_signal(SIGHUP);
+		exit_error(E_END, 0, NULL, NULL, EE_FREE_NONE, EE_EXIT);
+		exit(shell.exit_code);
+	}
+
+#pragma endregion

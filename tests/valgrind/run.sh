@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 #
-# Pasa las baterías del parser y del editor con 42sh bajo valgrind, con las opciones
-# del script leaks, y revisa el informe de cada proceso.
+# Pasa las baterías del parser, del shell, del editor y del control de trabajos con 42sh
+# bajo valgrind, con las opciones del script leaks, y revisa el informe de cada proceso.
 #
-# Uso:	tests/valgrind/run.sh [parser] [shell] [editor]
-#		Sin argumentos, ejecuta las tres.
+# Uso:	tests/valgrind/run.sh [parser] [shell] [editor] [jobs]
+#		Sin argumentos, ejecuta las cuatro.
 #
 # Variables:
 #		SH42	binario a probar (por defecto, ./42sh en la raíz del repositorio)
@@ -16,6 +16,9 @@
 #
 # Un informe vacío es de un proceso que terminó con SIGKILL, como hacen algunos
 # tests del editor: valgrind no llega a escribir nada y no cuenta como fallo.
+#
+# En la batería jobs fallan los tests de Ctrl+Z: un proceso bajo valgrind no se detiene con
+# SIGTSTP, tampoco lanzado desde bash. Cuentan sus informes, no esos resultados.
 #
 # Con --trace-children, también se vigilan los programas que lanza 42sh. Sus fugas
 # las suprime .valgrind.supp, pero no sus descriptores: un descriptor interno de 42sh
@@ -39,7 +42,7 @@
 	fi
 
 	if (($# == 0)); then
-		set -- parser shell editor
+		set -- parser shell editor jobs
 	fi
 
 	if [[ -t 1 ]]; then
@@ -142,6 +145,7 @@
 			parser)	SH42="$TMP_ROOT/42sh-$name" TIMEOUT=60 "$ROOT/tests/parser/run.sh" ;;
 			shell)	SH42="$TMP_ROOT/42sh-$name" TIMEOUT=60 "$ROOT/tests/shell/run.sh" ;;
 			editor)	SH42="$TMP_ROOT/42sh-$name" "$ROOT/tests/editor/venv/bin/python" "$ROOT/tests/editor/run.py" ;;
+			jobs)	SH42="$TMP_ROOT/42sh-$name" SH42_SLOW=4 "$ROOT/tests/editor/venv/bin/python" "$ROOT/tests/jobs/run.py" ;;
 			*)		echo "run.sh: batería desconocida: $name" >&2; exit 2 ;;
 		esac
 		# Los fallos de comparación ya los ha contado la propia batería

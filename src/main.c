@@ -2,6 +2,7 @@
 
 	#include "terminal/terminal.h"
 	#include "parser/parser.h"
+	#include "executor/jobs.h"
 	#include "internal/shell.h"
 	#include "utils/utils.h"
 
@@ -13,7 +14,7 @@
 
 	// Lee y ejecuta la entrada: en modo interactivo, una orden; en el resto, toda la entrada
 	int read_input(char *value) {
-		signals_set();
+		signals_reset_pending();
 
 		if (shell.mode == MD_INTERACTIVE)	return (interactive_input());
 		return (no_interactive_input(value));
@@ -28,6 +29,8 @@
 		setlocale(LC_ALL, "");
 		initialize(argv, envp);
 		startup_parse(argc, argv);
+		signals_set();
+		if (shell.mode == MD_INTERACTIVE) job_control_initialize();
 
 		if (shell.mode == MD_ARGUMENT)		read_input((char *)shell.startup.command);
 		else if (shell.mode == MD_FILE)		read_input((char *)shell.startup.script);
@@ -38,7 +41,6 @@
 			while (!shell.exit && !read_input(NULL)) ;
 		}
 
-		if (terminal.signal) shell.exit_code = 128 + terminal.signal;
 		exit_error(E_END, 0, NULL, NULL, EE_FREE_NONE, EE_EXIT);
 	}
 

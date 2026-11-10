@@ -7,6 +7,12 @@
 	#include "internal/shell.h"
 	#include "utils/utils.h"
 	#include "utils/getopt.h"
+	#include "executor/executor.h"
+
+	#include <errno.h>
+	#include <signal.h>
+	#include <stdio.h>
+	#include <string.h>
 
 	#include <signal.h>
 
@@ -99,57 +105,42 @@
 
 #pragma region "Display Signal"
 
+	// kill -l: la lista de bash. Con argumentos, el nombre sin SIG de un número (también de un
+	// 128+n, el código de un proceso que ha matado una señal) o el número de un nombre
 	static int display_signal(t_parse_result *result) {
 		if (!result->argc) {
-			char *msg =
-				" 1) SIGHUP       2) SIGINT       3) SIGQUIT      4) SIGILL       5) SIGTRAP\n"
-				" 6) SIGABRT      7) SIGBUS       8) SIGFPE       9) SIGKILL     10) SIGUSR1\n"
-				"11) SIGSEGV     12) SIGUSR2     13) SIGPIPE     14) SIGALRM     15) SIGTERM\n"
-				"16) SIGSTKFLT   17) SIGCHLD     18) SIGCONT     19) SIGSTOP     20) SIGTSTP\n"
-				"21) SIGTTIN     22) SIGTTOU     23) SIGURG      24) SIGXCPU     25) SIGXFSZ\n"
-				"26) SIGVTALRM   27) SIGPROF     28) SIGWINCH    29) SIGIO       30) SIGPWR\n"
-				"31) SIGSYS      34) SIGRTMIN    35) SIGRTMIN+1  36) SIGRTMIN+2  37) SIGRTMIN+3\n"
-				"38) SIGRTMIN+4  39) SIGRTMIN+5  40) SIGRTMIN+6  41) SIGRTMIN+7  42) SIGRTMIN+8\n"
-				"43) SIGRTMIN+9  44) SIGRTMIN+10 45) SIGRTMIN+11 46) SIGRTMIN+12 47) SIGRTMIN+13\n"
-				"48) SIGRTMIN+14 49) SIGRTMIN+15 50) SIGRTMAX-14 51) SIGRTMAX-13 52) SIGRTMAX-12\n"
-				"53) SIGRTMAX-11 54) SIGRTMAX-10 55) SIGRTMAX-9  56) SIGRTMAX-8  57) SIGRTMAX-7\n"
-				"58) SIGRTMAX-6  59) SIGRTMAX-5  60) SIGRTMAX-4  61) SIGRTMAX-3  62) SIGRTMAX-2\n"
-				"63) SIGRTMAX-1  64) SIGRTMAX\n";
-
-			print(STDOUT_FILENO, msg, P_RESET_PRINT);
+			signal_list(STDOUT_FILENO);
 			return (0);
 		}
 
-		int ret = 0;
-		int signal = 0;
-
-		print(STDOUT_FILENO, NULL, P_RESET);
-		print(STDERR_FILENO, NULL, P_RESET);
-
+		int exit_code = 0;
 		for (int i = 0; i < result->argc; ++i) {
-			int mode = 0;
-			if (result->argv[i][0] != '-' && ft_isdigit_s(result->argv[i])) {
-				signal = atoi(result->argv[i]);
-				mode = 0;
-			} else {
-				signal = str_to_signal(result->argv[i]);
-				mode = 1;
+			const char *arg = result->argv[i];
+
+			if (ft_isdigit_s(arg)) {
+				long number = atol(arg);
+				if (number > 128) number -= 128;
+				const char *name = NULL;
+				if (number > 0 && number < NSIG && strlen(arg) < 6) name = signal_to_str((int)number);
+				if (!name) {
+					error_print("kill: %s: invalid signal specification", arg);
+					exit_code = 1;
+					continue;
+				}
+				if (!strncmp(name, "SIG", 3)) name += 3;
+				dprintf(STDOUT_FILENO, "%s\n", name);
+				continue;
 			}
 
-			if (signal < 0 || signal > 64) {
-				print(STDERR_FILENO, ft_strjoin(error_prefix(), ": kill: ",                              J_FREE_NONE), P_FREE_JOIN);
-				print(STDERR_FILENO, ft_strjoin(result->argv[i], ": invalid signal specification\n", J_FREE_NONE), P_FREE_JOIN);
-				ret = 1;
-			} else {
-				if (!mode)	print(STDOUT_FILENO, ft_strjoin(signal_to_str(signal), "\n", J_FREE_NONE), P_FREE_JOIN);
-				else		print(STDOUT_FILENO, ft_strjoin(ft_itoa(signal), "\n",       J_FREE_VAL_1), P_FREE_JOIN);
+			int sig = str_to_signal(arg);
+			if (sig <= 0 || sig >= NSIG) {
+				error_print("kill: %s: invalid signal specification", arg);
+				exit_code = 1;
+				continue;
 			}
+			dprintf(STDOUT_FILENO, "%d\n", sig);
 		}
-
-		print(STDOUT_FILENO, NULL, P_PRINT);
-		print(STDERR_FILENO, NULL, P_PRINT);
-
-		return (ret);
+		return (exit_code);
 	}
 
 #pragma endregion
@@ -170,7 +161,7 @@
 			}
 		}
 
-		if (!result->options && result->argc && result->argv[0][0] == '-') {
+		if (!result->options && !result->double_dash && result->argc && result->argv[0][0] == '-') {
 			char *new_str = &result->argv[0][1];
 			if (new_str[0] != '-' && ft_isdigit_s(new_str))	sig_num = atoi(new_str);
 			else											sig_num = str_to_signal(new_str);
@@ -197,50 +188,62 @@
 
 #pragma region "Send Signal"
 
+	#pragma region "Job"
+
+		// %trabajo: a todo el trabajo. Uno detenido recibe también SIGCONT con SIGTERM y SIGHUP,
+		// para que pueda morir, como bash
+		static int signal_job(const char *spec, int sig) {
+			int		ambiguous = 0;
+			t_job	*job = job_find(spec, "kill", &ambiguous);
+
+			if (!job) return (job_spec_error("kill", spec, ambiguous));
+
+			job_kill(job, sig);
+			if (job_is_stopped(job) && (sig == SIGTERM || sig == SIGHUP)) job_kill(job, SIGCONT);
+			return (0);
+		}
+
+	#pragma endregion
+
+	#pragma region "Pid"
+
+		// Un PID, o un grupo con un número negativo
+		static int signal_pid(const char *arg, int sig) {
+			const char	*digits = arg;
+			if (*digits == '-') digits++;
+
+			if (!*digits || !ft_isdigit_s(digits) || strlen(digits) > 10) {
+				error_print("kill: %s: arguments must be process or job IDs", arg);
+				return (1);
+			}
+
+			long pid = atol(arg);
+			if (kill((pid_t)pid, sig)) {
+				error_print("kill: (%ld) - %s", pid, strerror(errno));
+				return (1);
+			}
+			return (0);
+		}
+
+	#pragma endregion
+
 	static int send_signal(t_parse_result *result, int sig_num) {
-		if (sig_num < 0 || sig_num > 64) return (1);
+		if (sig_num < 0 || sig_num >= NSIG) return (1);
 
 		if (!result->argc) {
 			print(STDERR_FILENO, "kill: usage: kill [-s sigspec | -n signum | -sigspec] pid | jobspec ... or kill -l [sigspec]\n", P_RESET_PRINT);
 			return (2);
 		}
 
-		int ret = 0;
-
-		print(STDERR_FILENO, NULL, P_RESET);
-
+		// Como bash, kill acaba bien si al menos una señal ha llegado
+		jobs_reap();
+		int sent = 0;
 		for (int i = 0; i < result->argc; ++i) {
-			int pid = -1;
-
-			if (result->argv[i][0] != '%' && !ft_isdigit_s(result->argv[i])) {
-				print(STDERR_FILENO, ft_strjoin(error_prefix(), ": kill: ",                                      J_FREE_NONE), P_FREE_JOIN);
-				print(STDERR_FILENO, ft_strjoin(result->argv[i], ": arguments must be process or job IDs\n", J_FREE_NONE), P_FREE_JOIN);
-				ret = 1;
-				continue;
-			}
-
-			if (result->argv[i][0] == '%') {
-				char *job = NULL;
-				if (!job) {
-					print(STDERR_FILENO, ft_strjoin(error_prefix(), ": kill: ",             J_FREE_NONE), P_FREE_JOIN);
-					print(STDERR_FILENO, ft_strjoin(result->argv[i], ": no such job\n", J_FREE_NONE), P_FREE_JOIN);
-					ret = 1;
-					continue;
-				}
-				// pid = job->pid;
-			} else {
-				pid = atoi(result->argv[i]);
-			}
-
-			if (kill(0, sig_num)) {
-				print(STDERR_FILENO, ft_strjoin_sep(error_prefix(), ": kill: (", ft_itoa(pid), J_FREE_VAL_3), P_FREE_JOIN);
-				print(STDERR_FILENO, ft_strjoin_sep(") - : ", strerror(errno), "\n",       J_FREE_NONE), P_FREE_JOIN);
-			}
+			const char *arg = result->argv[i];
+			if (*arg == '%')	sent += !signal_job(arg, sig_num);
+			else				sent += !signal_pid(arg, sig_num);
 		}
-
-		print(STDERR_FILENO, NULL, P_PRINT);
-
-		return (ret);
+		return (!sent);
 	}
 
 #pragma endregion

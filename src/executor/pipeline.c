@@ -2,6 +2,7 @@
 
 	#include "executor/executor.h"
 	#include "internal/shell.h"
+	#include "internal/trap.h"
 	#include "utils/utils.h"
 
 	#include <errno.h>
@@ -28,25 +29,47 @@
 
 #pragma endregion
 
+#pragma region "Background Child"
+
+	// Sin control de trabajos, como en un script de bash, lo que va en segundo plano ignora
+	// SIGINT y SIGQUIT, y el primer comando lee de /dev/null salvo que redirija su entrada.
+	// Con control de trabajos tiene su propio grupo y el terminal ya no le manda nada
+	static void background_child(int job_control, int first) {
+		if (job_control) return;
+
+		signal(SIGINT, SIG_IGN);
+		signal(SIGQUIT, SIG_IGN);
+		if (!first) return;
+
+		int null_fd = open("/dev/null", O_RDONLY);
+		if (null_fd >= 0 && null_fd != STDIN_FILENO) {
+			dup2(null_fd, STDIN_FILENO);
+			close(null_fd);
+		}
+	}
+
+#pragma endregion
+
 #pragma region "Subshell"
 
-	// ( lista ) en un hijo, con sus redirecciones
+	// ( lista ) en un hijo, con sus redirecciones. Es un trabajo en primer plano
 	void execute_subshell(const t_node *node) {
-		pid_t pid = spawn();
+		t_job *job = job_start(1);
+		if (!job) {
+			shell.exit_code = 1;
+			return;
+		}
 
+		pid_t pid = job_spawn(job);
 		if (pid < 0) {
+			job_abandon(job);
 			shell.exit_code = 1;
 			return;
 		}
 		if (pid == 0) execute_in_child(node, 0);
 
-		t_child child = { .pid = pid, .node = node };
-		if (wait_status(pid, &child.status)) {
-			shell.exit_code = 1;
-			return;
-		}
-		signal_report(&child, 1, 0);
-		shell.exit_code = status_code(child.status);
+		job_add_process(job, pid, node_text(node));
+		shell.exit_code = job_wait(job, NULL);
 
 		int code = shell.exit_code;
 		pipestatus_set(&code, 1);
@@ -56,57 +79,46 @@
 
 #pragma region "Background"
 
-	// a &. Sin control de trabajos, como un script de bash: el hijo ignora SIGINT y SIGQUIT y su
-	// entrada es /dev/null salvo que la redirija él mismo. $! guarda su PID
-	void execute_background(const t_node *node) {
-		pid_t pid = spawn();
+	// Un pipeline de varios comandos sin ! ni time es un trabajo con un proceso por comando,
+	// como en bash. Lo demás va en un solo hijo
+	static int is_plain_pipeline(const t_node *node) {
+		if (node->type != NODE_PIPELINE || node->pipeline.negate || node->pipeline.timed) return (0);
+		return (node->pipeline.commands && node->pipeline.commands->next);
+	}
 
-		if (pid < 0) {
+	// a &: un trabajo en segundo plano. $! guarda el PID de su último proceso
+	void execute_background(const t_node *node) {
+		if (is_plain_pipeline(node)) {
+			shell.exit_code = pipeline_run(node, 1);
+			return;
+		}
+
+		int		job_control = job_control_active();
+		t_job	*job = job_start(0);
+		if (!job) {
 			shell.exit_code = 1;
 			return;
 		}
 
+		pid_t pid = job_spawn(job);
+		if (pid < 0) {
+			job_abandon(job);
+			shell.exit_code = 1;
+			return;
+		}
 		if (pid == 0) {
-			signal(SIGINT, SIG_IGN);
-			signal(SIGQUIT, SIG_IGN);
-
-			int null_fd = open("/dev/null", O_RDONLY);
-			if (null_fd >= 0 && null_fd != STDIN_FILENO) {
-				dup2(null_fd, STDIN_FILENO);
-				close(null_fd);
-			}
+			background_child(job_control, 1);
 			execute_in_child(node, 1);
 		}
 
-		shell.last_background = pid;
-		background_add(pid, node);
+		job_add_process(job, pid, node_text(node));
+		job_background(job);
 		shell.exit_code = 0;
 	}
 
 #pragma endregion
 
 #pragma region "Pipeline"
-
-	#pragma region "Run"
-
-		// Los hijos de un pipeline. Va en la pila de limpieza: un hijo lo libera al salir
-		typedef struct s_pipeline_run {
-			t_child		*children;
-			int			*codes;
-			int			count;
-			t_cleanup	cleanup;
-		} t_pipeline_run;
-
-		static void pipeline_release(void *data) {
-			t_pipeline_run *run = data;
-
-			free(run->children);
-			free(run->codes);
-			run->children = NULL;
-			run->codes = NULL;
-		}
-
-	#pragma endregion
 
 	#pragma region "Pipe"
 
@@ -176,26 +188,31 @@
 
 	#pragma region "Start"
 
-		// Crea un hijo por comando, unidos por tuberías. Devuelve cuántos ha creado: si falla un
-		// pipe o un fork, los que ya corren se esperan igual
-		static int pipeline_start(const t_node *node, t_pipeline_run *run) {
+		// Crea un hijo por comando, unidos por tuberías, todos en el mismo trabajo. Devuelve
+		// cuántos ha creado: si falla un pipe o un fork, los que ya corren se esperan igual. La
+		// trampa DEBUG va antes de cada comando simple, en el shell, como en bash
+		static int pipeline_start(const t_node *node, t_job *job, int async) {
+			int job_control = job_control_active();
 			int input = -1;
 			int started = 0;
 
 			for (const t_pipe_item *item = node->pipeline.commands; item; item = item->next) {
 				int output[2] = { -1, -1 };
 				if (item->next && pipe_open(output)) break;
+				if (item->command->type == NODE_SIMPLE) trap_run_debug();
 
-				pid_t pid = spawn();
-				if (pid == 0) pipeline_child(item, input, output);
+				pid_t pid = job_spawn(job);
+				if (pid == 0) {
+					if (async) background_child(job_control, input < 0);
+					pipeline_child(item, input, output);
+				}
 
 				if (input >= 0) close(input);
 				if (output[1] >= 0) close(output[1]);
 				input = output[0];
 				if (pid < 0) break;
 
-				run->children[started].pid = pid;
-				run->children[started].node = item->command;
+				job_add_process(job, pid, node_text(item->command));
 				started++;
 			}
 
@@ -205,53 +222,33 @@
 
 	#pragma endregion
 
-	#pragma region "Wait"
+	// a | b |& c: todos los comandos en hijos, también el último, como bash sin lastpipe. En
+	// primer plano deja PIPESTATUS y devuelve el código; en segundo plano, 0
+	int pipeline_run(const t_node *node, int async) {
+		int count = 0;
+		for (const t_pipe_item *item = node->pipeline.commands; item; item = item->next) count++;
 
-		// Espera a todos y deja el código: el del último, o con pipefail el del último que falla.
-		// Si no se han podido crear todos, el pipeline falla con 1
-		static int pipeline_wait(t_pipeline_run *run, int started) {
-			int deciding = -1;
+		t_job *job = job_start(!async);
+		if (!job) return (1);
 
-			for (int i = 0; i < started; ++i) {
-				if (wait_status(run->children[i].pid, &run->children[i].status)) run->children[i].status = 1 << 8;
-				run->codes[i] = status_code(run->children[i].status);
-				if (!shell.options.pipefail || run->codes[i]) deciding = i;
-			}
-			for (int i = started; i < run->count; ++i) {
-				run->children[i].status = 1 << 8;
-				run->codes[i] = 1;
-				deciding = i;
-			}
-
-			if (deciding < 0) return (0);
-			if (deciding < started) signal_report(run->children, started, deciding);
-			return (run->codes[deciding]);
-		}
-
-	#pragma endregion
-
-	// a | b |& c: todos los comandos en hijos, también el último, como bash sin lastpipe
-	int pipeline_run(const t_node *node) {
-		t_pipeline_run run = {0};
-
-		for (const t_pipe_item *item = node->pipeline.commands; item; item = item->next) run.count++;
-		cleanup_push(&run.cleanup, pipeline_release, &run);
-
-		run.children = calloc(run.count, sizeof(t_child));
-		run.codes = calloc(run.count, sizeof(int));
-		if (!run.children || !run.codes) {
-			cleanup_pop(&run.cleanup);
-			pipeline_release(&run);
-			error_print("pipeline: %s", strerror(ENOMEM));
+		int started = pipeline_start(node, job, async);
+		if (!started) {
+			job_abandon(job);
 			return (1);
 		}
+		if (async) {
+			job_background(job);
+			return (0);
+		}
 
-		int started = pipeline_start(node, &run);
-		int exit_code = pipeline_wait(&run, started);
-		pipestatus_set(run.codes, run.count);
+		int *codes = calloc(count, sizeof(int));
+		int exit_code = job_wait(job, codes);
+		if (!codes) return (exit_code);
 
-		cleanup_pop(&run.cleanup);
-		pipeline_release(&run);
+		for (int i = started; i < count; ++i) codes[i] = 1;
+		if (started < count) exit_code = 1;
+		pipestatus_set(codes, count);
+		free(codes);
 		return (exit_code);
 	}
 

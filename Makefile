@@ -57,6 +57,7 @@ SRCS	=	main.c											\
 			internal/positional.c							\
 			internal/shell.c								\
 			internal/startup.c							\
+			internal/trap.c									\
 			internal/variable.c								\
 															\
 			terminal/input.c								\
@@ -95,11 +96,13 @@ SRCS	=	main.c											\
 			parser/parser/substitution.c					\
 															\
 			executor/assign.c								\
-			executor/background.c							\
 			executor/execute.c								\
+			executor/jobcontrol.c							\
+			executor/jobs.c									\
 			executor/pipeline.c								\
 			executor/process.c								\
 			executor/redirect.c								\
+			executor/saved.c								\
 			executor/search.c								\
 			executor/simple.c								\
 			executor/time.c									\

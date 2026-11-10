@@ -4,6 +4,7 @@
 	#include "executor/assign.h"
 	#include "internal/cleanup.h"
 	#include "internal/shell.h"
+	#include "internal/trap.h"
 	#include "utils/utils.h"
 
 	#include <string.h>
@@ -112,11 +113,17 @@
 
 		if (command->in_place) run_child(command, argv, redirs);
 
-		pid_t pid = spawn();
-		if (pid < 0) return (1);
+		t_job *job = job_start(1);
+		if (!job) return (1);
+		pid_t pid = job_spawn(job);
+		if (pid < 0) {
+			job_abandon(job);
+			return (1);
+		}
 		if (pid == 0) run_child(command, argv, redirs);
 
-		return (wait_child(pid, command->text));
+		job_add_process(job, pid, ft_strdup(command->text));
+		return (job_wait(job, NULL));
 	}
 
 #pragma endregion
@@ -268,9 +275,11 @@
 		int			exit_code = 0;
 
 		shell.lineno = node->line;
+		shell.command_count++;
 		command_begin(&command);
 		command.in_place = g_in_place;
 		g_in_place = 0;
+		if (!command.in_place) trap_run_debug();
 		command.argv = words_to_argv(node->simple.words, &command.argc);
 
 		if (command.argc)	exit_code = run_command(&command, node);
@@ -287,9 +296,12 @@
 	// En un hijo que termina con este comando, como el de un pipeline o un subshell: un comando
 	// externo sustituye al hijo en vez de crear otro, como en bash. Un builtin se ejecuta y el
 	// hijo sale con su código
-	void execute_simple_in_place(const t_node *node) {
+	// Un builtin que falla dentro de un subshell dispara ERR (que el hijo tiene con set -E); el
+	// que es un elemento de un pipeline, no, como en bash
+	void execute_simple_in_place(const t_node *node, int err_trap) {
 		g_in_place = 1;
 		shell.exit_code = execute_simple(node);
+		if (err_trap && shell.exit_code && !executor_ignoring_errors() && !executor_stopped()) trap_run_err();
 		child_exit(shell.exit_code);
 	}
 

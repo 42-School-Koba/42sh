@@ -3,6 +3,7 @@
 	#include "internal/shell.h"
 	#include "utils/utils.h"
 	#include "utils/getopt.h"
+	#include "executor/executor.h"
 
 #pragma endregion
 
@@ -94,11 +95,24 @@
 		if (find_long_option(result, "help"))		return (free_options(result), bt_fg_help(HELP_NORMAL, 0));
 		if (find_long_option(result, "version"))	return (free_options(result), version());
 
+		// Sin control de trabajos no hay nada que traer, como bash
+		if (!job_control_active()) {
+			error_print("fg: no job control");
+			return (free_options(result), 1);
+		}
 
-		int ret = 0;
+		const char	*spec = NULL;
+		int			ambiguous = 0;
+		if (result->argc) spec = result->argv[0];
+		jobs_reap();
+		t_job *job = job_find(spec, "fg", &ambiguous);
+		if (!job) {
+			job_spec_error("fg", spec, ambiguous);
+			return (free_options(result), 1);
+		}
 
-
-		return (free_options(result), ret);
+		free_options(result);
+		return (job_continue(job, 1));
 	}
 
 #pragma endregion

@@ -4,6 +4,11 @@
 	#include "utils/utils.h"
 	#include "utils/getopt.h"
 	#include "executor/executor.h"
+	#include "terminal/terminal.h"
+	#include "internal/trap.h"
+
+	#include <errno.h>
+	#include <signal.h>
 
 	#include <ctype.h>
 	#include <limits.h>
@@ -125,45 +130,132 @@
 
 	#pragma endregion
 
+	#pragma region "Interrupted"
+
+		// Una señal ha cortado la espera. Si está atrapada, wait vuelve en el acto con 128+n y
+		// la trampa se ejecuta, como en bash. Un SIGINT sin trampa también corta la espera: el
+		// punto seguro de después decide si se corta la línea o se termina. Devuelve 0 si hay
+		// que seguir esperando
+		static int interrupted(void) {
+			if (traps_pending()) {
+				int sig = traps_run_pending();
+				if (sig) return (128 + sig);
+			}
+			if (terminal.pending_interrupt)	return (128 + SIGINT);
+			if (terminal.pending_hangup)	return (128 + SIGHUP);
+			return (0);
+		}
+
+		// Espera al siguiente cambio de un hijo. Devuelve 0, 128+n si una señal la corta o -1
+		// si no quedan hijos
+		static int wait_change(void) {
+			while (jobs_wait_change()) {
+				if (errno != EINTR) return (-1);
+				int code = interrupted();
+				if (code) return (code);
+			}
+			return (0);
+		}
+
+	#pragma endregion
+
 	#pragma region "Id"
 
-		// Un PID escrito en decimal. Hasta el control de trabajos (etapa 4) no hay %trabajo, y un
-		// id que no es un número ni un trabajo es un error. Devuelve 0 si no es un PID válido
-		static pid_t parse_id(const char *id, int *exit_code) {
+		// Un PID escrito en decimal o una referencia a un trabajo. Devuelve el trabajo, o NULL;
+		// con un PID que no es de ningún trabajo, deja el PID en pid
+		static t_job *parse_id(const char *id, pid_t *pid, int *exit_code) {
+			*pid = 0;
 			if (*id == '%') {
-				error_print("wait: %s: no such job", id);
-				*exit_code = 127;
-				return (0);
+				int		ambiguous = 0;
+				t_job	*job = job_find(id, "wait", &ambiguous);
+				if (job && job->inherited) job = NULL;
+				if (!job) {
+					job_spec_error("wait", id, ambiguous);
+					*exit_code = 127;
+				}
+				return (job);
 			}
 
-			long pid = 0;
+			long number = 0;
 			for (const char *c = id; *c; ++c) {
-				if (!isdigit((unsigned char)*c) || pid > INT_MAX / 10) pid = -1;
-				if (pid < 0) break;
-				pid = pid * 10 + (*c - '0');
+				if (!isdigit((unsigned char)*c) || number > INT_MAX / 10) number = -1;
+				if (number < 0) break;
+				number = number * 10 + (*c - '0');
 			}
-			if (!*id || pid < 0) {
+			if (!*id || number < 0) {
 				error_print("wait: `%s': not a pid or valid job spec", id);
 				*exit_code = 1;
-				return (0);
+				return (NULL);
 			}
-			return ((pid_t)pid);
+			*pid = (pid_t)number;
+			return (job_of_pid(*pid));
+		}
+
+	#pragma endregion
+
+	#pragma region "Wait Pid"
+
+		static t_process *find_process(t_job *job, pid_t pid) {
+			for (t_process *process = job->processes; process; process = process->next) {
+				if (process->pid == pid) return (process);
+			}
+			return (NULL);
+		}
+
+		// Un proceso de un trabajo, hasta que termine o se detenga. Uno ya olvidado da el estado
+		// guardado; si no es un hijo de este shell, 127
+		static int wait_pid(pid_t pid, int *found) {
+			t_job	*job = job_of_pid(pid);
+			int		status = 0;
+
+			*found = 1;
+			if (!job) {
+				if (saved_status_find(pid, &status)) return (status_code(status));
+				*found = 0;
+				return (127);
+			}
+
+			t_process *process = find_process(job, pid);
+			while (process->state == PROCESS_RUNNING) {
+				int code = wait_change();
+				if (code > 0) return (code);
+				if (code < 0) break;
+			}
+			return (status_code(process->status));
+		}
+
+		// Un trabajo entero: su código es el del pipeline
+		static int wait_job(t_job *job) {
+			while (job_is_running(job)) {
+				int code = wait_change();
+				if (code > 0) return (code);
+				if (code < 0) break;
+			}
+			return (job_exit_code(job));
 		}
 
 	#pragma endregion
 
 	#pragma region "Wait Ids"
 
-		// wait id...: espera a cada uno y devuelve el código del último
+		// wait id...: espera a cada uno y devuelve el código del último. Lo recogido se avisa
+		// después, en el punto seguro, como bash
 		static int wait_ids(int argc, char **argv, const char *variable) {
 			int exit_code = 0;
 
 			for (int i = 0; i < argc; ++i) {
-				pid_t pid = parse_id(argv[i], &exit_code);
-				if (!pid && exit_code) continue;
+				pid_t	pid = 0;
+				t_job	*job = parse_id(argv[i], &pid, &exit_code);
+
+				if (job && !pid) {
+					exit_code = wait_job(job);
+					set_pid_variable(variable, job_last_pid(job));
+					continue;
+				}
+				if (!pid) continue;
 
 				int found = 0;
-				exit_code = background_wait(pid, &found);
+				exit_code = wait_pid(pid, &found);
 				if (!found) {
 					error_print("wait: pid %ld is not a child of this shell", (long)pid);
 					continue;
@@ -174,26 +266,54 @@
 			return (exit_code);
 		}
 
-		// wait -n [id...]: el primero que termine
+		// wait -n [id...]: el primero que termine de los trabajos que seguían en marcha. Los ya
+		// recogidos no cuentan, como en bash. 127 si no hay ninguno
 		static int wait_next(int argc, char **argv, const char *variable) {
-			pid_t	*pids = NULL;
-			int		count = 0;
-			int		exit_code = 0;
+			int exit_code = 0;
+			int pending = 0;
 
-			if (argc) {
-				pids = calloc(argc, sizeof(pid_t));
-				if (!pids) return (1);
-			}
+			for (t_job *job = jobs_list(); job; job = job->next) job->pending = 0;
 			for (int i = 0; i < argc; ++i) {
-				pid_t pid = parse_id(argv[i], &exit_code);
-				if (pid) pids[count++] = pid;
+				pid_t	pid = 0;
+				t_job	*job = parse_id(argv[i], &pid, &exit_code);
+				if (job) job->pending = 1;
 			}
+			for (t_job *job = jobs_list(); job; job = job->next) {
+				if (!argc && !job->foreground && !job->inherited) job->pending = 1;
+				if (!job_is_running(job)) job->pending = 0;
+				pending += job->pending;
+			}
+			if (!pending) return (127);
 
-			pid_t finished = 0;
-			if (!argc || count) exit_code = background_wait_any(pids, count, &finished);
-			set_pid_variable(variable, finished);
-			free(pids);
-			return (exit_code);
+			while (1) {
+				for (t_job *job = jobs_list(); job; job = job->next) {
+					if (!job->pending || job_is_running(job)) continue;
+					job->pending = 0;
+					set_pid_variable(variable, job_last_pid(job));
+					return (job_exit_code(job));
+				}
+				int code = wait_change();
+				if (code > 0) return (code);
+				if (code < 0) return (127);
+			}
+		}
+
+		// wait sin argumentos: todos los que estén en marcha, y después se olvidan sus estados
+		static int wait_all(void) {
+			for (t_job *job = jobs_list(); job; job = job->next) {
+				if (job->foreground || job->inherited) continue;
+				// Uno detenido no terminaría nunca: se avisa y no se espera, como bash
+				if (job_is_stopped(job) && job->processes)
+					error_print("wait: warning: job %d[%ld] stopped", job->number, (long)job->processes->pid);
+				while (job_is_running(job)) {
+					int code = wait_change();
+					if (code > 0) return (code);
+					if (code < 0) break;
+				}
+				job->waited = 1;
+			}
+			saved_status_clear();
+			return (0);
 		}
 
 	#pragma endregion
@@ -211,7 +331,8 @@
 		if (find_long_option(result, "help"))		return (free_options(result), bt_wait_help(HELP_NORMAL, 0));
 		if (find_long_option(result, "version"))	return (free_options(result), version());
 
-		// -f solo cambia algo con control de trabajos
+		// -f: sin estados intermedios que esperar, es lo mismo
+		jobs_reap();
 		const char *variable = NULL;
 		if (has_option(result, 'p', 0)) {
 			variable = get_option_value(result, 'p', 0);
@@ -225,7 +346,7 @@
 		int exit_code = 0;
 		if (has_option(result, 'n', 0))	exit_code = wait_next(result->argc, result->argv, variable);
 		else if (result->argc)			exit_code = wait_ids(result->argc, result->argv, variable);
-		else							background_wait_all();
+		else							exit_code = wait_all();
 
 		return (free_options(result), exit_code);
 	}

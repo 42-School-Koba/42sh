@@ -14,7 +14,8 @@
 			KEY_OK,						// hay una tecla
 			KEY_EOF,					// fin de la entrada o error al leer
 			KEY_INTERRUPT,				// ha llegado SIGINT
-			KEY_RESIZE					// ha llegado SIGWINCH
+			KEY_RESIZE,					// ha llegado SIGWINCH
+			KEY_CHILD					// un hijo ha cambiado de estado y set -b está activo
 		} t_key_status;
 
 	#pragma endregion

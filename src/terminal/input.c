@@ -161,6 +161,7 @@
 			if (getenv("SH42_DEBUG_AST")) node_dump(node);
 			if (shell.options.noexec && shell.mode != MD_INTERACTIVE) return;
 			execute(node);
+			executor_checkpoint();
 
 			// Un error que descarta la orden, como una asignación a una variable de solo lectura,
 			// corta hasta aquí: la siguiente se ejecuta, también dentro de un eval o de un .
@@ -176,25 +177,30 @@
 
 		// Analiza y ejecuta las órdenes de una en una, como bash: un alias definido en una línea vale
 		// desde la siguiente, y un error de sintaxis deja ejecutadas las órdenes anteriores
-		static void run_commands(t_parser *parser) {
+		static int run_commands(t_parser *parser) {
+			int count = 0;
+
 			while (!shell.exit) {
 				t_node			*node = NULL;
 				t_parse_status	status = parser_next(parser, &node);
 
 				if (status == PARSE_ERROR)	shell.exit_code = 2;
+				if (status == PARSE_ERROR)	count++;
 				// En modo POSIX, un error de sintaxis en eval termina un shell no interactivo
 				if (status == PARSE_ERROR && parser->source == SOURCE_EVAL) shell.builtin_failed = 1;
-				if (status != PARSE_OK)		return;
+				if (status != PARSE_OK)		return (count);
+				if (node) count++;
 				run_node(node);
 
 				// shift 1 2 o exit 1 2 vuelven a la entrada principal: dejan un eval o un . a medias,
 				// y terminan la cadena de -c. En un script se sigue con la orden siguiente
 				if (shell.discard == DISCARD_TOP) {
 					shell.exit_code = 1;
-					if (parser->outer || parser->source == SOURCE_ARGUMENT) return;
+					if (parser->outer || parser->source == SOURCE_ARGUMENT) return (count);
 					shell.discard = DISCARD_NONE;
 				}
 			}
+			return (count);
 		}
 
 	#pragma endregion
@@ -203,18 +209,21 @@
 
 		// Lee y ejecuta toda una fuente. Las líneas empiezan a contar en first_line: en un eval,
 		// la línea de la orden que lo llama
-		static void run_source(t_read_line read_line, void *context, t_input_source source, const char *filename, int first_line) {
+		// Devuelve cuántas órdenes se han ejecutado, contando un error de sintaxis
+		static int run_source(t_read_line read_line, void *context, t_input_source source, const char *filename, int first_line) {
 			t_parser	parser;
 			int			outer_line = shell.lineno;
+			int			count = 0;
 
 			parser_init(&parser, read_line(context), read_line, context, source, filename);
 			parser.lexer.line = first_line;
 
 			if (getenv("SH42_DEBUG_TOKENS"))	shell.exit_code = parser_dump_tokens(&parser);
-			else								run_commands(&parser);
+			else								count = run_commands(&parser);
 
 			parser_free(&parser);
 			shell.lineno = outer_line;
+			return (count);
 		}
 
 	#pragma endregion
@@ -228,9 +237,10 @@
 			t_string_source	string_source = { text, 0 };
 			int				first_line = 1;
 
+			// $? sigue siendo el de antes hasta la primera orden: false; eval 'echo $?' da 1. Sin
+			// ninguna orden, el código es 0
 			if (source == SOURCE_EVAL && shell.lineno > 0) first_line = shell.lineno;
-			shell.exit_code = 0;
-			run_source(read_string_line, &string_source, source, NULL, first_line);
+			if (!run_source(read_string_line, &string_source, source, NULL, first_line) && !shell.exit) shell.exit_code = 0;
 			return (shell.exit_code);
 		}
 
@@ -263,8 +273,7 @@
 				fd_guard_push(&guard, &file_source.fd);
 			}
 
-			shell.exit_code = 0;
-			run_source(read_file_line, &file_source, source, path, 1);
+			if (!run_source(read_file_line, &file_source, source, path, 1) && !shell.exit) shell.exit_code = 0;
 
 			if (path) {
 				fd_guard_pop(&guard);
@@ -306,6 +315,11 @@
 			const char *word = "exit";
 			if (shell.login_shell) word = "logout";
 
+			// SIGHUP: el terminal se ha cerrado
+			if (terminal.pending_hangup) shell_hangup();
+			shell.command_count++;
+			if (!terminal.input_closed && jobs_block_exit()) return (0);
+
 			if (shell.options.ignoreeof && !terminal.input_closed && ++g_eof_count < 10) {
 				dprintf(2, "Use \"%s\" to leave the shell.\n", word);
 				return (0);
@@ -339,6 +353,9 @@
 
 		// Lee una entrada con PS1 y ejecuta sus órdenes. Devuelve 1 si hay que salir
 		int interactive_input(void) {
+			// Los avisos de los trabajos en segundo plano van antes del prompt
+			jobs_reap();
+			jobs_notify();
 			prompt_set(PS1, NULL);
 			char *input = readinput(prompt_PS1);
 			if (!input) return (end_of_file());
@@ -378,6 +395,12 @@
 					shell.exit_code = 1;
 				}
 				if (shell.exit || !parser_has_input(&parser)) break;
+			}
+
+			// Ctrl+C mató el trabajo en primer plano: el resto de la línea no se ha ejecutado
+			if (shell.interrupted) {
+				shell.interrupted = 0;
+				shell.exit_code = 128 + SIGINT;
 			}
 
 			// La línea cortada con Ctrl+C también cuenta

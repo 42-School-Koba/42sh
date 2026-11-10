@@ -1,0 +1,203 @@
+Control de trabajos (etapa 4) sin terminal: la tabla de trabajos, las referencias %, jobs,
+fg, bg, wait, disown, suspend y kill %trabajo, con set -m y sin él. bash con set -m crea los
+grupos de procesos y avisa como en modo interactivo, así que se compara directamente. Lo que
+depende del terminal (Ctrl+Z, Ctrl+C, fg de verdad) está en tests/jobs/run.py.
+
+@ salida: jobs lista los trabajos en marcha con + y -
+sleep 1 &
+sleep 1 &
+sleep 1 &
+jobs
+jobs %+
+jobs %-
+jobs %%
+jobs %1
+jobs 2
+kill %1 %2 %3
+wait
+
+@ salida: %- sin anterior es el actual
+sleep 1 &
+jobs %-
+kill %1
+wait
+
+@ salida: jobs -l, -p, -r y -s
+set -m
+sleep 1 | cat &
+sleep 1 &
+kill -STOP %2
+sleep 0.1
+jobs -l | sed -E 's/[0-9]{3,}/PID/g'
+jobs -p | wc -l
+jobs -r
+jobs -s
+kill -CONT %2
+
+@ salida: jobs -x cambia las referencias por el PID
+sleep 1 &
+jobs -x echo %1 | wc -w
+kill %1
+
+@ salida: jobs -n solo lo que ha cambiado
+set -m
+sleep 1 &
+jobs -n
+jobs -n
+kill %1
+wait
+
+@ salida: referencias por texto
+sleep 1 &
+cat </dev/null &
+wait %2
+jobs %sl
+jobs %?leep
+jobs %nada
+jobs %?nada
+sleep 1 &
+jobs %sl
+kill %sl
+kill %1 %3
+
+@ salida: errores de las referencias
+jobs %3; echo $?
+jobs %0; echo $?
+jobs %?x; echo $?
+kill %1; echo $?
+wait %1; echo $?
+disown %1; echo $?
+disown; echo $?
+
+@ salida: fg, bg y suspend sin control de trabajos
+fg; echo $?
+bg; echo $?
+fg %1; echo $?
+suspend; echo $?
+
+@ salida: fg y bg con set -m sin trabajos
+set -m
+fg; echo $?
+bg %1; echo $?
+sleep 1 &
+bg; echo $?
+kill %1
+
+@ salida: avisos con set -m
+set -m
+true &
+wait
+echo a
+false &
+wait $!
+echo b
+sh -c 'exit 3' | cat &
+wait
+echo c
+
+@ salida: avisos con set -m de los que mata una señal
+{
+set -m
+sleep 1 &
+kill %1
+wait
+sh -c 'kill -KILL $$' &
+wait
+echo fin
+} 2>&1 | sed -E 's/^bash:/42sh:/; s/(line [0-9]+: )[0-9]+/\1PID/'
+
+@ salida: sin set -m no se avisa de los que terminan
+true &
+false &
+wait
+jobs
+echo fin
+
+@ salida: un trabajo detenido con set -m
+set -m
+sleep 1 &
+kill -STOP %1
+sleep 0.1
+jobs
+wait 2>err
+sed -E 's/^bash:/42sh:/; s/\[[0-9]+\] stopped/[PID] stopped/' err
+rm err
+kill -CONT %1
+kill %1
+wait
+jobs
+
+@ salida: los números de los trabajos se reutilizan
+sleep 1 &
+sleep 1 &
+kill %2
+wait %2
+sleep 1 &
+jobs
+kill %1 %2
+wait
+
+@ salida: disown, disown -h, -a y -r
+sleep 1 &
+p=$!
+disown
+jobs
+sleep 1 &
+disown -h %1
+jobs
+disown -a
+jobs
+kill $p $!
+
+@ salida: wait de un trabajo y de un pid
+sh -c 'exit 3' &
+wait %1; echo $?
+sh -c 'exit 4' | cat &
+wait %1; echo $?
+sh -c 'exit 5' &
+wait $!; echo $?
+
+@ salida: wait sin argumentos olvida los estados
+sh -c 'exit 3' &
+p=$!
+wait
+wait $p 2>/dev/null; echo $?
+
+@ salida: un subshell no ve los trabajos del padre y un builtin de un pipe sí
+sleep 1 &
+(jobs; kill %1; wait %1) 2>&1 | sed -E 's/^bash:/42sh:/'
+jobs | cat
+{ jobs; } | cat
+kill %1
+
+@ salida: kill con pid, grupo, señales y -l
+kill -0 $$; echo $?
+kill -s 0 $$; echo $?
+kill -n 0 $$; echo $?
+kill -9999 $$; echo $?
+kill abc; echo $?
+kill -- -999999; echo $?
+kill; echo $?
+kill -l 2 130 SIGTERM term
+kill -l 99; echo $?
+kill -l | head -2
+kill -l | tail -1
+
+@ salida: kill %trabajo a un trabajo detenido le manda también SIGCONT
+{
+set -m
+sleep 5 &
+kill -STOP %1
+sleep 0.1
+kill %1
+sleep 0.2
+wait %1
+echo $? >&3
+} 3>&1 2>/dev/null
+
+@ salida: exit en un script con trabajos detenidos sale
+set -m
+sleep 5 &
+kill -STOP %1
+sleep 0.1
+exit 3

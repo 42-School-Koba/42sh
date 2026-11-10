@@ -259,6 +259,7 @@
 
 				free(key.paste);
 				if (status == KEY_RESIZE)		terminal.pending_resize = 1;
+				if (status == KEY_CHILD)		terminal.pending_child = 1;
 				if (status == KEY_INTERRUPT)	terminal.pending_interrupt = 1;
 				if (status != KEY_OK) return (0);
 				if (key.len != 1) continue;

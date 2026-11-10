@@ -5,6 +5,7 @@
 
 	#include "terminal/terminal.h"
 	#include "terminal/readinput/keys.h"
+	#include "internal/shell.h"
 
 	#include <errno.h>
 	#include <signal.h>
@@ -66,7 +67,7 @@
 			sigaddset(&blocked, SIGWINCH);
 			sigprocmask(SIG_BLOCK, &blocked, &previous);
 
-			if (signals && (terminal.pending_interrupt || terminal.pending_resize)) {
+			if (signals && (terminal.pending_interrupt || terminal.pending_resize || terminal.pending_hangup || terminal.pending_child)) {
 				sigprocmask(SIG_SETMASK, &previous, NULL);
 				return (FILL_SIGNAL);
 			}
@@ -304,6 +305,8 @@
 
 				t_fill result = fill(-1, 1);
 				if (result == FILL_END) return (KEY_EOF);
+				// SIGHUP: el terminal se ha cerrado y la línea se da por terminada
+				if (result == FILL_SIGNAL && terminal.pending_hangup) return (KEY_EOF);
 				if (result == FILL_SIGNAL) {
 					if (terminal.pending_interrupt) {
 						terminal.pending_interrupt = 0;
@@ -312,6 +315,10 @@
 					if (terminal.pending_resize) {
 						terminal.pending_resize = 0;
 						return (KEY_RESIZE);
+					}
+					if (terminal.pending_child) {
+						terminal.pending_child = 0;
+						if (shell.options.notify) return (KEY_CHILD);
 					}
 				}
 			}

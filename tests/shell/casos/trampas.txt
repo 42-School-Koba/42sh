@@ -1,0 +1,123 @@
+trap y señales (etapa 4): EXIT, ERR, DEBUG, RETURN, señales atrapadas e ignoradas, $? dentro
+de una trampa, subshells, wait cortado por una señal atrapada y trap -l y -p.
+
+@ salida: trap sin argumentos, -p y el orden de bash
+trap
+trap "echo hi" int EXIT 0 sigterm USR1 2
+trap
+trap -p INT
+trap -p USR1 nope; echo $?
+trap -- - 2
+trap
+trap - EXIT TERM SIGUSR1
+trap
+
+@ salida: trap con un argumento y errores
+trap INT; echo $?
+trap x; echo $?
+trap "echo a" nope; echo $?
+trap -x; echo $?
+trap 1x; echo $?
+
+@ salida: un número como primer argumento restaura las señales, como POSIX
+trap "echo x" 1 2 15
+trap
+trap 1 2
+trap
+
+@ salida: comillas en la orden
+trap 'echo "it'\''s"' EXIT
+trap
+
+@ salida: trap -l
+trap -l | head -3
+trap -l | tail -2
+
+@ salida: EXIT al terminar, con el código de la última orden
+trap 'echo bye $?' EXIT
+false
+
+@ salida: EXIT con exit, y exit dentro de EXIT
+trap 'echo bye; exit 7' EXIT
+exit 3
+
+@ salida: EXIT en un subshell y no heredado
+trap 'echo padre' EXIT
+(echo hijo)
+(trap 'echo sub' EXIT; echo dentro)
+echo fuera
+
+@ salida: una señal atrapada se atiende al terminar la orden
+trap 'echo usr1 $?' USR1
+kill -USR1 $$
+echo despues
+trap 'echo term' TERM
+kill $$
+echo sigue
+
+@ salida: una señal ignorada se hereda ignorada
+trap '' TERM
+kill $$
+echo sigue
+sh -c 'kill $$; echo no muere'
+trap - TERM
+sh -c 'kill $$; echo muere'; echo $?
+
+@ salida: exit dentro de una trampa de señal
+trap 'echo sale; exit 4' USR1
+kill -USR1 $$
+echo nunca
+
+@ salida: ERR solo donde un fallo cuenta
+trap 'echo ERR $?' ERR
+{ false; }
+(false)
+false | true
+true | false
+! false
+false && true
+true && false
+false || true
+false || false
+echo fin
+
+@ salida: ERR con set -E en los subshells
+set -E
+trap 'echo ERR' ERR
+(false)
+(false; echo y)
+false | true
+{ false; } | true
+
+@ salida: DEBUG antes de cada comando simple
+trap 'echo D' DEBUG
+echo a
+echo b | cat
+trap - DEBUG
+echo c
+
+@ salida: RETURN al terminar un fichero leído con .
+echo 'echo dentro; false' > f.sh
+trap 'echo vuelve $?' RETURN
+. ./f.sh
+. ./f.sh
+trap - RETURN
+. ./f.sh
+
+@ salida: wait se corta con una señal atrapada
+trap 'echo usr1' USR1
+sleep 1 &
+(sleep 0.2; kill -USR1 $$) &
+wait %1
+echo w$?
+wait
+
+@ salida: $? dentro de eval y de .
+false
+eval 'echo $?'
+false
+eval ''
+echo $?
+echo 'echo $?' > g.sh
+false
+. ./g.sh
