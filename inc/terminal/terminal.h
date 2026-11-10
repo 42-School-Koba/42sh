@@ -24,10 +24,6 @@
 			char 			*PS4;
 			char			*prompt;
 
-			int				bk_stdin;
-			int				bk_stdout;
-			int				bk_stderr;
-
 			int				signal;
 			int				input_closed;		// el terminal se ha cerrado: Ctrl+D no se puede ignorar
 

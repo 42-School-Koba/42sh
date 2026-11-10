@@ -85,7 +85,7 @@
 		};
 
 		t_parse_result *result = parse_options(argc, argv, NULL, NULL, long_opts, "banner", IGNORE_OFF);
-		if (!result) return (free_options(result), (shell.error == E_OPT_MAX || shell.error == E_OPT_INVALID) ? 2 : 1);
+		if (!result) return (free_options(result), (shell.error == E_OPT_MAX || shell.error == E_OPT_INVALID || shell.error == E_OPT_NO_ARGUMENT) ? 2 : 1);
 
 
 		if (find_long_option(result, "help"))		return (free_options(result), bt_banner_help(HELP_NORMAL, 0));

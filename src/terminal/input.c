@@ -8,6 +8,7 @@
 	#include "executor/executor.h"
 	#include "parser/parser.h"
 	#include "internal/cleanup.h"
+	#include "internal/descriptor.h"
 	#include "internal/shell.h"
 	#include "utils/utils.h"
 
@@ -240,9 +241,11 @@
 		// Punto de entrada de los scripts, de stdin con path a NULL y de . y source.
 		// Devuelve el código de salida de la última orden, o -1 si no se puede abrir
 		// La fuente va en la pila de C: un hijo que sale en mitad del fichero no tiene nada que
-		// liberar. El descriptor se cierra en execve
+		// liberar. El descriptor del fichero se aparta lo más alto posible, al 255 como bash, para
+		// que exec 3>f no pise la fuente, y va al registro de internos: se cierra en execve o al salir
 		int run_file(const char *path, t_input_source source) {
 			t_file_source	file_source;
+			t_fd_guard		guard;
 			struct stat		info;
 
 			memset(&file_source, 0, sizeof(file_source));
@@ -255,11 +258,18 @@
 				return (-1);
 			}
 			file_source.seekable = (lseek(file_source.fd, 0, SEEK_CUR) != -1);
+			if (path) {
+				file_source.fd = fd_move_high(file_source.fd);
+				fd_guard_push(&guard, &file_source.fd);
+			}
 
 			shell.exit_code = 0;
 			run_source(read_file_line, &file_source, source, path, 1);
 
-			if (path) close(file_source.fd);
+			if (path) {
+				fd_guard_pop(&guard);
+				close(file_source.fd);
+			}
 			return (shell.exit_code);
 		}
 

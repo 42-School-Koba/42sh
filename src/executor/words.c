@@ -166,6 +166,21 @@
 
 	#pragma endregion
 
+	#pragma region "Redirection"
+
+		// La palabra de una redirección. Sin comillas, si sus expansiones la dejan vacía es una
+		// redirección ambigua, como en bash: con a vacía, `> $a` da `$a: ambiguous redirect`.
+		// La división en palabras de la etapa 6 añadirá el caso de varias palabras
+		char *word_to_target(const t_word *word, int *ambiguous) {
+			int		expanded = 0;
+			char	*text = word_expand(word, &expanded);
+
+			*ambiguous = (text && !*text && expanded && !(word->flags & TOKEN_FLAG_QUOTED));
+			return (text);
+		}
+
+	#pragma endregion
+
 #pragma endregion
 
 #pragma region "Argv"

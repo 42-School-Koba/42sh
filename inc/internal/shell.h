@@ -84,6 +84,7 @@
 			int				exit;					// Non-zero when the shell is requested to terminate
 			t_discard		discard;				// An error discards the rest of the current command, like bash
 			int				builtin_failed;			// The builtin failed with a usage or assignment error (POSIX mode exits on special builtins)
+			int				keep_redirections;		// exec without a command: the redirections of the command stay
 			long			started;				// Timestamp when the shell was started
 			int				seconds;				// Elapsed time since shell start (in seconds)
 			int				epoch_seconds;			// Current UNIX time in seconds since the Epoch

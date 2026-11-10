@@ -6,6 +6,7 @@
 	#include "terminal/readinput/readinput.h"
 	#include "parser/parser.h"
 	#include "internal/cleanup.h"
+	#include "internal/descriptor.h"
 	#include "internal/shell.h"
 	#include "utils/utils.h"
 
@@ -169,9 +170,8 @@
 			shell.env = parent;
 		}
 
-		close(terminal.bk_stdin);
-		close(terminal.bk_stdout);
-		close(terminal.bk_stderr);
+		fd_close_user();
+		fd_close_internal();
 		exit(shell.exit_code % 256);
 	}
 

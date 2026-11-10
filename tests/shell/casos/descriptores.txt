@@ -1,0 +1,261 @@
+Redirecciones y heredocs (etapa 2): errores, guardado y restauración en builtins y
+grupos, {var}, n>&m-, noclobber, heredocs en tubería o fichero temporal, exec y los
+descriptores internos del shell. Sin pipes: llegan en la etapa 3.
+
+@ salida: fichero que no se puede abrir
+echo a > /no/x; echo $?
+cat < nada; echo $?
+echo a &>/no/f; echo $?
+echo a >"$nada"; echo $?
+
+@ salida: directorio y fichero sin permiso
+mkdir d
+echo a > d; echo $?
+echo a > d/; echo $?
+touch r
+chmod 0 r
+cat < r; echo $?
+chmod 644 r
+
+@ salida: el comando que no existe avisa después de las redirecciones
+nope > f; echo $?
+nope 2>/dev/null; echo $?
+nope 2>err; echo $?
+wc -l < err
+rm err
+
+@ salida: una redirección que falla no ejecuta el comando ni el builtin
+nope > /no/x; echo $?
+mkdir d
+cd d > /no/x; echo $?; ls
+x=1 : > /no/x; echo "$? [$x]"
+
+@ salida: redirección ambigua
+echo a >$nada; echo $?
+echo a 2>&f; echo $?
+x=7; echo a >&$x; echo $?
+x=8; echo b 2>&$x; echo $?
+
+@ salida: descriptor que no está abierto
+echo a >&7; echo $?
+echo a 1>&99999; echo $?
+cat 0<&3-; echo $?
+cat <&-; echo $?
+
+@ salida: >& con una palabra que no es un número es un fichero
+x=f; echo a >&$x; cat f
+x=1-; echo b >&$x; cat 1-
+echo c >& g; cat g
+
+@ salida: los builtins y los grupos recuperan sus descriptores
+echo a 10>&1; echo b >&10; echo $?
+exec 4>&1
+{ echo dentro >&4; } 4>f
+echo fuera >&4
+cat f
+{ echo uno; { echo dos; } 2>&1 >/dev/null; echo tres; } > g
+cat g
+
+@ salida: grupo con stdout y stderr al mismo fichero
+{ echo a; echo b >&2; ls -d nada; } > o 2>&1
+cat o
+
+@ salida: n>&m- mueve el descriptor
+exec 3>f
+echo movido 1>&3-
+echo $?
+echo sigue
+exec 3>&-
+cat f
+echo a >&2-
+
+@ salida: el orden de las redirecciones importa
+echo a > f >> f; cat f
+echo b 2>/dev/null >&-; echo $?
+echo c >&- 2>/dev/null; echo $?
+ls -d nada . 2>&1 >/dev/null
+
+@ salida: escribir en stdout cerrado avisa
+echo hi >&-; echo $?
+exec 9>&-; echo $?
+
+@ salida: <> lee y escribe, y crea el fichero
+echo a 5<>f; cat f
+echo hola > g
+cat <> g
+
+@ salida: noclobber
+echo uno > f
+set -C
+echo dos > f; echo $?
+echo tres >> f; echo $?
+echo cuatro &> f; echo $?
+echo cinco >| f; echo $?
+echo seis > /dev/null; echo $?
+echo siete > nuevo; echo $?
+cat f nuevo
+
+@ salida: {var} en un builtin se queda abierto
+: {fd}>f
+echo "[$fd]"
+echo por_fd >&$fd
+exec {fd}>&-
+cat f
+echo hola >&$fd
+
+@ salida: {var} sin comando no se asigna ni se queda abierto
+{fd}>f
+echo "[$fd]"
+echo a >&10
+
+@ salida: {var} delante de un comando externo solo vale en el hijo
+true {fd}>f
+echo "[$fd]"
+
+@ salida: {var} con errores
+echo {fd}>&-; echo $?
+readonly fd=3
+echo {fd}>/dev/null; echo $?
+
+@ salida: {var} copia otro descriptor
+exec {copia}>&1
+echo por_copia >&$copia
+echo "[$copia]"
+
+@ salida: exec sin comando hace permanentes las redirecciones
+exec 3>f
+echo tres >&3
+exec 3>&-
+echo cerrado >&3
+cat f
+
+@ salida: exec cambia stdout y stderr del shell
+exec > /dev/null
+echo oculto
+echo visible >&2
+exec 2>/dev/null
+nope
+
+@ salida: exec con un fichero que no existe sigue en el shell
+exec 3< nada; echo $?
+echo sigue
+
+@ salida: exec con comando sustituye el shell
+exec sh -c 'echo "[$0]"'
+echo no
+
+@ salida: exec -a, -l y -c
+exec -a pepe sh -c 'echo $0' && echo no
+
+@ salida: exec -l
+exec -l sh -c 'echo $0'
+
+@ salida: exec -c deja el entorno vacío
+x=1 exec -c env
+
+@ salida: exec con redirecciones solo para el comando
+exec 3>&1 sh -c 'echo por_tres >&3'
+
+@ salida: exec de un comando que no existe termina el shell
+exec nope; echo $?
+
+@ salida: exec con execfail sigue
+shopt -s execfail
+exec nope; echo $?
+echo sigue
+
+@ salida: exec de un directorio
+mkdir d
+exec d; echo $?
+
+@ salida: exec de una ruta que no existe
+exec /nada/x; echo $?
+
+@ salida: exec sin argumento para -a
+exec -a
+
+@ salida: exec con una opción que no existe
+exec -x
+
+@ salida: exec baja SHLVL
+exec sh -c 'echo $SHLVL'
+
+@ salida: modo POSIX: una redirección que falla en un builtin especial termina
+set -o posix
+: > /no/x || echo sigue $?
+echo no
+
+@ salida: modo POSIX: exec que falla al redirigir termina
+set -o posix
+exec 3< /nada
+echo no
+
+@ salida: modo POSIX: un builtin normal, un grupo o command no terminan
+set -o posix
+echo > /no/x; echo sigue $?
+{ :; } > /no/x; echo sigue $?
+command : > /no/x; echo sigue $?
+> /no/x; echo sigue $?
+
+@ salida: heredoc en un builtin y en un grupo
+{ cat; echo fin; } <<FIN
+dentro
+FIN
+cat <<'FIN'
+literal $x
+FIN
+
+@ salida: varios heredocs, gana el último
+cat <<A <<B
+primero
+A
+segundo
+B
+
+@ salida: heredoc a otro descriptor
+cat 3<<FIN <&3
+por tres
+FIN
+
+@ salida gen: heredoc más grande que una tubería va a un fichero temporal
+printf 'cat > copia <<FIN\n%s\nFIN\nwc -c < copia\nrm copia\n' "$(printf 'x%.0s' {1..70000})"
+
+@ salida: here-string
+cat <<< "a b" <<< c
+cat <<< ''
+x=valor; cat <<< $x
+
+@ salida: /dev/stdout, /dev/stderr y /dev/fd/N
+echo a >/dev/stdout
+echo b >/dev/stderr
+exec 7>f
+echo c >/dev/fd/7
+cat f
+echo d >/dev/fd/8
+
+@ salida: descriptores del usuario a partir del 10
+exec 10>f 11>&10
+echo diez >&10
+echo once >&11
+exec 10>&- 11>&-
+cat f
+
+@ salida: los hijos no heredan los descriptores del shell
+exec 3>f
+ls /proc/self/fd
+exec 3>&-
+{ ls /proc/self/fd; } 4>g
+
+@ salida script: el script no ocupa los descriptores del usuario
+exec 3>f
+echo tres >&3
+cat <&254
+echo sigue
+: {fd}>h; echo "fd=$fd"
+exec 3>&- {fd}>&-
+cat f
+
+@ salida script: el fichero de un . tampoco
+printf 'echo en_src\nexec 4>i\necho x >&4\ncat i\n' > src
+. ./src
+echo fin

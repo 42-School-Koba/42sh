@@ -6,7 +6,6 @@
 	#include "internal/shell.h"
 	#include "utils/utils.h"
 
-	#include <fcntl.h>
 
 #pragma endregion
 
@@ -51,11 +50,6 @@
 		srand(shell.started);
 		shell.dirs.cwd = get_cwd("shell-init");
 
-		// Copias de la entrada y salidas estándar. Van a partir del 10 y se cierran en execve,
-		// como las que guarda bash: ningún hijo las hereda y no ocupan los descriptores 3 a 9
-		terminal.bk_stdin = fcntl(STDIN_FILENO, F_DUPFD_CLOEXEC, 10);
-		terminal.bk_stdout = fcntl(STDOUT_FILENO, F_DUPFD_CLOEXEC, 10);
-		terminal.bk_stderr = fcntl(STDERR_FILENO, F_DUPFD_CLOEXEC, 10);
 		prompt_initialize();
 		//	Execute ~/.42shrc
 		history_initialize();

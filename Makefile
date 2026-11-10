@@ -49,6 +49,7 @@ SRCS	=	main.c											\
 			internal/alias.c								\
 			internal/builtin.c								\
 			internal/cleanup.c								\
+			internal/descriptor.c							\
 			internal/dirs.c									\
 			internal/error.c								\
 			internal/hash.c									\
@@ -96,6 +97,7 @@ SRCS	=	main.c											\
 			executor/assign.c								\
 			executor/execute.c								\
 			executor/process.c								\
+			executor/redirect.c								\
 			executor/search.c								\
 			executor/simple.c								\
 			executor/words.c									\

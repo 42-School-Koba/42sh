@@ -82,11 +82,23 @@
 
 #pragma region "External"
 
-	// Busca el fichero, crea el hijo y espera a que termine. command->text tiene que estar
-	// relleno para los mensajes de una muerte por señal
-	static int run_external(t_command *command, char **argv, int flags) {
-		command->path = command_search(argv[0], flags);
+	// En el hijo: las redirecciones van antes que el aviso de un comando que no existe, como en
+	// bash, así que nope 2>/dev/null no escribe nada y nope > f crea f
+	static void run_child(const t_command *command, char **argv, const t_redir *redirs) {
+		if (redirect_apply(redirs, NULL)) child_exit(1);
 		if (!command->path) {
+			error_print("%s: command not found", argv[0]);
+			child_exit(127);
+		}
+		exec_file(command->path, argv, command->envp);
+	}
+
+	// Busca el fichero en el padre, para la tabla hash, crea el hijo y espera a que termine.
+	// command->text tiene que estar relleno para los mensajes de una muerte por señal. Sin
+	// redirecciones, un comando que no existe no necesita hijo
+	static int run_external(t_command *command, char **argv, const t_redir *redirs, int flags) {
+		command->path = command_search(argv[0], flags);
+		if (!command->path && !redirs) {
 			error_print("%s: command not found", argv[0]);
 			return (127);
 		}
@@ -99,7 +111,7 @@
 
 		pid_t pid = spawn();
 		if (pid < 0) return (1);
-		if (pid == 0) exec_file(command->path, argv, command->envp);
+		if (pid == 0) run_child(command, argv, redirs);
 
 		return (wait_child(pid, command->text));
 	}
@@ -164,35 +176,87 @@
 
 #pragma region "Run"
 
+	#pragma region "Redirection Failed"
+
+		// Una redirección que falla no ejecuta el comando y deja 1. En modo POSIX, delante de un
+		// builtin especial termina un shell no interactivo, como en bash, aunque esté a la
+		// izquierda de || o detrás de !
+		static int redirection_failed(int special) {
+			if (special && shell.options.posix && shell.mode != MD_INTERACTIVE) shell.exit = 1;
+			return (1);
+		}
+
+	#pragma endregion
+
+	#pragma region "In Shell"
+
+		// Un builtin o autocd se ejecutan en el shell: las redirecciones se deshacen al terminar,
+		// salvo con exec sin comando, que las deja
+		static int run_in_shell(t_command *command, const t_node *node, const t_builtin *builtin, int special) {
+			t_redirections	undo;
+			int				exit_code = 1;
+
+			redirect_begin(&undo, REDIRECT_DEFAULT);
+			if (redirect_apply(node->redirs, &undo)) {
+				redirect_restore(&undo);
+				return (redirection_failed(special));
+			}
+
+			if (!apply_assignments(command, node->simple.assigns, special, &exit_code)) {
+				shell.keep_redirections = 0;
+				if (builtin)	exit_code = run_builtin(builtin, command->argc, command->argv, special);
+				else			exit_code = run_autocd(command->argv[0]);
+			}
+			restore_temporary(&command->saved);
+
+			if (shell.keep_redirections)	redirect_keep(&undo);
+			else							redirect_restore(&undo);
+			shell.keep_redirections = 0;
+			return (exit_code);
+		}
+
+	#pragma endregion
+
 	static int run_command(t_command *command, const t_node *node) {
 		const t_builtin	*builtin = find_builtin(command->argv[0]);
 		int				special = (builtin && builtin->special);
-		int				exit_code = 0;
+		int				exit_code = 1;
 
-		exit_code = 1;
-		if (apply_assignments(command, node->simple.assigns, special, &exit_code)) {
+		if (builtin || is_autocd(command->argv[0])) return (run_in_shell(command, node, builtin, special));
+
+		if (apply_assignments(command, node->simple.assigns, 0, &exit_code)) {
 			restore_temporary(&command->saved);
 			return (exit_code);
 		}
 
-		if (builtin)							exit_code = run_builtin(builtin, command->argc, command->argv, special);
-		else if (is_autocd(command->argv[0]))	exit_code = run_autocd(command->argv[0]);
-		else {
-			command->text = command_text(node);
-			exit_code = run_external(command, command->argv, SEARCH_DEFAULT);
-		}
-
+		command->text = command_text(node);
+		exit_code = run_external(command, command->argv, node->redirs, SEARCH_DEFAULT);
 		restore_temporary(&command->saved);
 		return (exit_code);
 	}
+
+	#pragma region "Null Command"
+
+		// Sin palabras: las redirecciones se aplican y se deshacen, y las asignaciones se quedan
+		// en el shell. Una asignación que falla termina un shell no interactivo, como en bash
+		static int run_null_command(const t_node *node) {
+			t_redirections	undo;
+			int				exit_code = 0;
+
+			redirect_begin(&undo, REDIRECT_NULL_COMMAND);
+			if (redirect_apply(node->redirs, &undo))			exit_code = 1;
+			else if (assign_permanent(node->simple.assigns))	exit_code = assignment_fatal();
+			redirect_restore(&undo);
+			return (exit_code);
+		}
+
+	#pragma endregion
 
 #pragma endregion
 
 #pragma region "Simple"
 
-	// Asignaciones, palabras y, desde la etapa 2, redirecciones. Sin palabras, las asignaciones
-	// se quedan en el shell, y una que falla termina un shell no interactivo, como en bash.
-	// Devuelve el código de salida
+	// Asignaciones, palabras y redirecciones. Devuelve el código de salida
 	int execute_simple(const t_node *node) {
 		t_command	command;
 		int			exit_code = 0;
@@ -201,8 +265,8 @@
 		command_begin(&command);
 		command.argv = words_to_argv(node->simple.words, &command.argc);
 
-		if (command.argc) exit_code = run_command(&command, node);
-		else if (assign_permanent(node->simple.assigns)) exit_code = assignment_fatal();
+		if (command.argc)	exit_code = run_command(&command, node);
+		else				exit_code = run_null_command(node);
 
 		command_end(&command);
 		return (exit_code);
@@ -225,7 +289,7 @@
 		for (int i = 0; i < argc; ++i)
 			command.text = ft_strjoin_sep(command.text, (i) ? " " : "", argv[i], J_FREE_VAL_1);
 
-		int exit_code = run_external(&command, argv, flags);
+		int exit_code = run_external(&command, argv, NULL, flags);
 		command_end(&command);
 		return (exit_code);
 	}

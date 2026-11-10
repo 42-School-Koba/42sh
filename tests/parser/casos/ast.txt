@@ -456,7 +456,7 @@ function h
     redir >& fd=2 1 (fd 1)
 
 @ ast: cuerpos de heredoc con <<, <<- y delimitadores entrecomillados
-cat <<A 3<<-'B' <<"C"
+: <<A 3<<-'B' <<"C"
 hola $x
 A
 		dos
@@ -465,37 +465,37 @@ tres
 C
 @@
 simple
-  word cat
+  word :
   redir << A (expand) hola $x\n
   redir <<- fd=3 'B' (literal) dos\n
   redir << "C" (literal) tres\n
 
 @ ast: continuación dentro de un heredoc sin comillas
-cat <<X
+: <<X
 a\
 X
 X
 @@
 simple
-  word cat
+  word :
   redir << X (expand) aX\n
 
 @ ast: el cuerpo de un heredoc no se analiza
-cat <<A
+: <<A
 $x `y` $(z
 A
 @@
 simple
-  word cat
+  word :
   redir << A (expand) $x `y` $(z\n
 
 @ ast: heredocs en un grupo y en la condición de un while
-{ cat <<A; ls; } <<B
+{ : <<A; ls; } <<B
 uno
 A
 dos
 B
-while cat <<C
+while : <<C
 x
 C
 do ls; done
@@ -504,7 +504,7 @@ group
   list
     item
       simple
-        word cat
+        word :
         redir << A (expand) uno\n
     item
       simple
@@ -513,7 +513,7 @@ group
 while
   condition
     simple
-      word cat
+      word :
       redir << C (expand) x\n
   body
     simple

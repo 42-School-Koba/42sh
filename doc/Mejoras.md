@@ -45,3 +45,14 @@ Están en el plan de trabajo. Se describirán aquí al hacerlas:
 
 - **Historial con varias sesiones abiertas.** bash pierde o intercala entradas cuando varias sesiones escriben el mismo fichero. 42sh escribirá con bloqueo y reemplazo atómico, y mezclará las entradas de todas las sesiones por orden de marca de tiempo.
 - **Recursión de funciones.** Sin `FUNCNEST`, bash muere con `SIGSEGV` ante una recursión infinita. 42sh tendrá un tope propio con el mensaje de bash.
+
+## Redirigir al descriptor del script
+
+**bash:** lee los scripts por un descriptor que aparta al 255. Si el script redirige justo a ese número (`exec 255>f`), bash pierde la redirección: el 255 sigue siendo el propio script, abierto solo para leer, el fichero `f` se queda vacío y una copia del script se queda abierta en otro descriptor. Escribir en el 255 da `write error: Bad file descriptor`.
+
+**42sh:** también lee el script por el 255, pero si el usuario redirige a ese número aparta antes su descriptor a otro y el 255 queda para el usuario, como con cualquier otro número. Lo mismo vale para los descriptores que guarda al redirigir un builtin o un grupo: duplicarlos (`cat <&10`) da `Bad file descriptor`, y nunca se pisan.
+
+```
+$ printf 'exec 255>f\necho hola >&255\ncat f\n' > s; 42sh s
+hola
+```

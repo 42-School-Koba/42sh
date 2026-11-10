@@ -18,8 +18,9 @@
 # tests del editor: valgrind no llega a escribir nada y no cuenta como fallo.
 #
 # Con --trace-children, también se vigilan los programas que lanza 42sh. Sus fugas
-# las suprime .valgrind.supp, pero no sus descriptores: un descriptor que 42sh
-# deje abierto al hacer execve aparece en el informe del programa y cuenta como fallo.
+# las suprime .valgrind.supp, pero no sus descriptores: un descriptor interno de 42sh
+# (del 10 en adelante) que llegue a un programa cuenta como fallo. Los del 3 al 9 que
+# hereda un programa son los que el usuario ha pedido, y bash se los pasa igual.
 
 #pragma region "Configuración"
 
@@ -70,13 +71,34 @@
 
 #pragma region "Informes"
 
+	# Devuelve éxito si el informe tiene algún descriptor abierto que cuente. No cuentan el del
+	# propio informe ni los heredados del 3 al 9: son los que el usuario pide para un programa
+	# (cat 3<<FIN, exec 4>f y después un comando), y bash se los pasa igual. Sí cuentan los
+	# heredados a partir del 10, el rango de los internos de 42sh, que nunca deben llegar a un
+	# programa, y todos los que el proceso abre por su cuenta, que salen con su traza
+	open_fds() {
+		awk -v logs="$2/" '
+			/Open (file descriptor|AF_)/ {
+				if (pending) { found = 1 }
+				pending = 0
+				if (index($0, logs)) next
+				fd = $0; sub(/.*Open [^0-9]*/, "", fd); sub(/[^0-9].*/, "", fd)
+				pending = 1; number = fd + 0
+				next
+			}
+			pending && /<inherited from parent>/ { if (number >= 10) found = 1; pending = 0; next }
+			pending && /(at|by) 0x/ { found = 1; pending = 0; next }
+			END { if (pending) found = 1; exit(found ? 0 : 1) }
+		' "$1"
+	}
+
 	# Motivo por el que un informe falla, o nada si está limpio. El descriptor del propio
 	# informe aparece abierto en todos, heredado del envoltorio, y no cuenta
 	log_problem() {
 		local log="$1" logs="$2"
 		if grep -qE 'Invalid (read|write|free)|uninitialised|Conditional jump|Syscall param|Mismatched free|overlap' "$log"; then echo "errores de memoria"; return; fi
 		if grep -q 'loss record' "$log"; then echo "memoria sin liberar"; return; fi
-		if grep -E 'Open (file descriptor|AF_)' "$log" | grep -qvF "$logs/"; then echo "descriptores abiertos"; return; fi
+		if open_fds "$log" "$logs"; then echo "descriptores abiertos"; return; fi
 	}
 
 	# Revisa los informes de una batería y copia los que fallan

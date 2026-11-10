@@ -38,12 +38,18 @@
 
 		shell.is_child = 1;
 		shell.subshell_level++;
+		signals_default();
+		return (0);
+	}
+
+	// Las señales que el shell cambia vuelven a su acción por defecto, antes de un execve: una
+	// señal ignorada se hereda
+	void signals_default(void) {
 		signal(SIGINT, SIG_DFL);
 		signal(SIGQUIT, SIG_DFL);
 		signal(SIGTSTP, SIG_DFL);
 		signal(SIGTERM, SIG_DFL);
 		signal(SIGWINCH, SIG_DFL);
-		return (0);
 	}
 
 #pragma endregion
@@ -107,9 +113,10 @@
 	#pragma region "Child Exit"
 
 		// Un hijo que no ha podido hacer execve sale liberando todo, como el shell
-		static void child_exit(int exit_code) {
+		void child_exit(int exit_code) {
 			shell.exit_code = exit_code;
 			exit_error(NOTHING, 0, NULL, NULL, EE_FREE_NONE, EE_EXIT);
+			_exit(exit_code);
 		}
 
 	#pragma endregion
@@ -229,8 +236,9 @@
 
 	#pragma region "Exec File"
 
-		// En el hijo: ejecuta el fichero y, si no puede, avisa y sale liberando todo
-		void exec_file(const char *path, char **argv, char **envp) {
+		// Sustituye el proceso por el fichero. Si no puede, avisa y devuelve el código de bash,
+		// con errno el error de execve. Lo usan el hijo de un comando externo y exec
+		int exec_replace(const char *path, char **argv, char **envp) {
 			execve(path, argv, envp);
 
 			int error = errno;
@@ -239,7 +247,14 @@
 				error = ENOEXEC;
 			}
 
-			child_exit(exec_error(path, error));
+			int exit_code = exec_error(path, error);
+			errno = error;
+			return (exit_code);
+		}
+
+		// En el hijo: ejecuta el fichero y, si no puede, avisa y sale liberando todo
+		void exec_file(const char *path, char **argv, char **envp) {
+			child_exit(exec_replace(path, argv, envp));
 		}
 
 	#pragma endregion

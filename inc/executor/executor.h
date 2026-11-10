@@ -3,6 +3,8 @@
 #pragma region "Includes"
 
 	#include "parser/ast.h"
+	#include "internal/cleanup.h"
+	#include "internal/descriptor.h"
 
 	#include <sys/types.h>
 
@@ -17,6 +19,31 @@
 			SEARCH_DEFAULT			= 0,
 			SEARCH_DEFAULT_PATH		= 1 << 0		// command -p: el PATH estándar del sistema
 		} t_search_flags;
+
+		// Cómo se aplican las redirecciones con una lista para deshacerlas
+		typedef enum e_redirect_flags {
+			REDIRECT_DEFAULT		= 0,
+			REDIRECT_NULL_COMMAND	= 1 << 0		// sin comando: {var} no se asigna y se cierra al terminar
+		} t_redirect_flags;
+
+	#pragma endregion
+
+	#pragma region "Structures"
+
+		// Estado de un descriptor antes de una redirección, para restaurarlo
+		typedef struct s_saved_fd {
+			int					fd;
+			int					saved;			// copia a partir del 10, o -1 si estaba cerrado
+			t_fd_guard			guard;
+			struct s_saved_fd	*next;
+		} t_saved_fd;
+
+		// Lo que hay que deshacer al terminar un builtin, un compuesto o una orden sin comando
+		typedef struct s_redirections {
+			t_saved_fd			*saved;			// el último guardado primero
+			int					flags;			// REDIRECT_*
+			t_cleanup			cleanup;
+		} t_redirections;
 
 	#pragma endregion
 
@@ -35,6 +62,13 @@
 	char	*word_to_string(const t_word *word);
 	char	**words_to_argv(const t_word *words, int *argc);
 	char	*command_text(const t_node *simple);
+	char	*word_to_target(const t_word *word, int *ambiguous);
+
+	// Redirecciones
+	void	redirect_begin(t_redirections *undo, int flags);
+	int		redirect_apply(const t_redir *redirs, t_redirections *undo);
+	void	redirect_restore(t_redirections *undo);
+	void	redirect_keep(t_redirections *undo);
 
 	// Búsqueda de comandos
 	char	*command_search(const char *name, int flags);
@@ -44,7 +78,10 @@
 
 	// Procesos
 	pid_t	spawn(void);
+	void	signals_default(void);
 	int		wait_child(pid_t pid, const char *command);
+	int		exec_replace(const char *path, char **argv, char **envp);
 	void	exec_file(const char *path, char **argv, char **envp);
+	void	child_exit(int exit_code) __attribute__((noreturn));
 
 #pragma endregion

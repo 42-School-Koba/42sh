@@ -4,6 +4,9 @@
 	#include "utils/utils.h"
 	#include "utils/getopt.h"
 
+	#include <errno.h>
+	#include <string.h>
+
 #pragma endregion
 
 #pragma region "Help / Version"
@@ -125,8 +128,14 @@
 			if (i + 1 < argc) print(STDOUT_FILENO, " ", P_JOIN);
 		}
 
-		if (newline)	print(STDOUT_FILENO, "\n", P_PRINT);
-		else			print(STDOUT_FILENO, NULL, P_PRINT);
+		// Como bash, un fallo al escribir (stdout cerrado o un disco lleno) se avisa y deja 1
+		int failed = 0;
+		if (newline)	failed = print(STDOUT_FILENO, "\n", P_PRINT);
+		else			failed = print(STDOUT_FILENO, NULL, P_PRINT);
+		if (failed == 1) {
+			error_print("echo: write error: %s", strerror(errno));
+			return (1);
+		}
 
 		return (0);
 	}

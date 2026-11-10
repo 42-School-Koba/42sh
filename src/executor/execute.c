@@ -107,11 +107,7 @@
 
 #pragma region "Execute"
 
-	// Punto de entrada de todo lo que se ejecuta. Deja el resultado en shell.exit_code y no hace
-	// nada si se ha pedido salir del shell o descartar la orden
-	void execute(const t_node *node) {
-		if (!node || executor_stopped()) return;
-
+	static void execute_node(const t_node *node) {
 		switch (node->type) {
 			case NODE_LIST:			execute_list(node);							break;
 			case NODE_AND:
@@ -121,6 +117,27 @@
 			case NODE_GROUP:		execute(node->compound.body);				break;
 			default:				execute_not_implemented(node);				break;
 		}
+	}
+
+	// Un compuesto con redirecciones detrás se ejecuta con ellas, y al terminar se restauran.
+	// Si una falla, no se ejecuta y deja 1
+	static void execute_redirected(const t_node *node) {
+		t_redirections undo;
+
+		redirect_begin(&undo, REDIRECT_DEFAULT);
+		if (redirect_apply(node->redirs, &undo))	shell.exit_code = 1;
+		else										execute_node(node);
+		redirect_restore(&undo);
+	}
+
+	// Punto de entrada de todo lo que se ejecuta. Deja el resultado en shell.exit_code y no hace
+	// nada si se ha pedido salir del shell o descartar la orden. Las redirecciones de un comando
+	// simple las aplica execute_simple, porque las de un externo van en el hijo
+	void execute(const t_node *node) {
+		if (!node || executor_stopped()) return;
+
+		if (node->redirs && node->type != NODE_SIMPLE)	execute_redirected(node);
+		else											execute_node(node);
 	}
 
 #pragma endregion

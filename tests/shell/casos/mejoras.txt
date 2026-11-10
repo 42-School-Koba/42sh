@@ -8,7 +8,7 @@ rc: 2
 --- stdout
 --- stderr
 42sh: line 1: cd: -é: invalid option
-cd: usage: cd [-L|[-P [-e]]] [dir]
+cd: usage: cd [-L|[-P [-e]] [-@]] [dir]
 --- ficheros
 
 @ mejora gen: anidamiento enorme da error de sintaxis en vez de agotar la pila
@@ -34,3 +34,22 @@ rc: 0
 42sh: noexiste: invalid option name
 42sh: noexiste: invalid shell option name
 --- ficheros
+
+@ mejora: redirigir al descriptor del script no lo pisa
+printf 'exec 255>f\necho hola >&255\nexec 255>&-\ncat f\necho sigue\n' > s
+$0 s
+@@
+rc: 0
+--- stdout
+hola
+sigue
+--- stderr
+--- ficheros
+== ./f
+hola
+== ./s
+exec 255>f
+echo hola >&255
+exec 255>&-
+cat f
+echo sigue
