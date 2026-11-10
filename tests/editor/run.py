@@ -471,11 +471,12 @@ def test_completar_con_comillas(home):
 def test_historial_varias_lineas(home):
 	"""Una orden de varias líneas entra en el historial como bash: una entrada, con las líneas unidas por ;."""
 	term = start(80, 24, home)
-	for keys in ("if true\r", "then echo a\r", "fi\r", "cat <<E &&\r", "x\r", "E\r", "echo y\r", "echo a\\\r", "b\r"):
+	# : y no cat: la orden se ejecuta y un comando que leyera stdin se quedaría con las teclas
+	for keys in ("if true\r", "then echo a\r", "fi\r", ": <<E &&\r", "x\r", "E\r", "echo y\r", "echo a\\\r", "b\r"):
 		term.action(keys, quiet=0.3)
 	term.close()
 	history = history_lines(home)
-	expected = ["if true; then echo a; fi", "cat <<E &&\nx\nE\n echo y", "echo ab", "exit"]
+	expected = ["if true; then echo a; fi", ": <<E &&\nx\nE\n echo y", "echo ab", "exit"]
 	if history[-4:] == expected:
 		return True, ""
 	return False, f"historial {history!r}"
@@ -575,7 +576,7 @@ def test_sigterm_interactivo(home):
 def test_aviso_heredoc_con_linea_de_sesion(home):
 	"""Los avisos cuentan las líneas de toda la sesión, como bash."""
 	term = start(80, 24, home)
-	for keys in ("\r", "true\r", "cat <<EOF\r", "x\r", "\x04"):
+	for keys in ("\r", "true\r", ": <<EOF\r", "x\r", "\x04"):
 		term.action(keys, quiet=0.3)
 	text = term.text()
 	term.close()

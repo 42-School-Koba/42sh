@@ -87,7 +87,7 @@
 			(void) value;
 			// t_var *var = variable_find(shell.env->variable, key);
 			// if (var && var->readonly) {
-			// 	print(STDERR_FILENO, shell.name, P_RESET);
+			// 	print(STDERR_FILENO, error_prefix(), P_RESET);
 			// 	print(STDERR_FILENO, ft_strjoin_sep(": ", key, ": readonly variable\n", 0), P_FREE_PRINT);
 			// } else {
 			// 	variables_add(shell.env->variable, key, value, -1, -1, -1, 0);
@@ -117,7 +117,7 @@
 			update_variable(varname, "?");
 
 			if (!silent_mode) {
-				print(STDERR_FILENO, shell.name, P_RESET);
+				print(STDERR_FILENO, error_prefix(), P_RESET);
 				print(STDERR_FILENO, ft_strjoin_sep(": illegal option -- ", opt_str, "\n", 0), P_FREE_PRINT);
 				variable_unset(shell.env, "OPTARG", 1);
 			} else {
@@ -132,7 +132,7 @@
 		static void missing_argument(char opt, const char *varname, int silent_mode, int optind) {
 			if (!silent_mode) {
 				char opt_str[2] = {opt, '\0'};
-				print(STDERR_FILENO, shell.name, P_RESET);
+				print(STDERR_FILENO, error_prefix(), P_RESET);
 				print(STDERR_FILENO, ft_strjoin_sep(": option requires an argument -- ", opt_str, "\n", 0), P_FREE_PRINT);
 				update_variable(varname, "?");
 				variable_unset(shell.env, "OPTARG", 1);
@@ -157,8 +157,8 @@
 		int		args_count, optind, opt_offset = 1, silent_mode = 0;
 		char	**args_to_parse;
 
-		if (!strcmp(argv[1], "--help"))		return (help());
-		if (!strcmp(argv[1], "--version"))	return (version());
+		if (argc > 1 && !strcmp(argv[1], "--help"))		return (help());
+		if (argc > 1 && !strcmp(argv[1], "--version"))	return (version());
 
 		// Detect "--"
 		if (argc > 1 && !strcmp(argv[1], "--")) opt_offset = 2;
@@ -166,15 +166,17 @@
 		// Validate options
 		if (opt_offset == 1 && argc > 1 && argv[1][0] == '-' && argv[1][1] != '\0') {
 			char buf[2] = {argv[1][1], '\0'};
-			print(STDERR_FILENO, shell.name, P_RESET);
+			print(STDERR_FILENO, error_prefix(), P_RESET);
 			print(STDERR_FILENO, ft_strjoin_sep(": getopts: -", buf, ": invalid option\n", J_FREE_NONE), P_FREE_JOIN);
 			print(STDERR_FILENO, "getopts: usage: getopts optstring name [arg ...]\n", P_PRINT);
+			shell.builtin_failed = 1;
 			return (2);
 		}
 
 		// Validate argument count
 		if (argc < opt_offset + 2) {
 			print(STDERR_FILENO, "getopts: usage: getopts optstring name [arg ...]\n", P_RESET_PRINT);
+			shell.builtin_failed = 1;
 			return (2);
 		}
 

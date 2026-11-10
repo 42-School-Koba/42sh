@@ -12,7 +12,7 @@
 
 		int bt_cd_help(int format, int no_print) {
 			char *name = "cd";
-			char *syntax = "cd [-L | [-P [-e]]] [dir]";
+			char *syntax = "cd [-L|[-P [-e]] [-@]] [dir]";
 			char *description = "Change the shell working directory.";
 			char *msg =
 				"    Change the current directory to DIR.  The default DIR is the value of the\n"
@@ -249,7 +249,7 @@
 			{NULL, 0, 0}
 		};
 
-		t_parse_result *result = parse_options(argc, argv, "LPe", NULL, long_opts, "cd [-L | [-P [-e]]] [dir]", IGNORE_OFF);
+		t_parse_result *result = parse_options(argc, argv, "LPe", NULL, long_opts, "cd [-L|[-P [-e]] [-@]] [dir]", IGNORE_OFF);
 		if (!result) return (free_options(result), (shell.error == E_OPT_MAX || shell.error == E_OPT_INVALID) ? 2 : 1);
 
 		if (find_long_option(result, "help"))		return (free_options(result), bt_cd_help(HELP_NORMAL, 0));

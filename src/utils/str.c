@@ -537,7 +537,8 @@
 
 #pragma region "ANSI Escapes"
 
-	void	ansi_escapes(char *value) {
+	// Devuelve 1 si encuentra \c, que corta el texto ahí, como en echo -e
+	int		ansi_escapes(char *value) {
 		int i = 0;
 		int j = 0;
 
@@ -546,7 +547,7 @@
 				i++;
 				if		(value[i] == 'a')						value[j++] = '\a';
 				else if (value[i] == 'b')						value[j++] = '\b';
-				else if (value[i] == 'c') {						value[j]   = '\0';		return; }
+				else if (value[i] == 'c') {						value[j]   = '\0';		return (1); }
 				else if (value[i] == 'e' || value[i] == 'E')	value[j++] = '\033';
 				else if (value[i] == 'f')						value[j++] = '\f';
 				else if (value[i] == 'n')						value[j++] = '\n';
@@ -622,6 +623,7 @@
 			}
 		}
 		value[j] = '\0';
+		return (0);
 	}
 
 #pragma endregion

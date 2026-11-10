@@ -79,6 +79,21 @@
 
 #pragma endregion
 
+#pragma region "Number"
+
+	// Un entero con signo y blancos alrededor, sin desbordar un long
+	static int shift_number(const char *text, long *number) {
+		char *end = NULL;
+
+		errno = 0;
+		*number = strtol(text, &end, 10);
+		if (end == text || errno == ERANGE) return (0);
+		while (isspace((unsigned char)*end)) end++;
+		return (*end == '\0');
+	}
+
+#pragma endregion
+
 #pragma region "Shift"
 
 	int bt_shift(int argc, char **argv) {
@@ -95,23 +110,27 @@
 		if (find_long_option(result, "version"))	return (free_options(result), version());
 
 
-		int ret = 0;
-
-		if (result->argc && !ft_isdigit_s(result->argv[0])) {
-			exit_error(E_POS_PARAM_NUMERIC, 1, "shift", NULL, EE_FREE_NONE, EE_RETURN);
+		// Como bash: primero el número, después el exceso de argumentos, que descarta el resto
+		// de la orden. Un número negativo siempre es un error, y uno
+		// mayor que $# solo se avisa con shift_verbose o en modo POSIX
+		long count = 1;
+		if (result->argc && !shift_number(result->argv[0], &count)) {
+			error_print("shift: %s: numeric argument required", result->argv[0]);
 			return (free_options(result), 1);
 		}
-
 		if (result->argc > 1) {
-			exit_error(E_POS_PARAM_ARGS, 1, "shift", NULL, EE_FREE_NONE, EE_RETURN);
+			error_print("shift: too many arguments");
+			shell.discard = DISCARD_TOP;
 			return (free_options(result), 1);
 		}
-
-		if (positional_params_shift(shell.env, (result->argc) ? atoi(result->argv[0]) : 1)) {
-			if (shell.error == E_POS_PARAM_RANGE) exit_error(E_POS_PARAM_RANGE, 1, "shift", NULL, EE_FREE_NONE, EE_RETURN);
-			ret = 1;
+		if (count < 0 || (count > shell.env->argc && (shell.options.shift_verbose || shell.options.posix))) {
+			if (result->argc)	error_print("shift: %s: shift count out of range", result->argv[0]);
+			else				error_print("shift: shift count out of range");
+			return (free_options(result), 1);
 		}
+		if (count > shell.env->argc) return (free_options(result), 1);
 
+		int ret = positional_params_shift(shell.env, (int)count);
 		return (free_options(result), ret);
 	}
 

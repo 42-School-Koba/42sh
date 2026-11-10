@@ -90,7 +90,7 @@
 
 		if (!strchr(arg, '=')) {
 			if (variable_validate(arg)) {
-				print(STDERR_FILENO, ft_strjoin(shell.name, ": local: `",           J_FREE_NONE), P_FREE_JOIN);
+				print(STDERR_FILENO, ft_strjoin(error_prefix(), ": local: `",           J_FREE_NONE), P_FREE_JOIN);
 				print(STDERR_FILENO, ft_strjoin(arg, "': not a valid identifier\n", J_FREE_NONE), P_FREE_JOIN);
 				return (1);
 			}
@@ -107,14 +107,14 @@
 
 		if (variable_validate(key)) {
 			if (append) key[len - 1] = '+';
-			print(STDERR_FILENO, ft_strjoin_sep(shell.name, ": local: `", key,             J_FREE_VAL_3), P_FREE_JOIN);
+			print(STDERR_FILENO, ft_strjoin_sep(error_prefix(), ": local: `", key,             J_FREE_VAL_3), P_FREE_JOIN);
 			print(STDERR_FILENO, ft_strjoin_sep("=", value, "': not a valid identifier\n", J_FREE_VAL_2), P_FREE_JOIN);
 			return (1);
 		}
 
 		t_var *var = variable_get(shell.env, key, 1);
 		if (var && var->flags & VAR_READONLY) {
-			print(STDERR_FILENO, ft_strjoin(shell.name, ": local: `",      J_FREE_NONE), P_FREE_JOIN);
+			print(STDERR_FILENO, ft_strjoin(error_prefix(), ": local: `",      J_FREE_NONE), P_FREE_JOIN);
 			print(STDERR_FILENO, ft_strjoin(key, "': readonly variable\n", J_FREE_VAL_1), P_FREE_JOIN);
 			free(value);
 			return (1);
@@ -153,7 +153,7 @@
 
 		if (!result->argc) {
 			if (shell.env->sourced != SRC_FUNCTION) {
-				print(STDERR_FILENO, ft_strjoin(shell.name, ": local: can only be used in a function\n", J_FREE_NONE), P_FREE_RESET_PRINT);
+				print(STDERR_FILENO, ft_strjoin(error_prefix(), ": local: can only be used in a function\n", J_FREE_NONE), P_FREE_RESET_PRINT);
 				ret = 1;
 			} else {
 				variable_print(shell.env, VAR_NONE, SORT_NORMAL, 1, 1);

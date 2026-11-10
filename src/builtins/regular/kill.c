@@ -18,7 +18,7 @@
 
 		int bt_kill_help(int format, int no_print) {
 			char *name = "kill";
-			char *syntax = "kill [-s sig_spec | -n signum | -sig_spec] pid | job_spec ... or kill -l [sig_spec]";
+			char *syntax = "kill [-s sigspec | -n signum | -sigspec] pid | jobspec ... or kill -l [sigspec]";
 			char *description = "Send a signal to a job.";
 			char *msg =
 				"    Send the processes identified by PID or JOB_SPEC the signal named by\n"
@@ -137,7 +137,7 @@
 			}
 
 			if (signal < 0 || signal > 64) {
-				print(STDERR_FILENO, ft_strjoin(shell.name, ": kill: ",                              J_FREE_NONE), P_FREE_JOIN);
+				print(STDERR_FILENO, ft_strjoin(error_prefix(), ": kill: ",                              J_FREE_NONE), P_FREE_JOIN);
 				print(STDERR_FILENO, ft_strjoin(result->argv[i], ": invalid signal specification\n", J_FREE_NONE), P_FREE_JOIN);
 				ret = 1;
 			} else {
@@ -184,7 +184,7 @@
 		}
 
 		if (sig_num < 0 || sig_num > 64) {
-			print(STDERR_FILENO, ft_strjoin(shell.name, ": kill: ",                            J_FREE_NONE), P_FREE_RESET);
+			print(STDERR_FILENO, ft_strjoin(error_prefix(), ": kill: ",                            J_FREE_NONE), P_FREE_RESET);
 			print(STDERR_FILENO, ft_strjoin(failed_signal, ": invalid signal specification\n", J_FREE_NONE), P_FREE_PRINT);
 
 			return (-1);
@@ -201,7 +201,7 @@
 		if (sig_num < 0 || sig_num > 64) return (1);
 
 		if (!result->argc) {
-			print(STDERR_FILENO, "kill: usage: kill [-s sig_spec | -n signum | -sig_spec] pid | job_spec ... or kill -l [sig_spec]\n", P_RESET_PRINT);
+			print(STDERR_FILENO, "kill: usage: kill [-s sigspec | -n signum | -sigspec] pid | jobspec ... or kill -l [sigspec]\n", P_RESET_PRINT);
 			return (2);
 		}
 
@@ -213,7 +213,7 @@
 			int pid = -1;
 
 			if (result->argv[i][0] != '%' && !ft_isdigit_s(result->argv[i])) {
-				print(STDERR_FILENO, ft_strjoin(shell.name, ": kill: ",                                      J_FREE_NONE), P_FREE_JOIN);
+				print(STDERR_FILENO, ft_strjoin(error_prefix(), ": kill: ",                                      J_FREE_NONE), P_FREE_JOIN);
 				print(STDERR_FILENO, ft_strjoin(result->argv[i], ": arguments must be process or job IDs\n", J_FREE_NONE), P_FREE_JOIN);
 				ret = 1;
 				continue;
@@ -222,7 +222,7 @@
 			if (result->argv[i][0] == '%') {
 				char *job = NULL;
 				if (!job) {
-					print(STDERR_FILENO, ft_strjoin(shell.name, ": kill: ",             J_FREE_NONE), P_FREE_JOIN);
+					print(STDERR_FILENO, ft_strjoin(error_prefix(), ": kill: ",             J_FREE_NONE), P_FREE_JOIN);
 					print(STDERR_FILENO, ft_strjoin(result->argv[i], ": no such job\n", J_FREE_NONE), P_FREE_JOIN);
 					ret = 1;
 					continue;
@@ -233,7 +233,7 @@
 			}
 
 			if (kill(0, sig_num)) {
-				print(STDERR_FILENO, ft_strjoin_sep(shell.name, ": kill: (", ft_itoa(pid), J_FREE_VAL_3), P_FREE_JOIN);
+				print(STDERR_FILENO, ft_strjoin_sep(error_prefix(), ": kill: (", ft_itoa(pid), J_FREE_VAL_3), P_FREE_JOIN);
 				print(STDERR_FILENO, ft_strjoin_sep(") - : ", strerror(errno), "\n",       J_FREE_NONE), P_FREE_JOIN);
 			}
 		}
@@ -254,7 +254,7 @@
 			{NULL, 0, 0}
 		};
 
-		t_parse_result *result = parse_options(argc, argv, "Lls:n:", NULL, long_opts, "kill [-s sig_spec | -n signum | -sig_spec] pid | job_spec ... or kill -l [sig_spec]", IGNORE_STRING);
+		t_parse_result *result = parse_options(argc, argv, "Lls:n:", NULL, long_opts, "kill [-s sigspec | -n signum | -sigspec] pid | jobspec ... or kill -l [sigspec]", IGNORE_STRING);
 		if (!result) return (free_options(result), (shell.error == E_OPT_MAX || shell.error == E_OPT_INVALID) ? 2 : 1);
 
 		if (find_long_option(result, "help"))		return (free_options(result), bt_kill_help(HELP_NORMAL, 0));

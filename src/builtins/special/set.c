@@ -12,7 +12,7 @@
 
 		int bt_set_help(int format, int no_print) {
 			char *name = "set";
-			char *syntax = "set [-abefhmnpuvxBCEHPTSVXLFN] [-o option-name] [--] [-] [arg ...]";
+			char *syntax = "set [-abefhkmnptuvxBCEHPT] [-o option-name] [--] [-] [arg ...]";
 			char *description = "Set or unset values of shell options and positional parameters.";
 			char *msg =
 				"    Change the value of shell attributes and positional parameters, or\n"
@@ -159,7 +159,7 @@
 			{NULL, 0, 0}
 		};
 
-		t_parse_result *result = parse_options(argc, argv, "abefhmno.puvxBCEHPTSVXLFN", "abefhmno.puvxBCEHPT", long_opts, "set [-abefhmnpuvxBCEHPTSVXLFN] [-o option-name] [--] [-] [arg ...]", IGNORE_OFF);
+		t_parse_result *result = parse_options(argc, argv, "abefhmno.puvxBCEHPTSVXLFN", "abefhmno.puvxBCEHPT", long_opts, "set [-abefhkmnptuvxBCEHPT] [-o option-name] [--] [-] [arg ...]", IGNORE_OFF);
 		if (!result) return (free_options(result), (shell.error == E_OPT_MAX || shell.error == E_OPT_INVALID) ? 2 : 1);
 
 		if (find_long_option(result, "help"))		return (free_options(result), bt_set_help(HELP_NORMAL, 0));
@@ -199,7 +199,12 @@
 			if (curr->opt == 'o') {
 				if (curr->value) {
 					if (option_set(curr->value, enable, O_SET)) {
-						if (shell.error == E_SOPT_INVALID) exit_error(E_SOPT_INVALID, 1, "set: ", curr->value, EE_FREE_NONE, EE_RETURN);
+						// Un nombre que no existe es un error de uso, como en bash
+						if (shell.error == E_SOPT_INVALID) {
+							error_print("set: %s: invalid option name", curr->value);
+							shell.builtin_failed = 1;
+							return (free_options(result), 2);
+						}
 						ret = 1;
 					}
 				} else {
@@ -230,6 +235,9 @@
 			if (option_set_char('x', 0)) ret = 1;
 			if (result->argc > 1)	positional_params_set(shell.env, result->argc - 1, &result->argv[1]);
 			else					positional_params_clear(shell.env);
+		} else if (result->argc) {
+			// set a b c: los argumentos que no son opciones pasan a ser los posicionales
+			positional_params_set(shell.env, result->argc, result->argv);
 		}
 
 		return (free_options(result), ret);

@@ -383,7 +383,7 @@
 		shell.options.monitor					= 0;
 		shell.options.privileged				= 0;
 		shell.options.pipefail					= 0;
-		shell.options.hashall					= 0;
+		shell.options.hashall					= 1;
 		shell.options.ignoreeof					= 0;
 		shell.options.execfail					= 0;
 		shell.options.checkjobs					= 0;

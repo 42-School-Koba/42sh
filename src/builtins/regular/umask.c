@@ -199,7 +199,7 @@
 #pragma region "Mode"
 
 	int parse_umask_mode(const char *str, mode_t *mask, mode_t current_mask) {
-		if (str[0] >= '0' && str[0] <= '7')
+		if (isdigit((unsigned char)str[0]))
 			return (parse_octal_umask(str, mask));
 		return (parse_symbolic_umask(str, mask, current_mask));
 	}
@@ -266,7 +266,8 @@
 		}
 
 		if (parse_umask_mode(result->argv[0], &new_mask, current_mask)) {
-			exit_error(E_UMASK_INVALID, 1, "umask: ", result->argv[0], EE_FREE_NONE, EE_RETURN);
+			if (isdigit((unsigned char)result->argv[0][0]))	error_print("umask: %s: octal number out of range", result->argv[0]);
+			else											error_print("umask: %s: invalid symbolic mode", result->argv[0]);
 			return (free_options(result), 1);
 		}
 		

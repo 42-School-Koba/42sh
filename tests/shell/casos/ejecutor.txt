@@ -1,0 +1,249 @@
+Ejecutor base (etapa 1): búsqueda de comandos, errores 126 y 127, scripts sin #!,
+señales, asignaciones delante del comando, builtins especiales en modo POSIX, type,
+command, hash, echo y shift. Sin redirecciones ni pipes: los ficheros se crean con sh -c.
+
+@ salida: listas, && y ||
+true && echo a || echo b
+false && echo c || echo d
+false || false || echo e
+! true; echo $?
+! false; echo $?
+!; echo $?
+
+@ salida: ! no cambia el código de exit
+! exit 3
+
+@ salida: comando que no existe
+nope; echo $?
+./nope; echo $?
+/nada/nope; echo $?
+
+@ salida: directorio y fichero sin permiso
+mkdir d
+./d; echo $?
+touch f
+./f; echo $?
+
+@ salida: un directorio del PATH con el nombre del comando se salta
+mkdir -p bin/ls
+PATH=$PWD/bin:/usr/bin:/bin
+ls -d bin; echo $?
+
+@ salida: un fichero sin permiso en el PATH da Permission denied
+mkdir bin
+touch bin/nada
+PATH=bin
+nada; echo $?
+
+@ salida: PATH vacío o sin PATH busca en el directorio actual
+unset PATH
+ls; echo $?
+PATH=
+ls; echo $?
+
+@ salida: componente vacío del PATH es el directorio actual
+/bin/sh -c 'printf "echo local\n" > propio'
+/bin/chmod +x propio
+PATH=:/bin:/usr/bin
+propio
+
+@ salida: script sin #! se ejecuta con un shell nuevo
+sh -c 'printf "echo \"[\$0][\$1][\$#][\$x][\$y][\$SHLVL]\"\nexit 4\n" > s'
+chmod +x s
+x=interna; export y=exportada
+./s uno dos; echo $?
+
+@ salida: script vacío sale con 0
+touch vacio
+chmod +x vacio
+./vacio; echo $?
+
+@ salida: fichero binario sin formato
+sh -c 'printf "\177ELF\001basura" > b'
+chmod +x b
+./b; echo $?
+
+@ salida: intérprete que no existe
+sh -c 'printf "#!/no/existe\necho x\n" > t'
+chmod +x t
+./t; echo $?
+
+@ salida: muerte por SIGTERM solo da el nombre
+sh -c 'kill -TERM $$'; echo $?
+
+@ salida: SIGINT y SIGPIPE no avisan
+sh -c 'kill -INT $$'; echo $?
+sh -c 'kill -PIPE $$'; echo $?
+
+@ salida: asignación temporal para un comando externo
+X=1 env -u PATH printenv X; echo $?
+printenv X; echo $?
+
+@ salida: asignación temporal para un builtin
+HOME=/tmp cd; pwd
+a=fuera
+a=dentro eval 'echo $a'
+echo $a
+
+@ salida: asignación temporal exportada a un hijo de eval
+a=1 eval 'printenv a'
+printenv a; echo $?
+
+@ salida: asignaciones sin comando
+a=1 b=2
+echo $a $b
+c+=x; c+=y; echo $c
+
+@ salida: variable de solo lectura delante de un comando
+readonly r=1
+r=2 echo hola; echo $?
+echo $r
+
+@ salida: variable de solo lectura sin comando descarta el resto de la línea
+readonly r=1
+r=3; echo no
+echo sigue
+
+@ salida: modo POSIX, asignaciones delante de un builtin especial se quedan
+set -o posix
+a=1 :
+echo "[$a]"
+b=2 true
+echo "[$b]"
+
+@ salida: modo POSIX, error de uso en un builtin especial termina el script
+set -o posix
+export -z
+echo no llega
+
+@ salida: modo POSIX, shift fuera de rango solo avisa
+set -o posix
+shift 5
+echo sigue $?
+
+@ salida: modo POSIX, el fallo a la izquierda de || no termina
+set -o posix
+export -z || echo sigue
+
+@ salida: modo POSIX, command quita lo especial
+set -o posix
+command export -z
+echo sigue $?
+
+@ salida: modo POSIX, readonly delante de un comando termina
+set -o posix
+readonly r=1
+r=2 echo hola
+echo no llega
+
+@ salida: modo POSIX, eval con error de sintaxis termina
+set -o posix
+eval '('
+echo no llega
+
+@ salida: modo POSIX, . de un fichero que no existe termina
+set -o posix
+. noexiste
+echo no llega
+
+@ salida: type con todas las opciones
+type type ls if ]]; echo $?
+type noexiste; echo $?
+type -t cd ls if noexiste; echo $?
+type -p ls cd; echo $?
+type -P echo; echo $?
+type -a echo
+type -z; echo $?
+
+@ salida: type con alias y hash
+shopt -s expand_aliases
+alias ll='ls -l'
+type ll
+type -t ll
+ls -d / ; type ls
+
+@ salida: command -v y -V
+shopt -s expand_aliases
+alias q='ls -l'
+command -v ls cd if q nope; echo $?
+command -V ls cd nope; echo $?
+
+@ salida: command ejecuta sin funciones y con el PATH estándar
+command ls -d /
+command -p ls -d /
+command nope; echo $?
+command exit 4
+echo no llega
+
+@ salida: hash registra lo que se ejecuta
+hash -r
+hash
+ls -d / ; ls -d /
+hash
+hash -t ls
+hash -r; hash -t ls; echo $?
+
+@ salida: echo no tiene más opciones que -neE
+echo -n sin salto; echo
+echo -e 'a\tb'
+echo -E 'a\tb'
+echo -nn doble; echo
+echo -x -- --help --version -
+echo -e 'corta\caquí'; echo
+
+@ salida: shift y sus errores
+set -- a b c
+shift x; echo $?
+shift -1; echo $?
+shift 5; echo $? $#
+shift; echo $1 $#
+
+@ salida: shift con demasiados argumentos termina -c
+shift 1 2
+echo no llega
+
+@ salida: exit con demasiados argumentos termina -c
+exit 1 2
+echo no llega
+
+@ salida script: shift y exit con demasiados argumentos descartan la orden en un script
+shift 1 2; echo no
+echo sigue $?
+eval 'exit 1 2; echo no'; echo no
+echo sigue $?
+
+@ salida stdin: exit con demasiados argumentos descarta la orden desde stdin
+exit 1 2; echo no
+echo sigue $?
+
+@ salida script: una asignación de solo lectura descarta solo la orden
+readonly r=1
+r=3; echo no
+echo $?
+eval 'r=4; echo no'; echo sigue
+sh -c 'printf "r=5; echo no\necho fuente\n" > f'
+. ./f; echo sigue
+
+@ salida: set con argumentos fija los posicionales
+set a b c
+echo $1 $3 $#
+set --
+echo $#
+
+@ salida: errores de builtins con el prefijo de la línea
+cd -z
+printf
+printf %d x; echo; echo $?
+umask 9
+unset -z
+readonly r=1; unset r
+: -z --help; echo $?
+
+@ salida script: errores de builtins en un script
+cd -z
+export -z
+type nope
+
+@ salida stdin: errores de builtins en un script leído de stdin
+cd -z
+type nope

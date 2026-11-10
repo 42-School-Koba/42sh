@@ -12,7 +12,7 @@
 
 		int bt_export_help(int format, int no_print) {
 			char *name = "export";
-			char *syntax = "export [-fn] [name[=value] ...] or export [-fp]";
+			char *syntax = "export [-fn] [name[=value] ...] or export -p";
 			char *description = "Set export attribute for shell variables.";
 			char *msg =
 				"    Marks each NAME for automatic export to the environment of subsequently\n"
@@ -93,7 +93,7 @@
 
 			if (!strchr(arg, '=')) {
 				if (variable_validate(arg)) {
-					print(STDERR_FILENO, ft_strjoin(shell.name, ": export: `",          J_FREE_NONE), P_FREE_JOIN);
+					print(STDERR_FILENO, ft_strjoin(error_prefix(), ": export: `",          J_FREE_NONE), P_FREE_JOIN);
 					print(STDERR_FILENO, ft_strjoin(arg, "': not a valid identifier\n", J_FREE_NONE), P_FREE_JOIN);
 					return (1);
 				}
@@ -115,16 +115,19 @@
 
 			if (variable_validate(key)) {
 				if (append) key[len - 1] = '+';
-				print(STDERR_FILENO, ft_strjoin_sep(shell.name, ": export: `", key,            J_FREE_VAL_3), P_FREE_JOIN);
+				print(STDERR_FILENO, ft_strjoin_sep(error_prefix(), ": export: `", key,            J_FREE_VAL_3), P_FREE_JOIN);
 				print(STDERR_FILENO, ft_strjoin_sep("=", value, "': not a valid identifier\n", J_FREE_VAL_2), P_FREE_JOIN);
 				return (1);
 			}
 
 			t_var *var = variable_get(shell.env, key, 1);
 			if (var && var->flags & VAR_READONLY) {
-				print(STDERR_FILENO, ft_strjoin(shell.name, ": export: `",     J_FREE_NONE), P_FREE_JOIN);
-				print(STDERR_FILENO, ft_strjoin(key, "': readonly variable\n", J_FREE_VAL_1), P_FREE_JOIN);
+				// Como bash, sin el nombre del builtin. En modo POSIX es un error de asignación
+				print(STDERR_FILENO, NULL, P_PRINT);
+				error_print("%s: readonly variable", key);
+				free(key);
 				free(value);
+				shell.builtin_failed = 1;
 				return (1);
 			}
 
@@ -166,7 +169,7 @@
 
 			if (!strchr(arg, '=')) {
 				if (variable_validate(arg)) {
-					print(STDERR_FILENO, ft_strjoin(shell.name, ": export: `",          J_FREE_NONE), P_FREE_JOIN);
+					print(STDERR_FILENO, ft_strjoin(error_prefix(), ": export: `",          J_FREE_NONE), P_FREE_JOIN);
 					print(STDERR_FILENO, ft_strjoin(arg, "': not a valid identifier\n", J_FREE_NONE), P_FREE_JOIN);
 					return (1);
 				}
@@ -186,16 +189,19 @@
 
 			if (variable_validate(key)) {
 				if (append) key[len - 1] = '+';
-				print(STDERR_FILENO, ft_strjoin_sep(shell.name, ": export: `", key,            J_FREE_VAL_3), P_FREE_JOIN);
+				print(STDERR_FILENO, ft_strjoin_sep(error_prefix(), ": export: `", key,            J_FREE_VAL_3), P_FREE_JOIN);
 				print(STDERR_FILENO, ft_strjoin_sep("=", value, "': not a valid identifier\n", J_FREE_VAL_2), P_FREE_JOIN);
 				return (1);
 			}
 
 			t_var *var = variable_get(shell.env, key, 1);
 			if (var && var->flags & VAR_READONLY) {
-				print(STDERR_FILENO, ft_strjoin(shell.name, ": export: `",     J_FREE_NONE), P_FREE_JOIN);
-				print(STDERR_FILENO, ft_strjoin(key, "': readonly variable\n", J_FREE_VAL_1), P_FREE_JOIN);
+				// Como bash, sin el nombre del builtin. En modo POSIX es un error de asignación
+				print(STDERR_FILENO, NULL, P_PRINT);
+				error_print("%s: readonly variable", key);
+				free(key);
 				free(value);
+				shell.builtin_failed = 1;
 				return (1);
 			}
 
@@ -236,7 +242,7 @@
 			{NULL, 0, 0}
 		};
 
-		t_parse_result *result = parse_options(argc, argv, "fnp", NULL, long_opts, "export [-fn] [name[=value] ...] or export [-fp]", IGNORE_OFF);
+		t_parse_result *result = parse_options(argc, argv, "fnp", NULL, long_opts, "export [-fn] [name[=value] ...] or export -p", IGNORE_OFF);
 		if (!result) return (free_options(result), (shell.error == E_OPT_MAX || shell.error == E_OPT_INVALID) ? 2 : 1);
 
 		if (find_long_option(result, "help"))		return (free_options(result), bt_export_help(HELP_NORMAL, 0));

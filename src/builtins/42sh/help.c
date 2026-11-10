@@ -129,7 +129,7 @@
 					}
 					add_newline = 1;
 				} else {
-					print(STDERR_FILENO, shell.name,                                                                            P_JOIN);
+					print(STDERR_FILENO, error_prefix(),                                                                            P_JOIN);
 					print(STDERR_FILENO, ft_strjoin_sep(": help: no help topics match `", result->argv[i], "'.",  J_FREE_NONE), P_FREE_JOIN);
 					print(STDERR_FILENO, ft_strjoin_sep("  Try `help help' or `man -k ", result->argv[i], "'.\n", J_FREE_NONE), P_FREE_JOIN);
 				}

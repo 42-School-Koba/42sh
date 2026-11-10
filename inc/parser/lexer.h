@@ -276,6 +276,7 @@
 	void		lex_history_reset(t_lexer *lexer);
 
 	// Text
+	int			lex_is_reserved(const char *word);
 	void		*lex_alloc(size_t size);
 	char		*lex_strdup(const char *value);
 	void		text_append_char(t_text *text, char c);

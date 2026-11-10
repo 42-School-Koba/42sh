@@ -12,7 +12,7 @@
 
 		int bt_jobs_help(int format, int no_print) {
 			char *name = "jobs";
-			char *syntax = "jobs [-lnprs] [job_spec ...] or jobs -x command [args]";
+			char *syntax = "jobs [-lnprs] [jobspec ...] or jobs -x command [args]";
 			char *description = "Display status of jobs.";
 			char *msg =
 				"    Lists the active jobs.\n"
@@ -102,7 +102,7 @@
 			{NULL, 0, 0}
 		};
 
-		t_parse_result *result = parse_options(argc, argv, "lnprsx", NULL, long_opts, "jobs [-lnprs] [job_spec ...] or jobs -x command [args]", IGNORE_OFF);
+		t_parse_result *result = parse_options(argc, argv, "lnprsx", NULL, long_opts, "jobs [-lnprs] [jobspec ...] or jobs -x command [args]", IGNORE_OFF);
 		if (!result) return (free_options(result), (shell.error == E_OPT_MAX || shell.error == E_OPT_INVALID) ? 2 : 1);
 
 		if (find_long_option(result, "help"))		return (free_options(result), bt_jobs_help(HELP_NORMAL, 0));

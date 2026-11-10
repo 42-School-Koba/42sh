@@ -10,6 +10,19 @@
 
 	#pragma region "Enumerators"
 
+		// Formato de describe_command, como los CDESC_* de bash
+		enum e_describe {
+			DESCRIBE_SHORT			= 1 << 0,	// "ls is /usr/bin/ls"
+			DESCRIBE_TYPE			= 1 << 1,	// type -t: "file"
+			DESCRIBE_PATH_ONLY		= 1 << 2,	// type -p: solo la ruta de un fichero
+			DESCRIBE_FORCE_PATH		= 1 << 3,	// type -P: solo el PATH, sin alias, builtins ni funciones
+			DESCRIBE_ALL			= 1 << 4,	// type -a: todas las coincidencias
+			DESCRIBE_NO_FUNCS		= 1 << 5,	// type -f: sin funciones
+			DESCRIBE_REUSABLE		= 1 << 6,	// command -v: "alias ll='ls'", "cd", "/usr/bin/ls"
+			DESCRIBE_ABSPATH		= 1 << 7,	// command -v y -V: rutas relativas desde la raíz
+			DESCRIBE_STDPATH		= 1 << 8	// command -p: el PATH estándar del sistema
+		};
+
 		enum e_builtin_help {
 			HELP_SYNTAX,
 			HELP_DESCRIPTION,
@@ -47,6 +60,7 @@
 	int			builtin_delete(const char *name);
 	int			builtin_initialize();
 	int			builtin_exec(int argc, char **argv);
+	int			describe_command(const char *name, int flags);
 
 	//	====== BUILTINS (42SH) =====
 	int			bt_banner(int argc, char **argv);

@@ -31,6 +31,13 @@
 				MD_FILE								// The input comes from the file (eg. ./42sh script)
 			} t_mode;
 
+			// Lo que descarta un error, como el jump_to_top_level (DISCARD) de bash
+			typedef enum e_discard {
+				DISCARD_NONE,						// Nothing to discard
+				DISCARD_COMMAND,					// The rest of the current command, at the nearest level (eval, ., -c)
+				DISCARD_TOP							// Up to the main input: ends -c, and unwinds eval and . (shift 1 2, exit 1 2)
+			} t_discard;
+
 			typedef enum e_source {
 				SRC_SHELL,							// The global shell environmet
 				SRC_SOURCE,							// For sourced scripts (independent positional parameters only)
@@ -65,7 +72,7 @@
 
 		typedef struct s_shell {
 			t_mode			mode;					// Execution mode (MD_INTERACTIVE, SRC_NON_INTERACTIVE, MD_STDIN, MD_ARGUMENT, MD_FILE)
-			int				is_child;				// 
+			int				is_child;				// This process is a child of the shell (spawn)
 			int				lineno;					// LINENO: line of the command being executed
 			int				pid;					// Process ID of the current shell instance
 			int				parent_pid;				// Parent process ID (PPID)
@@ -75,6 +82,8 @@
 			int				error;					// Error code (use as my own errno)
 			int				exit_code;				// Exit status of the last executed command or final shell exit status
 			int				exit;					// Non-zero when the shell is requested to terminate
+			t_discard		discard;				// An error discards the rest of the current command, like bash
+			int				builtin_failed;			// The builtin failed with a usage or assignment error (POSIX mode exits on special builtins)
 			long			started;				// Timestamp when the shell was started
 			int				seconds;				// Elapsed time since shell start (in seconds)
 			int				epoch_seconds;			// Current UNIX time in seconds since the Epoch

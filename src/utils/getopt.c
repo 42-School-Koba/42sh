@@ -83,12 +83,12 @@
 				const t_long_option *opt = find_long_opt(long_opts, arg, name_len);
 				if (!opt) {
 					if (!silent_mode) {
-						print(STDERR_FILENO, ft_strjoin_sep(shell.name, ": ", result->name, J_FREE_NONE), P_FREE_RESET);
+						print(STDERR_FILENO, ft_strjoin_sep(error_prefix(), ": ", result->name, J_FREE_NONE), P_FREE_RESET);
 						print(STDERR_FILENO, ": --: invalid option\n",                                    P_JOIN);
-						print(STDERR_FILENO, ft_strjoin(shell.name, ": usage: ",            J_FREE_NONE), P_FREE_JOIN);
+						print(STDERR_FILENO, ft_strjoin(result->name, ": usage: ",            J_FREE_NONE), P_FREE_JOIN);
 						print(STDERR_FILENO, ft_strjoin(result->usage, "\n",                J_FREE_NONE), P_FREE_PRINT);
 					}
-					return (shell.error = E_OPT_INVALID, 1);
+					return (shell.builtin_failed = 1, shell.error = E_OPT_INVALID, 1);
 				}
 
 				char *value = NULL;
@@ -106,12 +106,12 @@
 					} else {
 						// Missing Argument
 						if (!silent_mode) {
-							print(STDERR_FILENO, ft_strjoin_sep(shell.name, ": ", result->name,                       J_FREE_NONE), P_FREE_RESET);
+							print(STDERR_FILENO, ft_strjoin_sep(error_prefix(), ": ", result->name,                       J_FREE_NONE), P_FREE_RESET);
 							print(STDERR_FILENO, ft_strjoin_sep(": --", opt->name, ": option requires an argument\n", J_FREE_NONE), P_FREE_JOIN);
-							print(STDERR_FILENO, ft_strjoin(shell.name, ": usage: ",                                  J_FREE_NONE), P_FREE_JOIN);
+							print(STDERR_FILENO, ft_strjoin(result->name, ": usage: ",                                  J_FREE_NONE), P_FREE_JOIN);
 							print(STDERR_FILENO, ft_strjoin(result->usage, "\n",                                      J_FREE_NONE), P_FREE_PRINT);
 						}
-						return (shell.error = E_OPT_NO_ARGUMENT, 1);
+						return (shell.builtin_failed = 1, shell.error = E_OPT_NO_ARGUMENT, 1);
 					}
 				} else if (opt->has_arg == OPTIONAL_ARG) {
 					if (equals) {
@@ -122,12 +122,12 @@
 				} else if (opt->has_arg == NO_ARGUMENT) {
 					if (equals) {
 						if (!silent_mode) {
-							print(STDERR_FILENO, ft_strjoin_sep(shell.name, ": ", result->name,               J_FREE_NONE), P_FREE_RESET);
+							print(STDERR_FILENO, ft_strjoin_sep(error_prefix(), ": ", result->name,               J_FREE_NONE), P_FREE_RESET);
 							print(STDERR_FILENO, ft_strjoin_sep(": --", arg, ": doesn't allow an argument\n", J_FREE_NONE), P_FREE_JOIN);
-							print(STDERR_FILENO, ft_strjoin(shell.name, ": usage: ",                          J_FREE_NONE), P_FREE_JOIN);
+							print(STDERR_FILENO, ft_strjoin(result->name, ": usage: ",                          J_FREE_NONE), P_FREE_JOIN);
 							print(STDERR_FILENO, ft_strjoin(result->usage, "\n",                              J_FREE_NONE), P_FREE_PRINT);
 						}
-						return (shell.error = E_OPT_ARGUMENT, 1);
+						return (shell.builtin_failed = 1, shell.error = E_OPT_ARGUMENT, 1);
 					}
 				}
 
@@ -211,13 +211,13 @@
 						char utf8_char[5];
 						extract_utf8_char(&arg[i], utf8_char, 4);
 						if (!silent_mode) {
-							print(STDERR_FILENO, ft_strjoin_sep(shell.name, ": ", result->name,                         J_FREE_NONE), P_FREE_RESET);
+							print(STDERR_FILENO, ft_strjoin_sep(error_prefix(), ": ", result->name,                         J_FREE_NONE), P_FREE_RESET);
 							if (is_plus)	print(STDERR_FILENO, ft_strjoin_sep(": +", utf8_char, ": invalid option\n", J_FREE_NONE), P_FREE_JOIN);
 							else			print(STDERR_FILENO, ft_strjoin_sep(": -", utf8_char, ": invalid option\n", J_FREE_NONE), P_FREE_JOIN);
-							print(STDERR_FILENO, ft_strjoin(shell.name, ": usage: ",                                    J_FREE_NONE), P_FREE_JOIN);
+							print(STDERR_FILENO, ft_strjoin(result->name, ": usage: ",                                    J_FREE_NONE), P_FREE_JOIN);
 							print(STDERR_FILENO, ft_strjoin(result->usage, "\n",                                        J_FREE_NONE), P_FREE_PRINT);
 						}
-						return (shell.error = E_OPT_INVALID, 1);
+						return (shell.builtin_failed = 1, shell.error = E_OPT_INVALID, 1);
 					}
 
 					char *value = NULL;
@@ -237,12 +237,12 @@
 							// Missing Argument
 							if (!silent_mode) {
 								char buff[2] = {opt, '\0'};
-								print(STDERR_FILENO, ft_strjoin_sep(shell.name, ": ", result->name,                 J_FREE_NONE), P_FREE_RESET);
+								print(STDERR_FILENO, ft_strjoin_sep(error_prefix(), ": ", result->name,                 J_FREE_NONE), P_FREE_RESET);
 								print(STDERR_FILENO, ft_strjoin_sep(": -", buff, ": option requires an argument\n", J_FREE_NONE), P_FREE_JOIN);
-								print(STDERR_FILENO, ft_strjoin(shell.name, ": usage: ",                            J_FREE_NONE), P_FREE_JOIN);
+								print(STDERR_FILENO, ft_strjoin(result->name, ": usage: ",                            J_FREE_NONE), P_FREE_JOIN);
 								print(STDERR_FILENO, ft_strjoin(result->usage, "\n",                                J_FREE_NONE), P_FREE_PRINT);
 							}
-							return (shell.error = E_OPT_NO_ARGUMENT, 1);
+							return (shell.builtin_failed = 1, shell.error = E_OPT_NO_ARGUMENT, 1);
 						}
 					} else if (arg_type == OPTIONAL_ARG) {
 						if (arg[i + 1]) {

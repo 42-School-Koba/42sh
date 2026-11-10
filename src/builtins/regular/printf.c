@@ -13,6 +13,7 @@
 	static char		*g_output;
 	static char		g_output_buffer[BUFFER_SIZE + 1];
 	static size_t	g_buffer_pos;
+	static int		g_conversion_error;		// un argumento no era un número: printf acaba con 1
 
 	typedef struct s_fmt_token {
 		int			is_spec;
@@ -706,8 +707,9 @@
 					num = parse_signed_len(arg, length, &ok);
 					if (!ok) {
 						char err_msg[256];
-						snprintf(err_msg, sizeof(err_msg), "%s: printf: %s: invalid number\n", shell.name, arg);
+						snprintf(err_msg, sizeof(err_msg), "%s: printf: %s: invalid number\n", error_prefix(), arg);
 						write(STDERR_FILENO, err_msg, ft_strlen(err_msg));
+						g_conversion_error = 1;
 						num = 0;
 					}
 					print_int(num, width, precision, flags);
@@ -851,10 +853,12 @@
 
 
 		int ret = 0;
+		g_conversion_error = 0;
 
 		if (!result->argc) {
-			print(STDERR_FILENO, ft_strjoin(shell.name, ": usage: printf [-v var] format [arguments]\n", J_FREE_NONE), P_FREE_RESET_PRINT);
-			return (free_options(result), 1);
+			print(STDERR_FILENO, "printf: usage: printf [-v var] format [arguments]\n", P_RESET_PRINT);
+			shell.builtin_failed = 1;
+			return (free_options(result), 2);
 		}
 
 		const char *name = NULL;
@@ -892,6 +896,7 @@
 			g_output = NULL;
 		}
 
+		if (g_conversion_error && !ret) ret = 1;
 		return (free_options(result), ret);
 	}
 

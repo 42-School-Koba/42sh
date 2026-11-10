@@ -255,7 +255,7 @@
 
 		struct rlimit rlim;
 		if (getrlimit(resource, &rlim) == -1) {
-			print(STDERR_FILENO, ft_strjoin(shell.name, ": ulimit: ",                               J_FREE_NONE), P_FREE_RESET);
+			print(STDERR_FILENO, ft_strjoin(error_prefix(), ": ulimit: ",                               J_FREE_NONE), P_FREE_RESET);
 			print(STDERR_FILENO, ft_strjoin_sep(": cannot retrieve limit: ", strerror(errno), "\n", J_FREE_NONE), P_FREE_PRINT);
 			return (1);
 		}
@@ -266,7 +266,7 @@
 			if		(ret == 3)	new_limit = rlim.rlim_cur;
 			else if (ret == 2)	new_limit = rlim.rlim_max;
 			else if (ret == 1) {
-				print(STDERR_FILENO, ft_strjoin(shell.name, ": ulimit: ",    J_FREE_NONE), P_FREE_RESET);
+				print(STDERR_FILENO, ft_strjoin(error_prefix(), ": ulimit: ",    J_FREE_NONE), P_FREE_RESET);
 				print(STDERR_FILENO, ft_strjoin(value, ": invalid number\n", J_FREE_NONE), P_FREE_PRINT);
 				return (1);
 			}
@@ -275,7 +275,7 @@
 			else		rlim.rlim_cur = new_limit;
 
 			if (setrlimit(resource, &rlim) == -1) {
-				print(STDERR_FILENO, ft_strjoin(shell.name, ": ulimit: ", J_FREE_NONE), P_FREE_JOIN);
+				print(STDERR_FILENO, ft_strjoin(error_prefix(), ": ulimit: ", J_FREE_NONE), P_FREE_JOIN);
 
 				for (int i = 0; limits[i].resource != -1; i++) {
 					if (limits[i].resource == resource) {

@@ -235,7 +235,7 @@
 
 	#pragma region "ANSI Escapes"
 
-		void	ansi_escapes(char *value);
+		int		ansi_escapes(char *value);
 
 	#pragma endregion
 

@@ -98,14 +98,17 @@
 
 		// Lo comparten exit y logout. No se sale desde aquí: se marca la salida y cada marco de
 		// encima, como un eval o un ., libera lo suyo al volver. main termina el shell con este
-		// código, que va de 0 a 255. Con demasiados argumentos tampoco se sigue, como en bash
+		// código, que va de 0 a 255
 		int exit_request(int argc, char **argv) {
 			long number = shell.exit_code;
 
 			if (argc && !exit_number(argv[0], &number)) {
 				number = exit_error(E_EXIT_NUMERIC, 2, "exit", argv[0], EE_FREE_NONE, EE_RETURN);
 			} else if (argc > 1) {
-				number = exit_error(E_EXIT_ARGS, 1, "exit", NULL, EE_FREE_NONE, EE_RETURN);
+				// Como en bash, no sale: descarta el resto de la orden
+				exit_error(E_EXIT_ARGS, 1, "exit", NULL, EE_FREE_NONE, EE_RETURN);
+				shell.discard = DISCARD_TOP;
+				return (1);
 			}
 
 			shell.exit_code = (int)(((number % 256) + 256) % 256);

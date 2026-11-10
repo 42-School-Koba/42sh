@@ -3,6 +3,8 @@
 	#include "terminal/terminal.h"
 	#include "terminal/input.h"
 	#include "terminal/readinput/history.h"
+	#include "executor/executor.h"
+	#include "internal/cleanup.h"
 	#include "internal/shell.h"
 	#include "utils/utils.h"
 	#include "utils/getopt.h"
@@ -157,7 +159,12 @@
 
 			dprintf(STDERR_FILENO, "%s\n", command);
 			if (shell.options.history) history_add(command, 0);
-			return (run_string(command, source));
+
+			t_cleanup cleanup;
+			cleanup_push(&cleanup, free, command);
+			int exit_code = run_string(command, source);
+			cleanup_pop(&cleanup);
+			return (exit_code);
 		}
 
 	#pragma endregion
@@ -372,36 +379,26 @@
 			// Fork and execute the editor
 			char *tmp_file = tmp_find_path_fd(fd);
 
-			pid_t pid = fork();
-			if (pid < 0) {	// Error
+			pid_t pid = spawn();
+			if (pid < 0) {
 				free(editor);
 				tmp_delete_path(tmp_file);
-				return (exit_error(E_FORK_FAIL, 1, "fc", NULL, EE_FREE_NONE, EE_RETURN));
+				return (1);
 			}
-			if (pid == 0) {	// Child
-				close(terminal.bk_stdin);
-				close(terminal.bk_stdout);
-				close(terminal.bk_stderr);
+			if (pid == 0) {
+				// Si execve falla, el hijo sale liberando lo suyo y lo de la pila de limpieza
 				char *const args[] = { editor, tmp_file, NULL};
 				char **env = variable_to_array(shell.env);
 				execve(editor, args, env);
-				tmp_delete_path(tmp_file);
-				free_argv_original(result);
+				error_print("%s: %s", editor, strerror(errno));
 				array_free(env);
-				free_options(result);
-				exit_error(E_EXECVE_FAIL, 1, editor, NULL, EE_FREE_VAL1, EE_EXIT);
+				free(editor);
+				exit_error(NOTHING, 127, NULL, NULL, EE_FREE_NONE, EE_EXIT);
 			}
-			if (pid > 0) {	// Parent
-				int status;
-				waitpid(pid, &status, 0);
-				if		(WIFEXITED(status))		status = WEXITSTATUS(status);
-				else if	(WIFSIGNALED(status))	status = 128 + WTERMSIG(status);
-
-				if (status) {
-					free(editor);
-					tmp_delete_path(tmp_file);
-					return (1);
-				}
+			if (wait_child(pid, editor)) {
+				free(editor);
+				tmp_delete_path(tmp_file);
+				return (1);
 			}
 
 			// Se ejecuta lo que haya quedado en el fichero
@@ -422,6 +419,10 @@
 
 #pragma region "FC (Fix Command)"
 
+	static void release_options(void *data) {
+		free_options(data);
+	}
+
 	int bt_fc(int argc, char **argv) {
 		t_long_option long_opts[] = {
 			{"help",    NO_ARGUMENT, 0},
@@ -435,13 +436,17 @@
 		if (find_long_option(result, "help"))		return (free_options(result), bt_fc_help(HELP_NORMAL, 0));
 		if (find_long_option(result, "version"))	return (free_options(result), version());
 
-		int ret = 0;
+		// Las órdenes que ejecuta fc pueden no volver, como un exit: las opciones se apuntan
+		int			ret = 0;
+		t_cleanup	cleanup;
+		cleanup_push(&cleanup, release_options, result);
 
-		if (!result->options)			{ ret = fc_edit(result);			return (free_options(result), ret); }
-		if (has_option(result, 's', 0))	{ ret = fc_replace(result);			return (free_options(result), ret); }
-		if (has_option(result, 'l', 0))	{ ret = fc_list(result);			return (free_options(result), ret); }
-		if (has_option(result, 'e', 0))	{ ret = fc_edit(result);			return (free_options(result), ret); }
+		if (!result->options)				ret = fc_edit(result);
+		else if (has_option(result, 's', 0))	ret = fc_replace(result);
+		else if (has_option(result, 'l', 0))	ret = fc_list(result);
+		else if (has_option(result, 'e', 0))	ret = fc_edit(result);
 
+		cleanup_pop(&cleanup);
 		return (free_options(result), ret);
 	}
 

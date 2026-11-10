@@ -6,6 +6,7 @@
 	#include "terminal/terminal.h"
 	#include "terminal/input.h"
 	#include "parser/parser.h"
+	#include "internal/cleanup.h"
 	#include "internal/shell.h"
 	#include "utils/utils.h"
 	#include "utils/getopt.h"
@@ -110,14 +111,18 @@
 			}
 		}
 
-		// Se lee como un script más: órdenes completas de una en una, con los errores con el prefijo eval
-		int exit_code = 0;
-		if (command) {
-			exit_code = run_string(command, SOURCE_EVAL);
-			free(command);
-		}
+		// Se lee como un script más: órdenes completas de una en una, con los errores con el
+		// prefijo eval. Las órdenes pueden no volver, como un exit: el texto se apunta
+		free_options(result);
+		if (!command) return (0);
 
-		return (free_options(result), exit_code);
+		t_cleanup cleanup;
+		cleanup_push(&cleanup, free, command);
+		int exit_code = run_string(command, SOURCE_EVAL);
+		cleanup_pop(&cleanup);
+		free(command);
+
+		return (exit_code);
 	}
 
 #pragma endregion

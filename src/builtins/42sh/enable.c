@@ -120,7 +120,7 @@
 					else 							builtin->disabled = 0;
 				} else {
 					char *value = ft_strjoin_sep(": enable: ", result->argv[i], ": not a shell builtin\n", J_FREE_NONE);
-					if (value) invalues = ft_strjoin_sep(invalues, shell.name, value, J_FREE_VAL_1_3);
+					if (value) invalues = ft_strjoin_sep(invalues, error_prefix(), value, J_FREE_VAL_1_3);
 					ret = 1;
 				}
 			}

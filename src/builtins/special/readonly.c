@@ -12,7 +12,7 @@
 
 		int bt_readonly_help(int format, int no_print) {
 			char *name = "readonly";
-			char *syntax = "readonly [-aAfn] [name[=value] ...] or readonly [-fp]";
+			char *syntax = "readonly [-aAf] [name[=value] ...] or readonly -p";
 			char *description = "Mark shell variables as unchangeable.";
 			char *msg =
 				"    Mark each NAME as read-only; the values of these NAMEs may not be\n"
@@ -126,7 +126,14 @@
 			if (shell.error == E_VAR_CYCLE_REFERENCE)		return (exit_error(E_VAR_CYCLE_REFERENCE, 1,       "readonly: ", key,  EE_FREE_VAL2, EE_RETURN));
 		}
 		if (var && no_value)							return (free(key), free(value), var->flags |= type, 0);
-		if (var && var->flags & VAR_READONLY)			return (free(value), exit_error(E_VAR_READONLY, 1, "readonly: ", key,  EE_FREE_VAL2, EE_RETURN));
+		if (var && var->flags & VAR_READONLY) {
+			// Como bash, sin el nombre del builtin. En modo POSIX es un error de asignación
+			error_print("%s: readonly variable", key);
+			free(key);
+			free(value);
+			shell.builtin_failed = 1;
+			return (1);
+		}
 
 		int create_scalar = 1;
 		if (!no_value) {
@@ -185,7 +192,7 @@
 			{NULL,		NO_ARGUMENT, 0}
 		};
 		
-		t_parse_result *result = parse_options(argc, argv, "aAfnp", NULL, long_opts, "readonly [-aAfn] [name[=value] ...] or readonly [-fp]", IGNORE_OFF);
+		t_parse_result *result = parse_options(argc, argv, "aAfnp", NULL, long_opts, "readonly [-aAf] [name[=value] ...] or readonly -p", IGNORE_OFF);
 		if (!result) return (free_options(result), (shell.error == E_OPT_MAX || shell.error == E_OPT_INVALID) ? 2 : 1);
 
 

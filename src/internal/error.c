@@ -5,8 +5,12 @@
 	#include "terminal/readinput/prompt.h"
 	#include "terminal/readinput/readinput.h"
 	#include "parser/parser.h"
+	#include "internal/cleanup.h"
 	#include "internal/shell.h"
 	#include "utils/utils.h"
+
+	#include <stdarg.h>
+	#include <stdio.h>
 
 #pragma endregion
 
@@ -145,6 +149,7 @@
 		if (shell.mode == MD_INTERACTIVE && shell.options.history && !shell.subshell_level) history_write(NULL, -1);
 
 		print(0, NULL, P_RESET_ALL);
+		cleanup_run_all();
 		history_clear();
 		alias_clear();
 		builtin_clear();
@@ -168,6 +173,38 @@
 		close(terminal.bk_stdout);
 		close(terminal.bk_stderr);
 		exit(shell.exit_code % 256);
+	}
+
+#pragma endregion
+
+#pragma region "Prefix"
+
+	// Lo que va delante de un mensaje de error, como bash: "42sh" en modo interactivo,
+	// "42sh: line N" en -c y stdin, y "script: line N" en un script
+	const char *error_prefix(void) {
+		static char prefix[4096];
+
+		parser_runtime_prefix(prefix, sizeof(prefix));
+		return (prefix);
+	}
+
+	// Escribe "prefijo: mensaje\n" de una vez en stderr
+	void error_print(const char *format, ...) {
+		va_list	args;
+
+		va_start(args, format);
+		int len = vsnprintf(NULL, 0, format, args);
+		va_end(args);
+		if (len < 0) return;
+
+		char *message = malloc(len + 1);
+		if (!message) return;
+		va_start(args, format);
+		vsnprintf(message, len + 1, format, args);
+		va_end(args);
+
+		dprintf(STDERR_FILENO, "%s: %s\n", error_prefix(), message);
+		free(message);
 	}
 
 #pragma endregion

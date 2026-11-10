@@ -1,11 +1,12 @@
 #pragma region "Includes"
 
-	#include "terminal/terminal.h"
+	#include "executor/executor.h"
+	#include "internal/cleanup.h"
 	#include "internal/shell.h"
 	#include "utils/utils.h"
 	#include "utils/getopt.h"
 
-	#include <sys/wait.h>
+	#include <stdio.h>
 
 #pragma endregion
 
@@ -89,76 +90,14 @@
 
 #pragma endregion
 
-#pragma region "Check"
-
-	#pragma region "Alias"
-
-		static int check_alias(char *arg) {
-			if (!arg) return (0);
-
-			t_alias *alias = alias_get(arg);
-			if (alias) {
-				print(STDOUT_FILENO, ft_strjoin_sep("alias ", alias->name, "='", J_FREE_NONE), P_FREE_RESET);
-				print(STDOUT_FILENO, ft_strjoin(alias->value, "'\n",             J_FREE_NONE), P_FREE_PRINT);
-				return (1);
-			}
-
-			return (0);
-		}
-
-	#pragma endregion
-
-	#pragma region "Builtin"
-
-		static int check_builtin(char *arg) {
-			if (!arg || alias_get(arg)) return (0);
-
-			if (builtin_isactive(arg)) {
-				print(STDOUT_FILENO, ft_strjoin(arg, "\n", J_FREE_NONE), P_FREE_JOIN);
-				return (1);
-			}
-
-			return (0);
-		}
-
-	#pragma endregion
-
-	#pragma region "Function"
-
-		static int check_function(char *arg) {
-			if (!arg || alias_get(arg) || builtin_isactive(arg)) return (0);
-
-			// t_builtin *builtin = builtin_find(arg);
-			// if (builtin && !builtin->disabled) {
-			// 	print(STDOUT_FILENO, ft_strjoin(builtin->name, "\n", 0), P_FREE_JOIN);
-			// 	return (1);
-			// }
-
-			return (0);
-		}
-
-	#pragma endregion
-
-	#pragma region "Command"
-
-		static int check_command(char *arg, int has_p) {
-			if (!arg || alias_get(arg) || builtin_isactive(arg)) return (0);
-
-			char *path = path_find_first(arg, (has_p) ? "/bin:/usr/bin:/sbin:/usr/sbin" : NULL);
-			if (path) {
-				print(STDOUT_FILENO, ft_strjoin(path, "\n", J_FREE_NONE), P_FREE_JOIN);
-				return (free(path), 1);
-			}
-
-			return (free(path), 0);
-		}
-
-	#pragma endregion
-
-#pragma endregion
-
 #pragma region "Command"
 
+	static void release_options(void *data) {
+		free_options(data);
+	}
+
+	// command -v y -V describen los comandos como type. Sin ellas, ejecuta el comando sin
+	// buscar funciones; -p usa el PATH estándar del sistema
 	int bt_command(int argc, char **argv) {
 		t_long_option long_opts[] = {
 			{"help",	NO_ARGUMENT, 0},
@@ -171,124 +110,34 @@
 
 		if (find_long_option(result, "help"))		return (free_options(result), bt_command_help(HELP_NORMAL, 0));
 		if (find_long_option(result, "version"))	return (free_options(result), version());
-
-
-		int ret = 0;
-
 		if (!result->argc) return (free_options(result), 0);
 
-		// -V
-		if (has_option(result, 'V', 0)) {
-			char **new_argv = malloc((result->argc + 2) * sizeof(char *));
-			if(!new_argv) {
-				exit_error(E_NO_MEMORY, 1, "command", NULL, EE_FREE_NONE, EE_RETURN);
-				return (free_options(result), 1);
-			}
-
-			new_argv[0] = "command";
-			for(int i = 0; i < result->argc; ++i)
-				new_argv[i + 1] = result->argv[i];
-			new_argv[result->argc + 1] = NULL;
-
-			ret = bt_type(result->argc + 1, new_argv);
-			free(new_argv);
-			return (free_options(result), ret);
+		int flags = 0;
+		for (t_opt_value *option = result->options; option; option = option->next) {
+			if (option->opt == 'V') flags = DESCRIBE_SHORT | DESCRIBE_ABSPATH;
+			if (option->opt == 'v') flags = DESCRIBE_REUSABLE;
 		}
+		int standard_path = has_option(result, 'p', 0);
 
-		// -v
-		if (has_option(result, 'v', 0)) {
-			print(STDOUT_FILENO, NULL, P_RESET);
-
+		if (flags) {
+			int found_any = 0;
+			if (standard_path) flags |= DESCRIBE_STDPATH;
 			for (int i = 0; i < result->argc; ++i) {
-				int tmp_ret = 0;
-				tmp_ret += check_alias(result->argv[i]);
-				tmp_ret += check_builtin(result->argv[i]);
-				tmp_ret += check_function(result->argv[i]);
-				tmp_ret += check_command(result->argv[i], has_option(result, 'p', 0));
-				if (!tmp_ret && !ret) ret = 1;
-				if (tmp_ret) ret = 2;
+				int found = describe_command(result->argv[i], flags);
+				fflush(stdout);
+				if (!found && flags != DESCRIBE_REUSABLE) error_print("command: %s: not found", result->argv[i]);
+				if (found) found_any = 1;
 			}
-
-			print(STDOUT_FILENO, NULL, P_PRINT);
-
-			if (ret == 2) ret = 0;
-			return (free_options(result), ret);
+			return (free_options(result), !found_any);
 		}
 
-		if (builtin_isactive(result->argv[0])) {
-			builtin_exec(result->argc, result->argv);
-		} else if (check_function(result->argv[0])) {
-			printf("Se ejecuta la función '%s()'\n", result->argv[0]);
-			//exec_func();
-		} else {
-			if (!shell.is_child) {
-				pid_t pid = fork();
-				if (pid < 0) {	// Error
-					exit_error(E_FORK_FAIL, 1, "command", NULL, EE_FREE_NONE, EE_RETURN);
-					return (free_options(result), 1);
-				}
-				if (pid == 0) {	// Child
-					close(terminal.bk_stdin);
-					close(terminal.bk_stdout);
-					close(terminal.bk_stderr);
-					char *cmd = path_find_first(result->argv[0], (has_option(result, 'p', 0)) ? "/bin:/usr/bin:/sbin:/usr/sbin" : NULL);
-					if (!cmd) {
-						// not found
-					}
-					char **env = variable_to_array(shell.env);
-					execve(cmd, result->argv, env);
-					free_argv_original(result);
-					array_free(env);
-					free_options(result);
-					exit_error(E_EXECVE_FAIL, 1, cmd, NULL, EE_FREE_VAL1, EE_EXIT);
-				}
-				if (pid > 0) {	// Parent
-					int status;
-					waitpid(pid, &status, 0);
-					if		(WIFEXITED(status))		status = WEXITSTATUS(status);
-					else if	(WIFSIGNALED(status))	status = 128 + WTERMSIG(status);
+		// El comando puede no volver, como un exit o un hijo que falla: las opciones se apuntan
+		t_cleanup cleanup;
+		cleanup_push(&cleanup, release_options, result);
+		int exit_code = execute_argv(result->argc, result->argv, (standard_path) ? SEARCH_DEFAULT_PATH : SEARCH_DEFAULT);
+		cleanup_pop(&cleanup);
 
-					return (free_options(result), status);
-				}
-			} else {
-				char *cmd = path_find_first(result->argv[0], (has_option(result, 'p', 0)) ? "/bin:/usr/bin:/sbin:/usr/sbin" : NULL);
-				if (!cmd) {
-					// not found
-				}
-				char **env = variable_to_array(shell.env);
-				execve(cmd, result->argv, env);
-				free_argv_original(result);
-				array_free(env);
-				free_options(result);
-				exit_error(E_EXECVE_FAIL, 1, cmd, NULL, EE_FREE_VAL1, EE_EXIT);
-			}
-		}
-
-		return (free_options(result), ret);
+		return (free_options(result), exit_code);
 	}
-
-#pragma endregion
-
-#pragma region "Information"
-
-	//	-v				Muestra la primera ocurrencia solo
-	//		alias		alias [alias]='[value]'
-	//		builtin		[builtin]
-	//		cmd			[cmd_path]
-	//		no_valid	NOTHING
-
-	//	-V				Muestra el tipo:							(solo muestra la primera ocurrencia)
-	//		alias		[alias] is aliased to `[value]'
-	//		builtin		[builtin] is a shell builtin
-	//		cmd			[cmd] is [cmd path]							(muestra todas las rutas donde se encuentre, no solo la primera)
-	//		no_valid	42sh: type: [cmd]: not found
-
-	//	-p				Usa un path interno para buscar el comando (/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin)
-
-	//	no_opts			Ejecuta el comando con los argumentos
-
-	//	Exit Status:
-	//		no_opts		Returns exit status of COMMAND
-	//		-vV			failure if COMMAND is not found, but if a command is found even if there are commands not found, returns success
 
 #pragma endregion

@@ -2,6 +2,7 @@
 
 	#include "terminal/terminal.h"
 	#include "terminal/input.h"
+	#include "internal/cleanup.h"
 	#include "internal/shell.h"
 	#include "utils/utils.h"
 	#include "utils/getopt.h"
@@ -195,6 +196,10 @@
 
 #pragma region "Dot"
 
+	static void release_options(void *data) {
+		free_options(data);
+	}
+
 	int bt_dot(int argc, char **argv) {
 		t_long_option long_opts[] = {
 			{"help",	NO_ARGUMENT, 0},
@@ -219,18 +224,29 @@
 
 		if (!result->argc) {
 			dprintf(STDERR_FILENO, "%s: %s: filename argument required\n%s: usage: %s\n", prefix, argv[0], argv[0], syntax);
+			shell.builtin_failed = 1;
 			return (free_options(result), 2);
 		}
 
-		char	*path = find_source_file(result->argv[0]);
-		int		ret = 1;
+		char		*path = find_source_file(result->argv[0]);
+		int			ret = 1;
+		t_cleanup	cleanup_path;
+		t_cleanup	cleanup_options;
 
+		// Las órdenes del fichero pueden no volver, como un exit: la ruta y las opciones se apuntan
+		cleanup_push(&cleanup_options, release_options, result);
+		cleanup_push(&cleanup_path, free, path);
 		if (path) ret = run_file(path, SOURCE_FILE);
+		cleanup_pop(&cleanup_path);
+		cleanup_pop(&cleanup_options);
 		if (ret == -1) {
 			int error = errno;
 			ret = 1;
-			if (error == EISDIR)	dprintf(STDERR_FILENO, "%s: %s: %s: is a directory\n", prefix, argv[0], path);
-			else					dprintf(STDERR_FILENO, "%s: %s: %s\n", prefix, path, strerror(error));
+			// En modo POSIX, un fichero que no existe termina un shell no interactivo
+			if (error == EISDIR)							dprintf(STDERR_FILENO, "%s: %s: %s: is a directory\n", prefix, argv[0], path);
+			else if (error == ENOENT && shell.options.posix)	dprintf(STDERR_FILENO, "%s: %s: %s: file not found\n", prefix, argv[0], result->argv[0]);
+			else											dprintf(STDERR_FILENO, "%s: %s: %s\n", prefix, path, strerror(error));
+			if (error == ENOENT && shell.options.posix) shell.builtin_failed = 1;
 		}
 
 		free(path);

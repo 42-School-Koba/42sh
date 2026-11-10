@@ -7,6 +7,7 @@
 	#include "terminal/readinput/readinput.h"
 	#include "executor/executor.h"
 	#include "parser/parser.h"
+	#include "internal/cleanup.h"
 	#include "internal/shell.h"
 	#include "utils/utils.h"
 
@@ -158,7 +159,14 @@
 			shell.lineno = node->line;
 			if (getenv("SH42_DEBUG_AST")) node_dump(node);
 			if (shell.options.noexec && shell.mode != MD_INTERACTIVE) return;
-			execute_node(node);
+			execute(node);
+
+			// Un error que descarta la orden, como una asignación a una variable de solo lectura,
+			// corta hasta aquí: la siguiente se ejecuta, también dentro de un eval o de un .
+			if (shell.discard == DISCARD_COMMAND) {
+				shell.discard = DISCARD_NONE;
+				shell.exit_code = 1;
+			}
 		}
 
 	#pragma endregion
@@ -173,8 +181,18 @@
 				t_parse_status	status = parser_next(parser, &node);
 
 				if (status == PARSE_ERROR)	shell.exit_code = 2;
+				// En modo POSIX, un error de sintaxis en eval termina un shell no interactivo
+				if (status == PARSE_ERROR && parser->source == SOURCE_EVAL) shell.builtin_failed = 1;
 				if (status != PARSE_OK)		return;
 				run_node(node);
+
+				// shift 1 2 o exit 1 2 vuelven a la entrada principal: dejan un eval o un . a medias,
+				// y terminan la cadena de -c. En un script se sigue con la orden siguiente
+				if (shell.discard == DISCARD_TOP) {
+					shell.exit_code = 1;
+					if (parser->outer || parser->source == SOURCE_ARGUMENT) return;
+					shell.discard = DISCARD_NONE;
+				}
 			}
 		}
 
@@ -221,27 +239,27 @@
 
 		// Punto de entrada de los scripts, de stdin con path a NULL y de . y source.
 		// Devuelve el código de salida de la última orden, o -1 si no se puede abrir
+		// La fuente va en la pila de C: un hijo que sale en mitad del fichero no tiene nada que
+		// liberar. El descriptor se cierra en execve
 		int run_file(const char *path, t_input_source source) {
-			t_file_source	*file_source = calloc(1, sizeof(t_file_source));
+			t_file_source	file_source;
 			struct stat		info;
 
-			if (!file_source) return (-1);
-			file_source->fd = STDIN_FILENO;
-			if (path) file_source->fd = open(path, O_RDONLY | O_CLOEXEC);
-			if (file_source->fd < 0) return (free(file_source), -1);
-			if (path && !fstat(file_source->fd, &info) && S_ISDIR(info.st_mode)) {
-				close(file_source->fd);
-				free(file_source);
+			memset(&file_source, 0, sizeof(file_source));
+			file_source.fd = STDIN_FILENO;
+			if (path) file_source.fd = open(path, O_RDONLY | O_CLOEXEC);
+			if (file_source.fd < 0) return (-1);
+			if (path && !fstat(file_source.fd, &info) && S_ISDIR(info.st_mode)) {
+				close(file_source.fd);
 				errno = EISDIR;
 				return (-1);
 			}
-			file_source->seekable = (lseek(file_source->fd, 0, SEEK_CUR) != -1);
+			file_source.seekable = (lseek(file_source.fd, 0, SEEK_CUR) != -1);
 
 			shell.exit_code = 0;
-			run_source(read_file_line, file_source, source, path, 1);
+			run_source(read_file_line, &file_source, source, path, 1);
 
-			if (path) close(file_source->fd);
-			free(file_source);
+			if (path) close(file_source.fd);
 			return (shell.exit_code);
 		}
 
@@ -305,6 +323,10 @@
 
 	#pragma region "Input"
 
+		static void release_entry(void *data) {
+			text_free(data);
+		}
+
 		// Lee una entrada con PS1 y ejecuta sus órdenes. Devuelve 1 si hay que salir
 		int interactive_input(void) {
 			prompt_set(PS1, NULL);
@@ -320,9 +342,13 @@
 
 			t_interactive_source	source = {0};
 			t_text					entry = {0};
+			t_cleanup				entry_cleanup;
 			t_parser				parser;
 			t_node					*node = NULL;
 			t_parse_status			status;
+
+			// La entrada del historial vive mientras se ejecutan las órdenes de la línea
+			cleanup_push(&entry_cleanup, release_entry, &entry);
 
 			parser_init(&parser, with_newline(input), read_interactive_line, &source, SOURCE_INTERACTIVE, NULL);
 			parser.lexer.line = g_session_line;
@@ -337,6 +363,10 @@
 				if (status != PARSE_OK) break;
 
 				run_node(node);
+				if (shell.discard == DISCARD_TOP) {
+					shell.discard = DISCARD_NONE;
+					shell.exit_code = 1;
+				}
 				if (shell.exit || !parser_has_input(&parser)) break;
 			}
 
@@ -344,6 +374,7 @@
 			int interrupted = (terminal.signal == SIGINT);
 			g_session_line = parser.lexer.line + interrupted;
 			parser_free(&parser);
+			cleanup_pop(&entry_cleanup);
 			text_free(&entry);
 
 			if (status != PARSE_ERROR) return (0);

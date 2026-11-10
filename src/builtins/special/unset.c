@@ -12,7 +12,7 @@
 
 		int bt_unset_help(int format, int no_print) {
 			char *name = "unset";
-			char *syntax = "unset [-f] [-v] [name ...]";
+			char *syntax = "unset [-f] [-v] [-n] [name ...]";
 			char *description = "Unset values and attributes of shell variables.";
 			char *msg =
 			"    For each NAME, remove the corresponding variable.\n\n"
@@ -93,7 +93,8 @@
 
 		t_var *var = variable_get(shell.env, arg, 1);
 		if (var && var->flags & VAR_READONLY) {
-			return (exit_error(E_VAR_READONLY, 1, "unset: cannot unset", NULL, EE_FREE_NONE, EE_RETURN));
+			error_print("unset: %s: cannot unset: readonly variable", arg);
+			return (1);
 		} else variable_unset(shell.env, arg, 1);
 
 		return (0);
@@ -116,7 +117,7 @@
 			{NULL, 0, 0}
 		};
 
-		t_parse_result *result = parse_options(argc, argv, "vn", NULL, long_opts, "unset [-f] [-v] [name ...]", IGNORE_OFF);
+		t_parse_result *result = parse_options(argc, argv, "vn", NULL, long_opts, "unset [-f] [-v] [-n] [name ...]", IGNORE_OFF);
 		if (!result) return (free_options(result), (shell.error == E_OPT_MAX || shell.error == E_OPT_INVALID) ? 2 : 1);
 
 		if (find_long_option(result, "help"))		return (free_options(result), bt_unset_help(HELP_NORMAL, 0));
@@ -126,7 +127,7 @@
 		int ret = 0;
 
 		if (has_option(result, 'f', 0) && has_option(result, 'v', 0)) {
-			print(STDERR_FILENO, ft_strjoin(shell.name, ": unset: cannot simultaneously unset a function and a variable", J_FREE_NONE), P_FREE_RESET_PRINT);
+			print(STDERR_FILENO, ft_strjoin(error_prefix(), ": unset: cannot simultaneously unset a function and a variable", J_FREE_NONE), P_FREE_RESET_PRINT);
 			return (free_options(result), 1);
 		}
 

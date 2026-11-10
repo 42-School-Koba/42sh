@@ -114,11 +114,13 @@
 		int delete		= has_option(result, 'd', 0);
 		int reusable	= has_option(result, 'l', 0);
 
+		// hash -r sin nombres solo vacía la tabla, como en bash
 		if (clear) hash_clear();
+		if (clear && !result->argc && !location && !pathname && !delete) return (free_options(result), 0);
 
 		if (location) {
 			if (!result->argc) {
-				print(STDERR_FILENO, ft_strjoin(shell.name, ": hash: -t: option requires an argument\n", J_FREE_NONE), P_FREE_RESET);
+				print(STDERR_FILENO, ft_strjoin(error_prefix(), ": hash: -t: option requires an argument\n", J_FREE_NONE), P_FREE_RESET);
 				print(STDERR_FILENO, "hash: usage: hash [-lr] [-p pathname] [-dt] [name ...]\n",                       P_PRINT);
 				ret = 2;
 			} else {
@@ -133,7 +135,7 @@
 
 		if (pathname) {
 			if (!result->argc) {
-				print(STDERR_FILENO, ft_strjoin(shell.name, ": hash: -p: option requires a name\n", J_FREE_NONE), P_FREE_RESET);
+				print(STDERR_FILENO, ft_strjoin(error_prefix(), ": hash: -p: option requires a name\n", J_FREE_NONE), P_FREE_RESET);
 				print(STDERR_FILENO, "hash: usage: hash [-lr] [-p pathname] [-dt] [name ...]\n",                  P_PRINT);
 				ret = 2;
 			} else {
@@ -150,7 +152,7 @@
 			return (free_options(result), ret);
 		} else if (delete) {
 			if (!result->argc) {
-				print(STDERR_FILENO, ft_strjoin(shell.name, ": hash: -d: option requires an argument\n", J_FREE_NONE), P_FREE_RESET);
+				print(STDERR_FILENO, ft_strjoin(error_prefix(), ": hash: -d: option requires an argument\n", J_FREE_NONE), P_FREE_RESET);
 				print(STDERR_FILENO, "hash: usage: hash [-lr] [-p pathname] [-dt] [name ...]\n",                       P_PRINT);
 				ret = 2;
 			} else {
@@ -164,7 +166,8 @@
 		}
 
 		if (!result->argc) {
-			if (hash_print(NULL, reusable, 0)) exit_error(E_HASH_EMPTY, 1, NULL, NULL, EE_FREE_NONE, EE_RETURN);
+			// Como bash, el aviso va a la salida estándar y no es un error
+			if (hash_print(NULL, reusable, 0)) print(STDOUT_FILENO, "hash: hash table empty\n", P_RESET_PRINT);
 		} else {
 			for (int i = 0; i < result->argc; ++i) {
 				if (hash_add(result->argv[i])) {

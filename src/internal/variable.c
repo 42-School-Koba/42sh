@@ -4,6 +4,10 @@
 	#include "terminal/readinput/history.h"
 	#include "internal/shell.h"
 	#include "utils/utils.h"
+
+	#include <stdio.h>
+	#include <sys/stat.h>
+	#include <unistd.h>
 	
 	#define MAX_REFERENCES	100
 
@@ -301,6 +305,7 @@
 					var->next = env->variable[hash];
 					env->variable[hash] = var;
 
+					if (value) specials_set(env, key, value);
 					return (0);
 				}
 
@@ -1332,10 +1337,58 @@
 		if (free_value) free(value);
 	}
 
+	#pragma region "Shell Defaults"
+
+		// PWD como bash: la del entorno si es una ruta absoluta al directorio actual, y si no, la
+		// de getcwd. Siempre exportada
+		static void default_pwd(t_env *env) {
+			const char	*inherited = variable_scalar_get(env, "PWD");
+			struct stat	pwd_info;
+			struct stat	cwd_info;
+
+			if (inherited && inherited[0] == '/' && !stat(inherited, &pwd_info) && !stat(".", &cwd_info)
+				&& pwd_info.st_dev == cwd_info.st_dev && pwd_info.st_ino == cwd_info.st_ino) {
+				variable_scalar_set(env, "PWD", inherited, 0, VAR_EXPORTED, 0);
+				return;
+			}
+
+			char *cwd = getcwd(NULL, 0);
+			if (cwd) variable_scalar_set(env, "PWD", cwd, 0, VAR_EXPORTED, 0);
+			free(cwd);
+		}
+
+		// SHLVL sube uno y se exporta. Un valor que no es un número cuenta como 0
+		static void default_shlvl(t_env *env) {
+			const char	*inherited = variable_scalar_get(env, "SHLVL");
+			long		level = 0;
+			char		*end = NULL;
+
+			if (inherited && *inherited) {
+				level = strtol(inherited, &end, 10);
+				if (*end || level < 0) level = 0;
+			}
+
+			char value[32];
+			snprintf(value, sizeof(value), "%ld", level + 1);
+			variable_scalar_set(env, "SHLVL", value, 0, VAR_EXPORTED, 0);
+		}
+
+		// Lo que bash crea al arrancar si no viene en el entorno: PATH por defecto sin exportar,
+		// OLDPWD exportada y sin valor, y PWD y SHLVL
+		static void shell_defaults(t_env *env) {
+			default_pwd(env);
+			default_shlvl(env);
+			if (!variable_get(env, "PATH", 1))		variable_scalar_set(env, "PATH", "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin", 0, VAR_NONE, 0);
+			if (!variable_get(env, "OLDPWD", 1))	variable_scalar_set(env, "OLDPWD", NULL, 0, VAR_EXPORTED, 0);
+		}
+
+	#pragma endregion
+
 	int variable_initialize(t_env *env, const char **envp) {
 		if (!env) return (0);
 
 		variable_from_array(env, envp);
+		shell_defaults(env);
 
 		// History
 		char *home = get_home();

@@ -174,6 +174,12 @@
 			return (TOKEN_WORD);
 		}
 
+		// Para type y command -v. ]] solo cierra [[, pero bash también la cuenta
+		int lex_is_reserved(const char *word) {
+			if (!word) return (0);
+			return (reserved_lookup(word) != TOKEN_WORD || !strcmp(word, "]]"));
+		}
+
 		// Una palabra reservada solo lo es como primera palabra de un comando, sin asignaciones ni
 		// redirecciones delante. Además, in y do valen como tercera palabra de for, select y case,
 		// cualquiera vale como cuerpo de function nombre, y en los patrones de case solo esac es reservada

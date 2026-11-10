@@ -274,10 +274,10 @@
 							if (hash->name && hash->path) {
 								if (!title) {
 									title = 1;
-									print(STDOUT_FILENO, "hits    command\n", P_JOIN);
+									print(STDOUT_FILENO, "hits\tcommand\n", P_JOIN);
 								}
 								char hit_buf[20];
-								snprintf(hit_buf, sizeof(hit_buf), "%4d    ", hash->hits);
+								snprintf(hit_buf, sizeof(hit_buf), "%4d\t", hash->hits);
 								print(STDOUT_FILENO, hit_buf, P_JOIN);
 								print(STDOUT_FILENO, hash->path, P_JOIN);
 								print(STDOUT_FILENO, "\n", P_JOIN);

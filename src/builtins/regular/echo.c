@@ -85,62 +85,50 @@
 
 	#pragma endregion
 
-	#pragma region "Version"
-
-		static int version() {
-			char *msg =
-				"echo 1.0.\n"
-				"Copyright (C) 2026 Kobayashi Corp ⓒ.\n"
-				"This is free software: you are free to change and redistribute it.\n"
-				"There is NO WARRANTY, to the extent permitted by law.\n\n"
-
-				"Written by "DEVELOPER" ("LOGIN42").\n";
-
-			print(STDOUT_FILENO, msg, P_RESET_PRINT);
-
-			return (0);
-		}
-
-	#pragma endregion
-
 #pragma endregion
 
 #pragma region "Echo"
 
+	// Como en bash, echo no usa getopt: solo son opciones las palabras del principio formadas
+	// por - y letras de -neE. Lo demás, incluidos --, --help y -x, se escribe tal cual
+	static int is_echo_option(const char *arg) {
+		if (arg[0] != '-' || !arg[1]) return (0);
+
+		for (size_t i = 1; arg[i]; ++i)
+			if (!strchr("neE", arg[i])) return (0);
+		return (1);
+	}
+
 	int bt_echo(int argc, char **argv) {
-		t_long_option long_opts[] = {
-			{"help",	NO_ARGUMENT, 0},
-			{"version",	NO_ARGUMENT, 0},
-			{NULL, 0, 0}
-		};
+		int newline = 1;
+		int escapes = 0;
+		int i = 1;
 
-		t_parse_result *result = parse_options(argc, argv, "neE", NULL, long_opts, "echo [-neE] [arg ...]", IGNORE_STRING);
-		if (!result) return (free_options(result), (shell.error == E_OPT_MAX || shell.error == E_OPT_INVALID) ? 2 : 1);
-
-		if (find_long_option(result, "help"))		return (free_options(result), bt_echo_help(HELP_NORMAL, 0));
-		if (find_long_option(result, "version"))	return (free_options(result), version());
-
-
-		int ret = 0;
-
-		int enable_ansi = 0;
-		for (t_opt_value *curr = result->options; curr; curr = curr->next) {
-			if (curr->opt == 'E') enable_ansi = 0;
-			if (curr->opt == 'e') enable_ansi = 1;
+		for (; i < argc && is_echo_option(argv[i]); ++i) {
+			for (size_t j = 1; argv[i][j]; ++j) {
+				if (argv[i][j] == 'n') newline = 0;
+				if (argv[i][j] == 'e') escapes = 1;
+				if (argv[i][j] == 'E') escapes = 0;
+			}
 		}
 
+		// \c corta la salida entera, sin salto de línea
 		print(STDOUT_FILENO, NULL, P_RESET);
-
-		for (int i = 0; i < result->argc; ++i) {
-			if (enable_ansi) ansi_escapes(result->argv[i]);
-			print(STDOUT_FILENO, result->argv[i],               P_JOIN);
-			if (i + 1 < result->argc) print(STDOUT_FILENO, " ", P_JOIN);
+		for (; i < argc; ++i) {
+			int stop = 0;
+			if (escapes) stop = ansi_escapes(argv[i]);
+			print(STDOUT_FILENO, argv[i], P_JOIN);
+			if (stop) {
+				newline = 0;
+				break;
+			}
+			if (i + 1 < argc) print(STDOUT_FILENO, " ", P_JOIN);
 		}
 
-		if (has_option(result, 'n', 0))	print(STDOUT_FILENO, NULL, P_PRINT);
-		else							print(STDOUT_FILENO, "\n", P_PRINT);
+		if (newline)	print(STDOUT_FILENO, "\n", P_PRINT);
+		else			print(STDOUT_FILENO, NULL, P_PRINT);
 
-		return (free_options(result), ret);
+		return (0);
 	}
 
 #pragma endregion
