@@ -110,6 +110,7 @@
 			int	gnu_errfmt;					//	SHOPT		1 = Error messages in standard GNU format				0 = Default format
 			int	xpg_echo;					//	SHOPT		1 = echo expands backslash escapes without -e			0 = Require -e flag
 			int	interactive_comments;		//	O_SET		1 = Allow # comments in interactive commands			0 = No comments
+			int	posix;						//	SET			1 = POSIX mode, like bash --posix						0 = bash behavior
 
 		} t_options;
 
@@ -124,6 +125,7 @@
 	int		option_get(const char *name);
 	const char	*option_name(size_t index, int *type);
 	int		option_get_char(char c);
+	void	options_letters(char *out, size_t size);
 	int		option_print(const char *name, int type, int reusable, int suppress);
 	int		options_print(int type, int reusable, int suppress);
 	void	options_initialize();

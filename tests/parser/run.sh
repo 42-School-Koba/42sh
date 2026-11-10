@@ -2,10 +2,11 @@
 #
 # Runner de tests del parser: compara 42sh con bash caso a caso.
 #
-# Uso:	tests/parser/run.sh [-v] [-k] [fichero.txt...]
+# Uso:	tests/parser/run.sh [-v] [-k] [fichero.txt | directorio...]
 #		-v	muestra las diferencias de los casos que fallan
 #		-k	conserva los directorios temporales de los casos que fallan
-#		Sin ficheros, ejecuta todos los de tests/parser/casos/.
+#		Un directorio ejecuta todos sus .txt. Sin argumentos, los de tests/parser/casos/.
+#		tests/shell/run.sh usa este mismo runner con tests/shell/casos/.
 #
 # Variables:
 #		SH42		binario a probar (por defecto, ./42sh en la raíz del repositorio)
@@ -30,6 +31,10 @@
 #					se escribe en el propio caso, detrás de una línea "@@". No usa bash.
 #		ast			Igual, con el volcado del AST (SH42_DEBUG_AST). Las órdenes se ejecutan,
 #					así que conviene que no escriban en stdout.
+#		mejora		Algo que 42sh hace distinto de bash a propósito (doc/Mejoras.md). No usa
+#					bash: detrás de "@@" va lo esperado, con el formato de las diferencias
+#					de los casos de salida: "rc: N", "--- stdout", "--- stderr" y "--- ficheros",
+#					en texto normal (se compara después de pasar los dos por cat -v).
 #
 # En los modos script, la validez con bash -n no ejecuta nada: un shopt -s extglob
 # no tiene efecto. Esos casos tienen que ser de tipo salida.
@@ -71,8 +76,13 @@
 	fi
 
 	if (($# == 0)); then
-		set -- "$ROOT"/tests/parser/casos/*.txt
+		set -- "$ROOT"/tests/parser/casos
 	fi
+	files=()
+	for arg in "$@"; do
+		if [[ -d "$arg" ]]; then files+=("$arg"/*.txt); else files+=("$arg"); fi
+	done
+	set -- "${files[@]}"
 
 	if [[ -t 1 ]]; then
 		C_OK=$'\e[32m' C_FAIL=$'\e[31m' C_DIM=$'\e[2m' C_NC=$'\e[0m'
@@ -170,7 +180,7 @@
 		mkdir -p "$case_dir/bash" "$case_dir/42sh"
 
 		local expected_dump=""
-		if [[ "$kind" == "tokens" || "$kind" == "ast" ]]; then
+		if [[ "$kind" == "tokens" || "$kind" == "ast" || "$kind" == "mejora" ]]; then
 			expected_dump="${body#*$'\n'@@$'\n'}"
 			[[ "$body" == *$'\n'@@ ]] && expected_dump=""
 			body="${body%%$'\n'@@*}"
@@ -231,16 +241,6 @@
 			return
 		fi
 
-		run_shell "$case_dir/bash" "$mode" run "$BASH_REF"
-		{
-			echo "rc: $(cat "$case_dir/bash.rc")"
-			echo "--- stdout"
-			cat -v "$case_dir/bash.out"
-			echo "--- stderr"
-			sed -e 's/^bash: /42sh: /' "$case_dir/bash.err" | cat -v
-			echo "--- ficheros"
-			dir_snapshot "$case_dir/bash"
-		} > "$case_dir/esperado"
 		{
 			echo "rc: $(cat "$case_dir/42sh.rc")"
 			echo "--- stdout"
@@ -250,7 +250,26 @@
 			echo "--- ficheros"
 			dir_snapshot "$case_dir/42sh"
 		} > "$case_dir/obtenido"
-		if ! diff -u --label bash --label 42sh "$case_dir/esperado" "$case_dir/obtenido" > "$case_dir/diff"; then
+
+		# Una mejora se compara con lo escrito en el caso, no con bash
+		local reference="bash"
+		if [[ "$kind" == "mejora" ]]; then
+			reference="esperado"
+			# Lo esperado se escribe en texto normal; se pasa por cat -v como la salida
+			printf '%s\n' "$expected_dump" | cat -v > "$case_dir/esperado"
+		else
+			run_shell "$case_dir/bash" "$mode" run "$BASH_REF"
+			{
+				echo "rc: $(cat "$case_dir/bash.rc")"
+				echo "--- stdout"
+				cat -v "$case_dir/bash.out"
+				echo "--- stderr"
+				sed -e 's/^bash: /42sh: /' "$case_dir/bash.err" | cat -v
+				echo "--- ficheros"
+				dir_snapshot "$case_dir/bash"
+			} > "$case_dir/esperado"
+		fi
+		if ! diff -u --label "$reference" --label 42sh "$case_dir/esperado" "$case_dir/obtenido" > "$case_dir/diff"; then
 			report fail "$file" "$desc" "salida distinta" "$case_dir"
 			return
 		fi
@@ -276,7 +295,7 @@
 					local kind="" mode="c" gen="" word
 					for word in $spec; do
 						case "$word" in
-							sintaxis|salida|tokens|ast)	kind="$word" ;;
+							sintaxis|salida|tokens|ast|mejora)	kind="$word" ;;
 							c|script|stdin)		mode="$word" ;;
 							gen)				gen=1 ;;
 							*)					echo "$file: cabecera no válida: $header" >&2; exit 2 ;;

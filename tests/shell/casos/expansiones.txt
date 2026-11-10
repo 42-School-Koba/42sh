@@ -1,0 +1,70 @@
+Tilde y formatos de ${} (parte modular de la hoja y ${?} de la obligatoria).
+
+@ salida: ${?}
+false
+echo ${?}
+true
+echo ${?}
+
+@ salida: tilde
+HOME=/casa
+echo ~ ~/x "~" '~' a~
+x=~/y
+echo $x
+
+@ salida: tilde con usuario
+echo ~root
+
+@ salida: :- y -
+unset u; v=; w=valor
+echo "${u:-def} ${v:-def} ${w:-def}"
+echo "${u-def} ${v-def} ${w-def}"
+
+@ salida: := y =
+unset u; v=
+echo "${u:=nuevo} $u"
+echo "${v:=otro} $v"
+
+@ salida: :? con mensaje
+unset u
+echo ${u:?no está definida}
+echo no llega
+
+@ salida: :+ y +
+unset u; v=; w=valor
+echo "[${u:+alt}] [${v:+alt}] [${w:+alt}] [${v+alt}]"
+
+@ salida: longitud
+x=hola; y=
+echo ${#x} ${#y} ${#noexiste}
+
+@ salida: # y ## quitan prefijos
+x=/usr/local/bin/archivo.tar.gz
+echo ${x#*/} ${x##*/}
+
+@ salida: % y %% quitan sufijos
+x=/usr/local/bin/archivo.tar.gz
+echo ${x%.*} ${x%%.*}
+
+@ salida: parámetros especiales
+set -- uno "dos tres" cuatro
+echo $# "$1" "$2"
+printf '[%s]\n' "$@"
+printf '[%s]\n' "$*"
+printf '[%s]\n' $*
+
+@ salida: división en palabras con IFS
+x='  a  b  '
+printf '[%s]\n' $x
+IFS=:
+y='a::b'
+printf '[%s]\n' $y
+
+@ salida: reemplazo y mayúsculas
+x='hola mundo hola'
+echo ${x/hola/adiós} ${x//hola/adiós}
+echo ${x^} ${x^^} ${x,,}
+
+@ salida: subcadenas
+x=abcdef
+echo ${x:2} ${x:1:3} ${x: -2}

@@ -1,0 +1,303 @@
+#pragma region "Includes"
+
+	#include "internal/shell.h"
+	#include "utils/utils.h"
+
+	#include <stdio.h>
+	#include <stdlib.h>
+	#include <string.h>
+	#include <unistd.h>
+
+#pragma endregion
+
+// Argumentos de arranque, como los de bash: opciones de una letra con - y +, -o y -O con
+// su nombre, opciones largas con -- y los operandos que quedan detrás. Las opciones de set
+// se aplican al final, después de los valores por defecto del modo interactivo, para que
+// 42sh +H o 42sh -o vi ganen a esos valores
+
+#pragma region "Variables"
+
+	// Una opción de set o de shopt pedida en la línea de órdenes, pendiente de aplicar
+	typedef struct s_pending_option {
+		char		letter;					// opción de una letra, o 0 si va por nombre
+		const char	*name;					// nombre de -o o -O
+		int			type;					// O_SET o O_SHOPT
+		int			value;
+	} t_pending_option;
+
+	typedef struct s_arguments {
+		int					argc;
+		const char			**argv;
+		int					index;			// argumento que se está leyendo
+		int					use_command;	// -c
+		t_pending_option	*pending;
+		int					pending_count;
+	} t_arguments;
+
+#pragma endregion
+
+#pragma region "Messages"
+
+	#pragma region "Usage"
+
+		static void print_usage(int fd) {
+			char letters[64];
+
+			options_letters(letters, sizeof(letters));
+			dprintf(fd,
+				"Usage:\t%s [GNU long option] [option] ...\n"
+				"\t%s [GNU long option] [option] script-file ...\n"
+				"GNU long options:\n"
+				"\t--help\n"
+				"\t--init-file\n"
+				"\t--login\n"
+				"\t--noediting\n"
+				"\t--noprofile\n"
+				"\t--norc\n"
+				"\t--posix\n"
+				"\t--rcfile\n"
+				"\t--verbose\n"
+				"\t--version\n"
+				"Shell options:\n"
+				"\t-ils or -c command or -O shopt_option\t\t(invocation only)\n"
+				"\t-%s or -o option\n",
+				PROYECTNAME, PROYECTNAME, letters);
+		}
+
+	#pragma endregion
+
+	#pragma region "Version"
+
+		static void print_version(void) {
+			printf(
+				PROYECTNAME ", version " VERSION "\n"
+				"Copyright (C) 2026 Kobayashi Corp ⓒ.\n"
+				"This is free software: you are free to change and redistribute it.\n"
+				"There is NO WARRANTY, to the extent permitted by law.\n\n"
+				"Written by " DEVELOPER " (" LOGIN42 ").\n");
+		}
+
+	#pragma endregion
+
+	#pragma region "Help"
+
+		static void print_help(void) {
+			printf(PROYECTNAME ", version " VERSION "\n");
+			fflush(stdout);
+			print_usage(STDOUT_FILENO);
+			printf(
+				"Type `" PROYECTNAME " -c \"help set\"' for more information about shell options.\n"
+				"Type `" PROYECTNAME " -c help' for more information about shell builtin commands.\n");
+		}
+
+	#pragma endregion
+
+	#pragma region "Exit"
+
+		// Termina el arranque con el código dado. Con un error, después del mensaje va el uso
+		static void finish(t_arguments *arguments, int code, int usage) {
+			if (usage) print_usage(STDERR_FILENO);
+			fflush(stdout);
+			free(arguments->pending);
+			exit_error(E_END, code, NULL, NULL, EE_FREE_NONE, EE_EXIT);
+		}
+
+		// Opción de una letra desconocida. Un carácter multibyte se muestra entero, no su primer byte
+		static void invalid_short_option(t_arguments *arguments, char sign, const char *option) {
+			int length = mblen(option, MB_CUR_MAX);
+
+			if (length < 1) length = 1;
+			dprintf(STDERR_FILENO, "%s: %c%.*s: invalid option\n", PROYECTNAME, sign, length, option);
+			finish(arguments, 2, 1);
+		}
+
+	#pragma endregion
+
+#pragma endregion
+
+#pragma region "Options"
+
+	#pragma region "Pending"
+
+		static void add_pending(t_arguments *arguments, char letter, const char *name, int type, int value) {
+			t_pending_option *option = &arguments->pending[arguments->pending_count++];
+
+			option->letter = letter;
+			option->name = name;
+			option->type = type;
+			option->value = value;
+		}
+
+		static void apply_pending(t_arguments *arguments) {
+			for (int i = 0; i < arguments->pending_count; ++i) {
+				const t_pending_option *option = &arguments->pending[i];
+
+				if (option->letter) {
+					option_set_char(option->letter, option->value);
+				} else if (option_set(option->name, option->value, option->type)) {
+					const char *kind = "option name";
+					if (option->type == O_SHOPT) kind = "shell option name";
+					dprintf(STDERR_FILENO, "%s: %s: invalid %s\n", PROYECTNAME, option->name, kind);
+					finish(arguments, 2, 0);
+				}
+			}
+		}
+
+	#pragma endregion
+
+	#pragma region "Long"
+
+		// Opción larga con un argumento detrás, como --rcfile fichero
+		static const char *long_argument(t_arguments *arguments, const char *option) {
+			if (arguments->index + 1 >= arguments->argc) {
+				dprintf(STDERR_FILENO, "%s: %s: option requires an argument\n", PROYECTNAME, option);
+				finish(arguments, 2, 0);
+			}
+			return (arguments->argv[++arguments->index]);
+		}
+
+		static void long_option(t_arguments *arguments) {
+			const char *option = arguments->argv[arguments->index];
+
+			if (!strcmp(option, "--help"))							{ print_help(); finish(arguments, 0, 0); }
+			else if (!strcmp(option, "--version"))					{ print_version(); finish(arguments, 0, 0); }
+			else if (!strcmp(option, "--login"))					shell.login_shell = shell.options.login_shell = 1;
+			else if (!strcmp(option, "--norc"))						shell.startup.norc = 1;
+			else if (!strcmp(option, "--noprofile"))				shell.startup.noprofile = 1;
+			else if (!strcmp(option, "--rcfile") || !strcmp(option, "--init-file"))
+																	shell.startup.rcfile = long_argument(arguments, option);
+			else if (!strcmp(option, "--posix"))					add_pending(arguments, 0, "posix", O_SET, 1);
+			else if (!strcmp(option, "--verbose"))					add_pending(arguments, 'v', NULL, O_SET, 1);
+			else if (!strcmp(option, "--noediting"))				shell.startup.noediting = 1;
+			else {
+				dprintf(STDERR_FILENO, "%s: %s: invalid option\n", PROYECTNAME, option);
+				finish(arguments, 2, 1);
+			}
+			arguments->index++;
+		}
+
+	#pragma endregion
+
+	#pragma region "Short"
+
+		// -o y -O llevan el nombre en el argumento siguiente. Sin él, -o lista las opciones
+		// de set y +o las escribe como órdenes, igual que set; lo mismo -O y +O con shopt
+		static void named_option(t_arguments *arguments, char letter, int value) {
+			int type = O_SET;
+
+			if (letter == 'O') type = O_SHOPT;
+			if (arguments->index + 1 >= arguments->argc) {
+				options_print(type, !value, 0);
+				return;
+			}
+			add_pending(arguments, 0, arguments->argv[++arguments->index], type, value);
+		}
+
+		static void short_options(t_arguments *arguments) {
+			const char	*cluster = arguments->argv[arguments->index];
+			const char	sign = cluster[0];
+			const int	value = (sign == '-');
+
+			for (const char *option = cluster + 1; *option; ++option) {
+				const char letter = *option;
+
+				if (value && letter == 'c')			arguments->use_command = 1;
+				else if (value && letter == 's')	shell.startup.read_stdin = 1;
+				else if (value && letter == 'i')	shell.startup.interactive = 1;
+				else if (value && letter == 'l')	shell.login_shell = shell.options.login_shell = 1;
+				else if (letter == 'o' || letter == 'O') named_option(arguments, letter, value);
+				else if (option_get_char(letter) != -1)	add_pending(arguments, letter, NULL, O_SET, value);
+				else invalid_short_option(arguments, sign, option);
+			}
+			arguments->index++;
+		}
+
+	#pragma endregion
+
+#pragma endregion
+
+#pragma region "Operands"
+
+	// Lo que queda detrás de las opciones: con -c, la orden, $0 y los parámetros; con un
+	// script, el fichero y los parámetros; con -s o sin operandos, solo los parámetros
+	static void take_operands(t_arguments *arguments) {
+		const char	**operands = arguments->argv + arguments->index;
+		int			count = arguments->argc - arguments->index;
+
+		if (arguments->use_command) {
+			if (!count) {
+				free(arguments->pending);
+				exit_error(E_START_ARGS, 2, "-c", NULL, EE_FREE_NONE, EE_EXIT);
+			}
+			shell.startup.command = operands[0];
+			operands++;
+			count--;
+			if (count) {
+				shell.env->argv0 = operands[0];
+				shell.message_name = operands[0];
+				operands++;
+				count--;
+			}
+		} else if (!shell.startup.read_stdin && count) {
+			shell.startup.script = operands[0];
+			shell.env->argv0 = operands[0];
+			operands++;
+			count--;
+		}
+		positional_params_set(shell.env, count, (char **)operands);
+	}
+
+#pragma endregion
+
+#pragma region "Mode"
+
+	// Interactivo si no hay orden ni script y stdin y stderr son terminales, o con -i
+	static void choose_mode(void) {
+		if (shell.startup.command)		shell.mode = MD_ARGUMENT;
+		else if (shell.startup.script)	shell.mode = MD_FILE;
+		else if (shell.startup.interactive || (isatty(STDIN_FILENO) && isatty(STDERR_FILENO)))
+										shell.mode = MD_INTERACTIVE;
+		else							shell.mode = MD_STDIN;
+
+		if (shell.mode != MD_INTERACTIVE) return;
+		option_set("history", 1, O_SET);
+		option_set("histexpand", 1, O_SET);
+		option_set("expand_aliases", 1, O_SHOPT);
+	}
+
+#pragma endregion
+
+#pragma region "Parse"
+
+	// Lee los argumentos de arranque, elige el modo y deja los parámetros posicionales.
+	// Con --help, --version o un error, termina el shell
+	int startup_parse(int argc, const char **argv) {
+		t_arguments arguments = { argc, argv, 1, 0, NULL, 0 };
+
+		shell.message_name = shell.name;
+		arguments.pending = calloc(argc + 1, sizeof(t_pending_option));
+		if (!arguments.pending) exit_error(E_NO_MEMORY, 1, NULL, NULL, EE_FREE_NONE, EE_EXIT);
+
+		while (arguments.index < argc) {
+			const char *argument = argv[arguments.index];
+
+			if (!strcmp(argument, "--") || !strcmp(argument, "-")) {
+				arguments.index++;
+				break;
+			}
+			if (argument[0] == '-' && argument[1] == '-')				long_option(&arguments);
+			else if ((argument[0] == '-' || argument[0] == '+') && argument[1])	short_options(&arguments);
+			else break;
+		}
+
+		take_operands(&arguments);
+		choose_mode();
+		apply_pending(&arguments);
+		free(arguments.pending);
+
+		// Sin edición, el editor usa el modo tonto. emacs y vi van acoplados en option_set
+		if (shell.startup.noediting) shell.options.emacs = shell.options.vi = 0;
+		return (0);
+	}
+
+#pragma endregion

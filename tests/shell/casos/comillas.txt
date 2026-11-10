@@ -1,0 +1,31 @@
+Inhibidores: comillas dobles, simples y barra invertida (parte modular de la hoja).
+
+@ salida: barra invertida al final de la línea
+echo foo\
+bar
+
+@ salida: barras dentro de comillas dobles
+echo "\\'abcd\\'"
+
+@ salida: comilla simple escapada
+echo \'
+
+@ salida: comillas simples no expanden
+x=valor
+echo '$x ${x} $(echo no) `echo no` \n'
+
+@ salida: comillas dobles expanden solo $ ` y \
+x=valor
+echo "$x ${x} \$x \`no\` \\ \a '$x'"
+
+@ salida: comillas pegadas forman una palabra
+printf '[%s]\n' "uno"'dos'tres "" ''
+
+@ salida: $'...' interpreta escapes
+printf '[%s]\n' $'a\tb' $'\x41\101' $'\'comilla\''
+
+@ salida: barra invertida fuera de comillas
+printf '[%s]\n' \a\b \\ \  a\ b
+
+@ salida: comillas dobles dentro de una sustitución
+echo "$(echo "dentro $(echo "más dentro")")"

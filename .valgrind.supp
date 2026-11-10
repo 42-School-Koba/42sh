@@ -118,3 +118,17 @@
    ...
    fun:_dl_init
 }
+{
+   <programas-del-sistema>
+   Memcheck:Leak
+   ...
+   obj:/usr/bin/*
+   ...
+}
+{
+   <programas-del-sistema-sbin>
+   Memcheck:Leak
+   ...
+   obj:/usr/sbin/*
+   ...
+}

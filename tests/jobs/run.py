@@ -1,0 +1,259 @@
+"""Tests de control de trabajos y señales en un terminal emulado.
+
+Uso:	tests/editor/venv/bin/python tests/jobs/run.py [-v] [nombre...]
+		Sin nombres, ejecuta todos los tests.
+
+Variables:
+		SH42	binario a probar (por defecto, ./42sh en la raíz del repositorio)
+
+Usa el emulador de terminal de los tests del editor (tests/editor/term.py), con su entorno
+virtual. No compara con bash, porque la pantalla tiene PID y tiempos: cada test busca los
+mensajes de bash, como "[1]+  Stopped", y comprueba que el shell sigue respondiendo.
+
+Los procesos de los tests llevan duraciones únicas (sleep 4242...) para poder comprobar al
+final que no queda ninguno vivo.
+"""
+
+import os
+import re
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+
+ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+sys.path.insert(0, os.path.join(ROOT, "tests", "editor"))
+from term import Term  # noqa: E402
+
+SH42 = os.path.abspath(os.environ.get("SH42", os.path.join(ROOT, "42sh")))
+
+# Duraciones de sleep reservadas para estos tests
+MARKS = ("4242", "4243", "4244", "4245")
+
+#pragma region "Utilidades"
+
+
+def start(home, cols=100, rows=30):
+	term = Term([SH42], cols, rows, home)
+	term.pump(quiet=0.6)
+	return term
+
+
+def screen(term):
+	return [line.rstrip() for line in term.lines()]
+
+
+def has_line(term, pattern):
+	"""Alguna línea de la pantalla cumple la expresión regular."""
+	return any(re.search(pattern, line) for line in screen(term))
+
+
+def alive_and_responds(term):
+	"""El shell sigue vivo y ejecuta una orden nueva."""
+	term.action("\x15echo responde\r", quiet=0.5)
+	return term.poll() is None and "responde" in screen(term)
+
+
+def leftover_processes():
+	"""Procesos de los tests que siguen vivos."""
+	result = subprocess.run(["ps", "-eo", "pid,args"], capture_output=True, text=True)
+	return [line.strip() for line in result.stdout.splitlines() if any(f"sleep {mark}" in line for mark in MARKS)]
+
+
+def kill_leftovers():
+	for line in leftover_processes():
+		try:
+			os.kill(int(line.split()[0]), signal.SIGKILL)
+		except (ProcessLookupError, ValueError):
+			pass
+
+
+def finish(term, ok, detail):
+	"""Cierra el shell y devuelve el resultado del test."""
+	term.close(keys="\x15exit\rexit\r", wait=3.0)
+	return ok, detail
+
+
+#pragma endregion
+
+#pragma region "Señales"
+
+
+def test_ctrl_c_prompt_vacio(home):
+	"""Ctrl+C en un prompt vacío deja otro prompt vacío."""
+	term = start(home)
+	term.action("\x03", quiet=0.4)
+	ok = alive_and_responds(term)
+	return finish(term, ok, "" if ok else f"pantalla: {screen(term)}")
+
+
+def test_ctrl_c_en_un_comando(home):
+	"""Ctrl+C termina el comando en primer plano y el shell sigue."""
+	term = start(home)
+	term.action("sleep 4242\r", quiet=0.6)
+	term.action("\x03", quiet=0.6)
+	ok = alive_and_responds(term)
+	return finish(term, ok, "" if ok else f"pantalla: {screen(term)}")
+
+
+def test_ctrl_barra_en_un_comando(home):
+	"""Ctrl+\\ termina cat con el mensaje de SIGQUIT y el shell sigue."""
+	term = start(home)
+	term.action("cat\r", quiet=0.6)
+	term.action("\x1c", quiet=0.6)
+	quit_message = has_line(term, r"Quit")
+	ok = quit_message and alive_and_responds(term)
+	return finish(term, ok, "" if ok else f"pantalla: {screen(term)}")
+
+
+SIGNALS = [
+	("SEGV", r"Segmentation fault"),
+	("BUS", r"Bus error"),
+	("ABRT", r"Aborted"),
+	("FPE", r"Floating point exception"),
+	("ILL", r"Illegal instruction"),
+	("KILL", r"Killed"),
+	("TERM", r"Terminated"),
+	("USR1", r"User defined signal 1"),
+	("HUP", r"Hangup"),
+	("ALRM", r"Alarm clock"),
+]
+
+
+def test_senales_de_los_hijos(home):
+	"""Un hijo que muere por una señal da el mensaje de bash y el shell sigue, también con SIGKILL."""
+	term = start(home, rows=60)
+	missing = []
+	for name, message in SIGNALS:
+		# $$ va entre comillas simples: lo expande sh, no 42sh
+		term.action(f"sh -c 'kill -{name} $$'\r", quiet=0.6)
+		if not has_line(term, message):
+			missing.append(name)
+		term.action("\x0c", quiet=0.3)
+	ok = not missing and alive_and_responds(term)
+	return finish(term, ok, "" if ok else f"sin mensaje: {missing}")
+
+
+#pragma endregion
+
+#pragma region "Trabajos"
+
+
+def test_segundo_plano_y_jobs(home):
+	"""Un trabajo con & muestra [1] y su PID, y jobs lo lista como Running."""
+	term = start(home)
+	term.action("sleep 4242 &\r", quiet=0.6)
+	started = has_line(term, r"^\[1\] \d+$")
+	term.action("jobs\r", quiet=0.6)
+	listed = has_line(term, r"^\[1\]\+  Running +sleep 4242 &$")
+	term.action("kill %1\r", quiet=0.6)
+	ok = started and listed and alive_and_responds(term)
+	return finish(term, ok, "" if ok else f"pantalla: {screen(term)}")
+
+
+def test_ctrl_z_bg_y_fg(home):
+	"""Ctrl+Z detiene el trabajo, bg lo sigue en segundo plano y fg lo trae al primer plano."""
+	term = start(home)
+	term.action("sleep 4243\r", quiet=0.6)
+	term.action("\x1a", quiet=0.6)
+	stopped = has_line(term, r"^\[1\]\+  Stopped +sleep 4243$")
+	term.action("jobs\r", quiet=0.5)
+	term.action("bg\r", quiet=0.5)
+	resumed = has_line(term, r"^\[1\]\+ sleep 4243 &$")
+	term.action("fg\r", quiet=0.6)
+	foreground = has_line(term, r"^sleep 4243$")
+	term.action("\x03", quiet=0.6)
+	ok = stopped and resumed and foreground and alive_and_responds(term)
+	detail = f"detenido={stopped} bg={resumed} fg={foreground}; pantalla: {screen(term)}"
+	return finish(term, ok, "" if ok else detail)
+
+
+def test_varios_detenidos_y_fg(home):
+	"""Tres cat en segundo plano se detienen al leer del terminal y fg los recupera uno a uno."""
+	term = start(home)
+	for _ in range(3):
+		term.action("cat &\r", quiet=0.5)
+	term.action("jobs\r", quiet=0.6)
+	# Los avisos de antes del prompt y la salida de jobs repiten trabajos: cuentan los números
+	stopped = len({match.group(1) for line in screen(term) if (match := re.search(r"^\[(\d)\][+ -]  Stopped +cat( &)?$", line))})
+	recovered = 0
+	for number in (2, 1, 3):
+		term.action(f"fg %{number}\r", quiet=0.6)
+		term.action("hola\r", quiet=0.4)
+		if screen(term).count("hola") >= recovered + 1:
+			recovered += 1
+		term.action("\x04", quiet=0.6)
+	term.action("jobs\r", quiet=0.5)
+	ok = stopped == 3 and recovered == 3 and alive_and_responds(term)
+	return finish(term, ok, "" if ok else f"detenidos={stopped} recuperados={recovered}; pantalla: {screen(term)}")
+
+
+def test_kill_de_un_detenido(home):
+	"""kill %1 termina un trabajo detenido y se avisa con Terminated."""
+	term = start(home)
+	term.action("sleep 4244\r", quiet=0.6)
+	term.action("\x1a", quiet=0.6)
+	term.action("kill %1\r", quiet=0.6)
+	term.action("jobs\r", quiet=0.6)
+	ok = has_line(term, r"Terminated +sleep 4244") and alive_and_responds(term)
+	return finish(term, ok, "" if ok else f"pantalla: {screen(term)}")
+
+
+def test_salir_con_trabajos_detenidos(home):
+	"""Con trabajos detenidos, el primer exit avisa y el segundo sale."""
+	term = start(home)
+	term.action("sleep 4245\r", quiet=0.6)
+	term.action("\x1a", quiet=0.6)
+	term.action("exit\r", quiet=0.6)
+	warned = has_line(term, r"There are stopped jobs\.") and term.poll() is None
+	term.action("exit\r", quiet=1.0)
+	exited = term.poll() is not None
+	ok = warned and exited
+	return finish(term, ok, "" if ok else f"aviso={warned} salió={exited}; pantalla: {screen(term)}")
+
+
+#pragma endregion
+
+#pragma region "Main"
+
+
+def main():
+	args = [arg for arg in sys.argv[1:] if arg != "-v"]
+	verbose = "-v" in sys.argv[1:]
+	if not os.access(SH42, os.X_OK):
+		print(f"run.py: no se encuentra {SH42}; compila con make o define SH42", file=sys.stderr)
+		return 2
+
+	tests = [(name[5:], func) for name, func in globals().items() if name.startswith("test_") and callable(func)]
+	if args:
+		tests = [(name, func) for name, func in tests if name in args]
+
+	passed = 0
+	for name, func in tests:
+		home = tempfile.mkdtemp(prefix="42sh-jobs-")
+		try:
+			ok, detail = func(home)
+		except Exception as error:  # Un test que revienta cuenta como fallo, no detiene el resto.
+			ok, detail = False, f"excepción: {error!r}"
+		finally:
+			shutil.rmtree(home, ignore_errors=True)
+		leftovers = leftover_processes()
+		if leftovers:
+			ok, detail = False, f"quedan procesos: {leftovers}"
+			kill_leftovers()
+		if ok:
+			passed += 1
+			if verbose:
+				print(f"ok    {name}" + (f" ({detail})" if detail else ""))
+		else:
+			print(f"FALLO {name}: {func.__doc__}\n      {detail}")
+
+	print(f"\n{passed}/{len(tests)} tests correctos")
+	return 0 if passed == len(tests) else 1
+
+
+if __name__ == "__main__":
+	sys.exit(main())
+
+#pragma endregion

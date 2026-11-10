@@ -3,8 +3,8 @@
 # Pasa las baterías del parser y del editor con 42sh bajo valgrind, con las opciones
 # del script leaks, y revisa el informe de cada proceso.
 #
-# Uso:	tests/valgrind/run.sh [parser] [editor]
-#		Sin argumentos, ejecuta las dos.
+# Uso:	tests/valgrind/run.sh [parser] [shell] [editor]
+#		Sin argumentos, ejecuta las tres.
 #
 # Variables:
 #		SH42	binario a probar (por defecto, ./42sh en la raíz del repositorio)
@@ -16,6 +16,10 @@
 #
 # Un informe vacío es de un proceso que terminó con SIGKILL, como hacen algunos
 # tests del editor: valgrind no llega a escribir nada y no cuenta como fallo.
+#
+# Con --trace-children, también se vigilan los programas que lanza 42sh. Sus fugas
+# las suprime .valgrind.supp, pero no sus descriptores: un descriptor que 42sh
+# deje abierto al hacer execve aparece en el informe del programa y cuenta como fallo.
 
 #pragma region "Configuración"
 
@@ -34,7 +38,7 @@
 	fi
 
 	if (($# == 0)); then
-		set -- parser editor
+		set -- parser shell editor
 	fi
 
 	if [[ -t 1 ]]; then
@@ -114,6 +118,7 @@
 
 		case "$name" in
 			parser)	SH42="$TMP_ROOT/42sh-$name" TIMEOUT=60 "$ROOT/tests/parser/run.sh" ;;
+			shell)	SH42="$TMP_ROOT/42sh-$name" TIMEOUT=60 "$ROOT/tests/shell/run.sh" ;;
 			editor)	SH42="$TMP_ROOT/42sh-$name" "$ROOT/tests/editor/venv/bin/python" "$ROOT/tests/editor/run.py" ;;
 			*)		echo "run.sh: batería desconocida: $name" >&2; exit 2 ;;
 		esac

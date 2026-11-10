@@ -50,6 +50,7 @@
 	//	---------- MODES -----------
 	int		readline(void);
 	int		vi(void);
+	void	vi_free(void);
 	int		dumb(void);
 
 	//	------- AUTOCOMPLETE -------

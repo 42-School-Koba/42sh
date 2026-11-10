@@ -1,0 +1,40 @@
+Subshells y grupos de comandos (parte modular de la hoja).
+
+@ salida: subshell no cambia el shell
+x=fuera
+(x=dentro; cd /; echo $x)
+echo $x
+
+@ salida: grupo cambia el shell
+x=fuera
+{ x=dentro; echo $x; }
+echo $x
+
+@ salida: redirecciones de un grupo y de un subshell
+{ echo uno; echo dos; } > f
+(echo tres; echo cuatro) >> f
+cat f
+
+@ salida: código de salida de un subshell
+(exit 7)
+echo $?
+(false) || echo falló
+
+@ salida: subshell en un pipe
+(echo b; echo a) | sort
+
+@ salida: grupos anidados
+{ (echo a; { echo b; }); echo c; } | cat -e
+
+@ salida: errores de sintaxis de la hoja
+()
+echo no llega
+
+@ salida: pipe sin comando en un subshell
+(echo a|)
+
+@ salida: ; al principio de un subshell
+(; echo b)
+
+@ salida: subshell vacío dentro de otro
+(echo c; ())

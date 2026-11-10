@@ -1,0 +1,29 @@
+Opciones de arranque. El shell se llama a sí mismo con $0, que en -c es el
+binario de cada shell (bash o 42sh); los mensajes de bash pasan a llevar 42sh.
+
+@ salida: opción no válida
+$0 -z 2>&1 | head -1
+$0 +z 2>&1 | head -1
+$0 --xyz 2>&1 | head -1
+$0 -c
+echo $?
+
+@ salida: -c con $0 y parámetros
+$0 -c 'echo "$0|$1|$2|$#"' nombre a b
+$0 -c 'echo "$#"'
+
+@ salida: script con parámetros
+printf 'echo "$0|$1|$#"\n' > s.sh
+$0 s.sh x y
+$0 -- s.sh z
+$0 -s a b < s.sh
+
+@ salida: opciones de set al arrancar
+$0 -o noclobber -c 'echo uno > f; echo dos > f; cat f'
+$0 +o emacs -o vi -c 'shopt -o vi emacs'
+
+@ salida: -n solo comprueba la sintaxis
+$0 -n -c 'echo no se ejecuta'
+echo $?
+$0 -n -c 'if'
+echo $?

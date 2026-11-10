@@ -41,6 +41,18 @@
 
 	#pragma region "Structures"
 
+		// Lo que piden los argumentos de arranque. Lo rellena startup_parse
+		typedef struct s_startup {
+			const char		*command;				// texto de -c, o NULL
+			const char		*script;				// fichero del script, o NULL
+			int				interactive;			// -i
+			int				read_stdin;				// -s
+			int				norc;					// --norc
+			int				noprofile;				// --noprofile
+			int				noediting;				// --noediting
+			const char		*rcfile;				// --rcfile o --init-file, o NULL
+		} t_startup;
+
 		typedef struct s_env {
 			int				argc;					// $# - Number of positional parameters
 			char			**argv;					// $1, $2, ... - Positional parameters
@@ -78,6 +90,8 @@
 			t_hash			*hash[HASH_SIZE];		// 
 			t_options		options;				// 
 			t_env			*env;					// Pointer to current execution environment
+			t_startup		startup;				// Arguments of the invocation
+			const char		*message_name;			// Name before ": line N" in -c and stdin: "42sh" or the $0 given to -c
 		} t_shell;
 
 	#pragma endregion
@@ -88,6 +102,7 @@
 	
 #pragma region "Methods"
 
-	int	initialize(int argc, const char **argv, const char **envp);
+	int	initialize(const char **argv, const char **envp);
+	int	startup_parse(int argc, const char **argv);
 
 #pragma endregion

@@ -18,7 +18,6 @@
 		char	value[1024];
 	}	t_word;
 
-	static char	*clipboard;
 	static char	*tmp_line;
 
 	static void home();
@@ -552,7 +551,6 @@
 		else if (cursor())			result = 0;
 		else if (print_char())		result = 0;
 
-		if (result && clipboard) free(clipboard);
 		return (result);
 	}
 

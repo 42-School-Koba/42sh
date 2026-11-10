@@ -1,0 +1,55 @@
+Sustitución de comandos, de procesos y expansión aritmética (parte modular de la hoja).
+
+@ salida: $() y backticks
+echo $(echo uno) `echo dos`
+echo "$(printf 'a\nb\n\n\n')"
+
+@ salida: anidadas
+echo $(echo $(echo dentro))
+echo `echo \`echo dentro\``
+
+@ salida: código de salida de la sustitución
+x=$(exit 3)
+echo $?
+
+@ salida: división en palabras del resultado
+printf '[%s]\n' $(echo 'a  b')
+printf '[%s]\n' "$(echo 'a  b')"
+
+@ salida: $(<fichero)
+printf 'uno\ndos\n' > f
+echo "$(<f)"
+
+@ salida: sustitución de procesos de entrada
+diff <(printf 'a\nb\n') <(printf 'a\nc\n')
+echo $?
+
+@ salida: sustitución de procesos de salida
+echo hola > >(cat -e)
+wait
+
+@ salida: aritmética básica
+echo $((1 + 2 * 3)) $(( (1 + 2) * 3 )) $((7 / 2)) $((7 % 3)) $((-7 / 2))
+
+@ salida: incrementos
+i=5
+echo $((i++)) $i $((++i)) $((i--)) $((--i))
+
+@ salida: comparaciones y lógica
+echo $((1 < 2)) $((2 <= 1)) $((3 >= 3)) $((1 > 2)) $((1 == 1)) $((1 != 1)) $((1 && 0)) $((0 || 2))
+
+@ salida: aritmética entre comillas dobles y simples
+echo "$((2 + 2))" '$((2 + 2))'
+
+@ salida: números enormes
+echo $((999999999999999999999999999999999 + 1))
+echo $((9223372036854775807 + 1))
+
+@ salida: división por cero
+echo $((1 / 0))
+echo $?
+
+@ salida: variables en la aritmética
+a=3 b=4
+echo $((a * b)) $(($a + $b)) $((c + 1))
+(( a += 2 )); echo $a

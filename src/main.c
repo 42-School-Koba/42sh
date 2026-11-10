@@ -26,32 +26,15 @@
 	int main(int argc, const char **argv, const char **envp) {
 		// Los anchos de los caracteres del editor salen de wcwidth, que depende del locale
 		setlocale(LC_ALL, "");
-		initialize(argc, argv, envp);
+		initialize(argv, envp);
+		startup_parse(argc, argv);
 
-		// -n delante de -c o del script: solo se comprueba la sintaxis, como bash -n
-		int index = 1;
-		while (index < argc && !strcmp(argv[index], "-n")) {
-			option_set("noexec", 1, O_SET);
-			index++;
-		}
-
-		if (index + 1 == argc && !strcmp(argv[index], "-c")) {
-			exit_error(E_START_ARGS, 2, "-c", NULL, EE_FREE_NONE, EE_EXIT);
-		} else if (index < argc && !strcmp(argv[index], "-c")) {
-			shell.mode = MD_ARGUMENT;
-			read_input((char *)argv[index + 1]);
-		} else if (index < argc) {
-			shell.mode = MD_FILE;
-			read_input((char *)argv[index]);
-		} else if (!isatty(STDIN_FILENO)) {
-			shell.mode = MD_STDIN;
-			read_input(NULL);
-		} else {
-			option_set("history", 1, O_SET);
-			option_set("histexpand", 1, O_SET);
-			option_set("expand_aliases", 1, O_SHOPT);
-			shell.mode = MD_INTERACTIVE;
-			bt_banner(argc, (char **)argv);
+		if (shell.mode == MD_ARGUMENT)		read_input((char *)shell.startup.command);
+		else if (shell.mode == MD_FILE)		read_input((char *)shell.startup.script);
+		else if (shell.mode == MD_STDIN)	read_input(NULL);
+		else {
+			// Con -i y la entrada desde un fichero no hay terminal donde mostrar el banner
+			if (isatty(STDIN_FILENO)) bt_banner(argc, (char **)argv);
 			while (!shell.exit && !read_input(NULL)) ;
 		}
 

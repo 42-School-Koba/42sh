@@ -1,0 +1,36 @@
+Lo que 42sh hace distinto de bash a propósito. Cada caso tiene su entrada en
+doc/Mejoras.md. Lo esperado va detrás de @@, con el formato de las diferencias.
+
+@ mejora: opción no válida con un carácter multibyte
+cd -é
+@@
+rc: 2
+--- stdout
+--- stderr
+42sh: line 1: cd: -é: invalid option
+cd: usage: cd [-L|[-P [-e]]] [dir]
+--- ficheros
+
+@ mejora gen: anidamiento enorme da error de sintaxis en vez de agotar la pila
+printf '$(%.0s' {1..1200}
+@@
+rc: 2
+--- stdout
+--- stderr
+42sh: -c: line 1: syntax error: nesting too deep
+--- ficheros
+
+@ mejora: opción de arranque -o o -O con un nombre que no existe
+$0 -o noexiste -c true
+echo $?
+$0 -O noexiste -c true
+echo $?
+@@
+rc: 0
+--- stdout
+2
+2
+--- stderr
+42sh: noexiste: invalid option name
+42sh: noexiste: invalid shell option name
+--- ficheros

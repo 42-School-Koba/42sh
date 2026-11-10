@@ -613,6 +613,108 @@ def test_pantalla_coincide_vi(home):
 	return screen_matches_buffer(home, vi=True)
 
 
+# Operadores de vi: (texto tras "echo ", teclas en modo comando, línea resultante). Los
+# resultados son los de bash 5.2, salvo cw sobre una palabra con caracteres no ASCII, que en
+# bash solo cambia la primera letra (doc/Mejoras.md). Tras ESC el cursor está en el último
+# carácter; 0 lo lleva a la e de echo
+VI_OPERATORS = [
+	('uno dos tres', '0dw', 'uno dos tres'),
+	('uno dos tres', '0d2w', 'dos tres'),
+	('uno dos tres', '02dw', 'dos tres'),
+	('uno dos tres', '0wdw', 'echo dos tres'),
+	('uno dos tres', '0wwdw', 'echo uno tres'),
+	('uno dos tres', '0de', ' uno dos tres'),
+	('uno dos tres', '0d2e', ' dos tres'),
+	('uno dos tres', 'db', 'echo uno dos s'),
+	('uno dos tres', 'd2b', 'echo uno s'),
+	('uno dos tres', 'dB', 'echo uno dos s'),
+	('uno.dos tres', '0dW', 'uno.dos tres'),
+	('uno.dos tres', '0dw', 'uno.dos tres'),
+	('uno dos tres', 'd0', 's'),
+	('uno dos tres', '0wd$', 'echo '),
+	('uno dos tres', '0wwd^', 'dos tres'),
+	('  uno dos', '$d^', 's'),
+	('uno dos tres', '0d5|', ' uno dos tres'),
+	('uno dos tres', '0fdd|', 'dos tres'),
+	('uno dos tres', '0dfs', ' tres'),
+	('uno dos tres', '0dts', 's tres'),
+	('uno dos tres', 'dFo', 'echo uno ds'),
+	('uno dos tres', 'dTo', 'echo uno dos'),
+	('uno dos tres', '0fod;', 'ech dos tres'),
+	('uno dos tres', '$Fod,', 'echo uno dos tres'),
+	('uno dos tres', '0dl', 'cho uno dos tres'),
+	('uno dos tres', '0d3l', 'o uno dos tres'),
+	('uno dos tres', 'dh', 'echo uno dos trs'),
+	('uno dos tres', 'd2h', 'echo uno dos ts'),
+	('uno dos tres', '0d ', 'cho uno dos tres'),
+	('uno dos tres', 'dd', ''),
+	('uno dos tres', '0cwXX', 'XX uno dos tres'),
+	('uno dos tres', '0c2wXX', 'XX dos tres'),
+	('uno dos tres', '0wcwXX', 'echo XX dos tres'),
+	('uno  dos', '0llcwXX', 'ecXX uno  dos'),
+	('uno dos tres', '0ceXX', 'XX uno dos tres'),
+	('uno dos tres', 'cbXX', 'echo uno dos XXs'),
+	('uno dos tres', 'c0XX', 'XXs'),
+	('uno dos tres', '0wc$XX', 'echo XX'),
+	('uno dos tres', 'ccXX', 'XX'),
+	('uno dos tres', '0wcfsXX', 'echo XX tres'),
+	('uno dos tres', '0ctsXX', 'XXs tres'),
+	('uno dos tres', '0ywP', 'echo echo uno dos tres'),
+	('uno dos tres', '0wyeP', 'echo unouno dos tres'),
+	('uno dos tres', 'ybP', 'echo uno dos tretres'),
+	('uno dos tres', '0y$P', 'echo uno dos tresecho uno dos tres'),
+	('uno dos tres', 'yyP', 'echo uno dos treecho uno dos tress'),
+	('uno dos tres', '0dwP', 'echo uno dos tres'),
+	('uno dos tres', '0dwwp', 'uno decho os tres'),
+	('uno dos tres', '0wy2wP', 'echo uno dos uno dos tres'),
+	('uno dos tres', '0dwu', 'echo uno dos tres'),
+	('uno dos tres', '0cwXX\x1bu', 'echo uno dos tres'),
+	('uno dos tres', '0d\x1bx', 'cho uno dos tres'),
+	('añó ñú dos', '0dw', 'añó ñú dos'),
+	('añó ñú dos', '0de', ' añó ñú dos'),
+	('añó ñú dos', '0dfú', ' dos'),
+	('añó ñú dos', '0wcwXX', 'echo XX ñú dos'),
+	('a', 'dw', 'echo '),
+	('a', 'de', 'echo '),
+	('uno', '0dw', 'uno'),
+	('uno ', '0dw', 'uno '),
+	('uno dos', '$dw', 'echo uno do'),
+	('uno dos', '$de', 'echo uno do'),
+	('uno dos tres', '0d9w', ''),
+	('uno dos tres', '0dzx', 'cho uno dos tres'),
+]
+
+
+def test_operadores_vi(home):
+	"""c, d e y con movimientos y contadores en vi dejan la misma línea que bash."""
+	term = start(120, 10, home)
+	term.action("set -o vi\r", quiet=0.3)
+	for index, (text, keys, _) in enumerate(VI_OPERATORS):
+		term.action("echo " + text, quiet=0.1)
+		term.action("\x1b", quiet=0.1)
+		for key in keys:
+			term.action(key, quiet=0.08)
+		# Vuelve al modo comando y marca la línea con su número, que la hace única en el historial
+		term.action("\x1b", quiet=0.1)
+		term.action(f"IZ{index} \x1b", quiet=0.1)
+		term.action("\r", quiet=0.2)
+	term.close()
+
+	entries = {}
+	for entry in history_lines(home):
+		match = re.match(r"Z(\d+) (.*)$", entry, re.S)
+		if match:
+			entries[int(match.group(1))] = match.group(2)
+	failures = []
+	for index, (text, keys, expected) in enumerate(VI_OPERATORS):
+		got = entries.get(index)
+		if got != expected:
+			failures.append(f"echo {text!r} + {keys!r}: esperado {expected!r}, obtenido {got!r}")
+	if failures:
+		return False, f"{len(failures)} de {len(VI_OPERATORS)}: " + "; ".join(failures[:6])
+	return True, f"{len(VI_OPERATORS)} casos"
+
+
 #pragma endregion
 
 #pragma region "Main"

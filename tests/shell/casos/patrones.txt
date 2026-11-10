@@ -1,0 +1,55 @@
+Pattern matching (globbing) y patrones en case (parte modular de la hoja).
+
+@ salida: asterisco
+touch a.c b.c c.h .oculto.c
+echo *.c
+echo *
+
+@ salida: interrogación
+touch a1 a2 a10 b1
+echo a?
+echo ??
+
+@ salida: corchetes, rangos y negación
+touch a b c d 1 2
+echo [abc]
+echo [a-c]
+echo [!a-c]
+echo [^a-c]
+
+@ salida: clases de caracteres
+touch a B 1 _
+echo [[:alpha:]]
+echo [[:digit:]]
+echo [[:upper:][:digit:]]
+
+@ salida: sin coincidencias queda el patrón
+echo *.noexiste
+echo [z]noexiste
+
+@ salida: elementos escapados y entre comillas
+touch 'a*' ab
+echo a\*
+echo 'a*'
+echo "a"*
+echo a[*]
+
+@ salida: ruta con varios niveles
+mkdir -p x/y z/y
+touch x/y/f z/y/g
+echo */y/*
+
+@ salida: los ocultos solo con punto explícito
+touch .a .b c
+echo .*
+echo *
+
+@ salida: case con patrones
+for w in abc a.c x 9 ''; do
+	case $w in
+		a?c) echo "$w: a?c" ;;
+		[0-9]) echo "$w: dígito" ;;
+		'') echo vacío ;;
+		*) echo "$w: otro" ;;
+	esac
+done

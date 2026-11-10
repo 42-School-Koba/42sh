@@ -7,6 +7,7 @@
 	#include "terminal/readinput/readinput.h"
 	#include "terminal/readinput/termcaps.h"
 	#include "internal/shell.h"
+	#include "parser/lexer.h"
 	#include "utils/utils.h"
 
 #pragma endregion
@@ -228,13 +229,38 @@
 
 	#pragma endregion
 
-	#pragma region "ReadInput"
+	#pragma region "Without Terminal"
 
-		char *readinput(char *prompt) {
-			if (!isatty(STDIN_FILENO)) {
+		// Modo interactivo sin terminal, como 42sh -i < fichero: igual que bash, el prompt va a
+		// stderr sin los marcadores \001 y \002, y la línea se lee sin editor. Byte a byte,
+		// para no quitar a las órdenes siguientes la entrada que les toca
+		static char *read_plain_line(const char *prompt) {
+			t_text	line = {0};
+			char	c;
+			ssize_t	readed;
+
+			for (const char *p = prompt; p && *p; ++p) {
+				if (*p != '\001' && *p != '\002') write(STDERR_FILENO, p, 1);
+			}
+			while ((readed = read(STDIN_FILENO, &c, 1)) != 0) {
+				if (readed < 0 && errno == EINTR) continue;
+				if (readed < 0 || c == '\n') break;
+				text_append(&line, &c, 1);
+			}
+			if (!readed && !line.len) {
 				terminal.input_closed = 1;
 				return (NULL);
 			}
+			if (!line.value) return (ft_strdup(""));
+			return (text_take(&line));
+		}
+
+	#pragma endregion
+
+	#pragma region "ReadInput"
+
+		char *readinput(char *prompt) {
+			if (!isatty(STDIN_FILENO)) return (read_plain_line(prompt));
 			int result = 0;
 			buffer.size = 1024;
 			buffer.position = buffer.length = vi_mode = 0;
@@ -320,11 +346,12 @@
 
 	#pragma region "Free"
 
-		// Libera lo que el editor conserva entre líneas: el pintado y la cola de teclas.
+		// Libera lo que el editor conserva entre líneas: el portapapeles de vi, el pintado y la cola de teclas.
 		// buffer.value no, porque es la línea devuelta y la libera quien la recibe
 		void readinput_free(void) {
 			undo_clear();
 			autocomplete_forget();
+			vi_free();
 			display_free();
 			key_free();
 		}

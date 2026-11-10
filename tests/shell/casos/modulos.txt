@@ -1,0 +1,72 @@
+alias, hash y test (parte modular de la hoja).
+
+@ salida: alias y unalias
+shopt -s expand_aliases
+alias saluda='echo hola'
+alias
+saluda mundo
+unalias saluda
+alias
+echo $?
+
+@ salida: alias con nombres inválidos
+alias '='=x
+echo $?
+alias -=x
+echo $?
+alias /=x
+echo $?
+
+@ salida: unalias de algo que no existe
+unalias noexiste
+echo $?
+
+@ salida: hash registra los comandos
+hash -r
+ls > /dev/null
+hash | sed 's/ .*//' | grep -c 1
+hash -t ls
+
+@ salida: hash -r y hash -d
+ls > /dev/null
+hash -d ls
+hash -t ls
+echo $?
+hash -r
+hash
+
+@ salida: hash con ruta a mano
+hash -p /bin/echo eco
+eco funciona
+
+@ salida: test con ficheros
+touch f; mkdir d; ln -s f l; mkfifo p
+for op in -b -c -d -e -f -L -p -r -S -s -w -x; do
+	for x in f d l p /dev/null noexiste; do
+		test $op $x && echo "$op $x"
+	done
+done
+
+@ salida: test con cadenas y números
+test -z ""; echo $?
+test -n x; echo $?
+test a = a; echo $?
+test a != a; echo $?
+test 3 -eq 3; echo $?
+test 3 -ne 3; echo $?
+test 3 -ge 2; echo $?
+test 3 -lt 2; echo $?
+test 3 -le 3; echo $?
+test ! -e noexiste; echo $?
+test palabra; echo $?
+test ""; echo $?
+test; echo $?
+
+@ salida: test con errores devuelve más de 1
+test zzz -eq; echo $?
+test 1 -eq x; echo $?
+[ 1 = 1; echo $?
+
+@ salida: [ con ]
+[ -d / ] && echo directorio
+[ ! -f / ] && echo no es fichero

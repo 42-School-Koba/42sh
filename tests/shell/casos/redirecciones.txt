@@ -1,0 +1,132 @@
+Redirecciones, pipes, ; y heredocs de la hoja de evaluación (doc/Evaluación.md).
+
+@ salida: redirección de salida
+ls > ls_out /
+cat ls_out
+
+@ salida: redirección de entrada y append
+ls / > ls_out
+< ls_out cat -e >> ls_out
+cat ls_out
+
+@ salida: stdout y stderr en varios ficheros
+echo 1 >out >&2 2>err
+echo 2 >out 2>err
+cat err
+cat out
+
+@ salida: descriptor no estándar
+echo non-standard fd >&4 > dup_fd
+cat <&4 dup_fd
+
+@ salida: descriptor no estándar abierto antes
+exec 4>dup_fd
+echo non-standard fd >&4
+cat dup_fd
+
+@ salida: descriptor inválido
+cat <&4
+
+@ salida: redirección a un descriptor alto
+echo abc >&9 >redir_one_to_all
+cat <&9 redir_one_to_all
+
+@ salida: cerrar stdin
+cat <&- abc
+
+@ salida: orden de las redirecciones, error al terminal
+ls doesnotexist . 2>&1 >/dev/null
+
+@ salida: orden de las redirecciones, todo a /dev/null
+ls doesnotexist . >/dev/null 2>&1
+
+@ salida: &> y &>>
+ls doesnotexist . &> todo
+ls doesnotexist . &>> todo
+cat todo
+
+@ salida: <> abre para lectura y escritura
+echo hola > f
+cat <> f
+
+@ salida: noclobber y >|
+echo uno > f
+set -o noclobber
+echo dos > f
+echo $?
+echo tres >| f
+cat f
+
+@ salida: here-string
+cat <<< 'una línea'
+cat -e <<< "dos palabras"
+
+@ salida: fallo de redirección no ejecuta el comando
+echo no > dir/inexistente/f
+echo $?
+
+@ salida: pipe simple
+touch b a c
+ls | sort -r | cat -e
+
+@ salida: pipe largo con datos fijos
+seq 1000 | head -c 1000 | grep 42 | wc -l | sed -e s/1/Yes/g -e s/0/No/g
+
+@ salida: yes en un pipe termina
+yes | head -3
+
+@ salida: punto y coma
+ls -1; touch test_file; ls -1
+
+@ salida: exit en un pipe no termina el shell
+exit 1 | exit 2 | exit 3; echo "stayin' alive"
+
+@ salida: escribir en stdout cerrado
+echo out >&-; echo out2
+echo out >&- | echo out2
+echo out >&- && echo out2
+echo out >&- || echo out2
+
+@ salida: heredoc básico
+cat << END
+hello world
+and good
+morning!
+END
+
+@ salida: heredoc con delimitador partido
+cat << EO\
+F
+hi
+EOF
+
+@ salida: heredoc con append
+cat > heredoc-append << FIN
+abc
+FIN
+cat -e >> heredoc-append << FIN
+def
+ghi
+FIN
+cat heredoc-append
+
+@ salida: heredoc en un pipe dentro de un subshell
+(cat <<EOF | sort -r | cat -e
+abd
+abc
+abb
+EOF
+)
+
+@ salida: heredoc más grande que una tubería
+seq 30000 > grande
+cat grande | wc -c
+eval "cat <<FIN
+$(cat grande)
+FIN" | wc -c
+
+@ salida: heredoc con <<- quita tabuladores
+cat <<-FIN
+	uno
+		dos
+	FIN

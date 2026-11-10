@@ -137,8 +137,10 @@
 
 		int LLVMFuzzerInitialize(int *argc, char ***argv) {
 			(void)argc;
-			initialize(1, (const char **)*argv, (const char **)environ);
+			initialize((const char **)*argv, (const char **)environ);
+			// Sin startup_parse: el modo y el nombre de los mensajes se ponen a mano
 			shell.mode = MD_ARGUMENT;
+			shell.message_name = shell.name;
 			option_set("noexec", 1, O_SET);
 			prepare_aliases();
 			return (0);

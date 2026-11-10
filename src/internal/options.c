@@ -105,6 +105,7 @@
 		{	"gnu_errfmt",				&shell.options.gnu_errfmt,					O_SHOPT,	0	},
 		{	"xpg_echo",					&shell.options.xpg_echo,					O_SHOPT,	0	},
 		{	"interactive_comments",		&shell.options.interactive_comments,		O_SET,		0	},
+		{	"posix",					&shell.options.posix,						O_SET,		0	},
 		
 		{	NULL,						NULL,										0,			0	}
 	};
@@ -168,6 +169,21 @@
 		}
 
 		return (shell.error = E_SOPT_INVALID, 1);
+	}
+
+#pragma endregion
+
+#pragma region "Letters"
+
+	// Letras de las opciones de set, en el orden de la tabla, para el uso de 42sh --help
+	void options_letters(char *out, size_t size) {
+		size_t len = 0;
+
+		if (!size) return;
+		for (int i = 0; options[i].name && len + 1 < size; ++i) {
+			if (options[i].type == O_SET && options[i].short_opt) out[len++] = options[i].short_opt;
+		}
+		out[len] = '\0';
 	}
 
 #pragma endregion
@@ -444,6 +460,7 @@
 		shell.options.gnu_errfmt				= 0;
 		shell.options.xpg_echo					= 0;
 		shell.options.interactive_comments		= 1;
+		shell.options.posix						= 0;
 	}
 
 #pragma endregion

@@ -54,6 +54,7 @@ SRCS	=	main.c											\
 			internal/options.c								\
 			internal/positional.c							\
 			internal/shell.c								\
+			internal/startup.c							\
 			internal/variable.c								\
 															\
 			terminal/input.c								\
@@ -337,16 +338,20 @@ fuzz:
 # ─────────── #
 
 test: all
-	@tests/parser/run.sh
+	@tests/parser/run.sh; parser=$$?; tests/shell/run.sh && exit $$parser
 
 test_asan: asan
-	@SH42=./$(ASAN_NAME) tests/parser/run.sh
+	@SH42=./$(ASAN_NAME) tests/parser/run.sh; parser=$$?; SH42=./$(ASAN_NAME) tests/shell/run.sh && exit $$parser
 
 # Necesita el entorno virtual: python3 -m venv tests/editor/venv && tests/editor/venv/bin/pip install pyte wcwidth
 test_editor: all
 	@tests/editor/venv/bin/python tests/editor/run.py
 
-# Las dos baterías con 42sh bajo valgrind, con las opciones del script leaks. El editor necesita el entorno virtual
+# Control de trabajos y señales en un terminal emulado. Usa el entorno virtual de los tests del editor
+test_jobs: all
+	@tests/editor/venv/bin/python tests/jobs/run.py
+
+# Las baterías con 42sh bajo valgrind, con las opciones del script leaks. El editor necesita el entorno virtual
 test_valgrind: all
 	@tests/valgrind/run.sh
 
@@ -413,4 +418,4 @@ _progress:
 # ── PHONY ── #
 # ─────────── #
 
-.PHONY: all clean fclean re wipe asan fuzz test test_asan test_editor test_valgrind _show_title _title _hide_cursor _show_cursor _delete_objects _progress
+.PHONY: all clean fclean re wipe asan fuzz test test_asan test_editor test_jobs test_valgrind _show_title _title _hide_cursor _show_cursor _delete_objects _progress

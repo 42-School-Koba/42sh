@@ -1,0 +1,47 @@
+# Mejoras sobre bash
+
+42sh toma bash 5.2 como referencia de compatibilidad: lo que funciona en bash funciona igual en 42sh. Es decir, la misma sintaxis, la misma semántica, la misma salida, los mismos códigos de salida y mensajes de error con el mismo formato. Donde bash se cae, pierde datos o muestra basura, 42sh lo hace mejor. Este documento recoge esas diferencias, una por apartado, con lo que hace cada shell y por qué.
+
+Cada mejora tiene sus casos en `tests/shell/casos/mejoras.txt`. Son de tipo `mejora`: llevan la salida esperada escrita en el propio caso, porque compararlos con bash no tendría sentido.
+
+## Anidamiento sin límite
+
+**bash:** analiza las construcciones anidadas de forma recursiva y sin tope. Con unos miles de `$(`, `"$(`, `[[ (` o de `&&` dentro de `[[ ]]` agota la pila y muere con `SIGSEGV`. Un script malicioso o generado basta para tirar el shell.
+
+**42sh:** el parser y el lexer comparten un contador de anidamiento con tope 1000. Más allá da `syntax error: nesting too deep` y el shell sigue vivo. El tope está medido: el peor caso, `"$(echo "` anidado, gasta la pila hacia los 6700 niveles sin ASan y los 2200 con ASan, así que 1000 deja margen. Además, las cadenas largas de `&&` y `||` no recursan al construirse ni al liberarse.
+
+```
+$ 42sh -c "$(printf '$(%.0s' {1..1200})"
+42sh: -c: line 1: syntax error: nesting too deep
+```
+
+## Caracteres multibyte en las opciones no válidas
+
+**bash:** al rechazar una opción que es un carácter multibyte, solo copia su primer byte, y el mensaje queda con un byte suelto: `cd: -\303: invalid option`.
+
+**42sh:** muestra el carácter entero: `cd: -é: invalid option`.
+
+## Mensajes de las opciones de arranque
+
+**bash:** con `bash -o noexiste`, el mensaje repite el nombre del shell y cita una línea 0 que no existe: `bash: line 0: bash: noexiste: invalid option name`. Lo mismo con `-O`.
+
+**42sh:** `42sh: noexiste: invalid option name` y `42sh: noexiste: invalid shell option name`. El código de salida es 2, como en bash.
+
+## Nombre en los mensajes de -c y de la entrada estándar
+
+**bash:** los errores de `bash -c` y de `bash < fichero` empiezan por `$0`, que es `argv[0]` tal como se escribió al invocarlo. Lanzado como `/usr/bin/bash` o `./bash`, el prefijo cambia: `/usr/bin/bash: line 1: ...`.
+
+**42sh:** usa siempre `42sh`, se invoque como se invoque, para que los mensajes no dependan de la ruta. Si se le da un nombre a `-c` (`42sh -c 'orden' nombre`), usa ese nombre, como bash.
+
+## Palabras con caracteres no ASCII en el modo vi
+
+**bash:** readline clasifica los caracteres de las palabras byte a byte, y lo que no es ASCII no cuenta como letra. En `añó`, la palabra para `w`, `e`, `b`, `cw` y `dw` es solo la `a`: `cw` sobre `añó` deja `XXñó`.
+
+**42sh:** los caracteres no ASCII cuentan como letras, así que `añó` es una sola palabra y `cw` la cambia entera: `XX`. Los movimientos y los operadores avanzan por caracteres, no por bytes.
+
+## Previstas
+
+Están en el plan de trabajo. Se describirán aquí al hacerlas:
+
+- **Historial con varias sesiones abiertas.** bash pierde o intercala entradas cuando varias sesiones escriben el mismo fichero. 42sh escribirá con bloqueo y reemplazo atómico, y mezclará las entradas de todas las sesiones por orden de marca de tiempo.
+- **Recursión de funciones.** Sin `FUNCNEST`, bash muere con `SIGSEGV` ante una recursión infinita. 42sh tendrá un tope propio con el mensaje de bash.

@@ -465,6 +465,42 @@
 
 				#pragma endregion
 
+				#pragma region "Positions"
+
+					// Inicio de la palabra siguiente desde position, que está dentro del buffer
+					static size_t next_word_start(size_t position, int big) {
+						int word = word_class(position, big);
+
+						while (word && position < buffer.length && word_class(position, big) == word) position = next_char(position);
+						while (position < buffer.length && !word_class(position, big)) position = next_char(position);
+						return (position);
+					}
+
+					// Inicio de la palabra anterior desde position, que es mayor que 0
+					static size_t previous_word_start(size_t position, int big) {
+						position = char_prev(position, buffer.value);
+						while (position > 0 && !word_class(position, big)) position = char_prev(position, buffer.value);
+
+						int word = word_class(position, big);
+						while (position > 0 && word_class(char_prev(position, buffer.value), big) == word)
+							position = char_prev(position, buffer.value);
+						return (position);
+					}
+
+					// Último carácter de la palabra siguiente, o buffer.length si no hay más palabras
+					static size_t next_word_end(size_t position, int big) {
+						position = next_char(position);
+						while (position < buffer.length && !word_class(position, big)) position = next_char(position);
+						if (position >= buffer.length) return (buffer.length);
+
+						int word = word_class(position, big);
+						while (next_char(position) < buffer.length && word_class(next_char(position), big) == word)
+							position = next_char(position);
+						return (position);
+					}
+
+				#pragma endregion
+
 				#pragma region "Start Back"				("b, B")
 
 					static void word_start_back(int big) {
@@ -472,16 +508,7 @@
 						if (!vi_mode) number = 1;
 
 						if (buffer.position == 0) { display_beep(); return; }
-						while (number-- && buffer.position > 0) {
-							size_t position = char_prev(buffer.position, buffer.value);
-
-							while (position > 0 && !word_class(position, big)) position = char_prev(position, buffer.value);
-
-							int word = word_class(position, big);
-							while (position > 0 && word_class(char_prev(position, buffer.value), big) == word)
-								position = char_prev(position, buffer.value);
-							buffer.position = position;
-						}
+						while (number-- && buffer.position > 0) buffer.position = previous_word_start(buffer.position, big);
 					}
 
 				#pragma endregion
@@ -495,12 +522,7 @@
 						size_t last = last_position();
 						if (buffer.position >= last) { display_beep(); return; }
 						while (number-- && buffer.position < last) {
-							size_t	position = buffer.position;
-							int		word = word_class(position, big);
-
-							while (word && position < buffer.length && word_class(position, big) == word) position = next_char(position);
-							while (position < buffer.length && !word_class(position, big)) position = next_char(position);
-
+							size_t position = next_word_start(buffer.position, big);
 							if (position > last) position = last;
 							buffer.position = position;
 						}
@@ -517,15 +539,8 @@
 						size_t last = last_position();
 						if (buffer.position >= last) { display_beep(); return; }
 						while (number-- && buffer.position < last) {
-							size_t position = next_char(buffer.position);
-
-							while (position < buffer.length && !word_class(position, big)) position = next_char(position);
+							size_t position = next_word_end(buffer.position, big);
 							if (position >= buffer.length) { buffer.position = last; return; }
-
-							int word = word_class(position, big);
-							while (next_char(position) < buffer.length && word_class(next_char(position), big) == word)
-								position = next_char(position);
-
 							if (position > last) position = last;
 							buffer.position = position;
 						}
@@ -676,64 +691,253 @@
 
 			#pragma endregion
 
-			#pragma region "[N] Delete To"				("c, d")
+		#pragma endregion
 
-				static void n_delete_to() {
+		#pragma region "Operators"						("c, d, y")
 
+			// c, d e y con un movimiento: 0 ^ $ | h l espacio w W e E b B f F t T ; , o el propio
+			// operador para la línea entera (cc, dd, yy). El contador puede ir delante del
+			// operador, delante del movimiento o en los dos sitios, y se multiplican, como en vi.
+			// Lo borrado o copiado va al portapapeles de p y P
+
+			#pragma region "Key"
+
+				// Tecla del movimiento. Ctrl+C no es un movimiento: corta la línea, como en bash
+				static int read_motion_key(char key[7]) {
+					t_key			read;
+					t_key_status	status = key_read(&read, 0);
+
+					if (status == KEY_RESIZE)		terminal.pending_resize = 1;
+					if (status == KEY_INTERRUPT)	terminal.pending_interrupt = 1;
+					free(read.paste);
+					if (status != KEY_OK || !read.len || read.len > 6) return (0);
+					if (read.len == 1 && read.bytes[0] == 3) { terminal.pending_interrupt = 1; return (0); }
+					memset(key, 0, 7);
+					memcpy(key, read.bytes, read.len);
+					return (1);
+				}
+
+			#pragma endregion
+
+			#pragma region "Find Char"
+
+				// Posición de la vez count que aparece c desde from, hacia delante con f y t y hacia
+				// atrás con F y T. -1 si no aparece tantas veces
+				static long find_char(char command, const char *c, size_t from, int count) {
+					size_t length = ft_strlen(c);
+
+					if (!length) return (-1);
+					if (command == 'F' || command == 'T') {
+						for (size_t i = from; i-- > 0;)
+							if (!strncmp(&buffer.value[i], c, length) && !--count) return ((long)i);
+						return (-1);
+					}
+					for (size_t i = next_char(from); i < buffer.length; i = next_char(i))
+						if (!strncmp(&buffer.value[i], c, length) && !--count) return ((long)i);
+					return (-1);
+				}
+
+				// Rango de f, t, F y T: f incluye el carácter encontrado y t se queda antes de él
+				static int find_range(char command, const char *c, int count, size_t *start, size_t *end) {
+					long found = find_char(command, c, buffer.position, count);
+
+					if (found < 0) return (0);
+					if (command == 'f')	*end = found + ft_strlen(c);
+					if (command == 't')	*end = found;
+					if (command == 'F')	*start = found;
+					if (command == 'T')	*start = found + ft_strlen(c);
+					return (1);
+				}
+
+			#pragma endregion
+
+			#pragma region "Words"
+
+				// cw sobre una palabra cambia hasta su final, sin el blanco de detrás, como ce
+				static size_t change_word_end(int count, int big) {
+					size_t position = buffer.position;
+
+					if (next_char(position) < buffer.length && word_class(next_char(position), big) == word_class(position, big))
+						position = next_word_end(position, big);
+					while (--count > 0 && position < buffer.length) position = next_word_end(position, big);
+					if (position >= buffer.length) return (buffer.length);
+					return (next_char(position));
+				}
+
+				static int word_range(char operator, char motion, int count, size_t *start, size_t *end) {
+					const int	big = (motion == 'W' || motion == 'E' || motion == 'B');
+					size_t		position = buffer.position;
+
+					if (motion == 'b' || motion == 'B') {
+						if (!position) return (0);
+						while (count-- && position > 0) position = previous_word_start(position, big);
+						*start = position;
+						return (1);
+					}
+					if (position >= buffer.length) return (0);
+					if ((motion == 'w' || motion == 'W') && operator == 'c' && word_class(position, big)) {
+						*end = change_word_end(count, big);
+						return (1);
+					}
+					if (motion == 'w' || motion == 'W') {
+						while (count-- && position < buffer.length) position = next_word_start(position, big);
+						*end = position;
+						return (1);
+					}
+					// Sin más finales de palabra, e llega al final de la línea, como en readline
+					while (count--) {
+						size_t word_end = next_word_end(position, big);
+						if (word_end >= buffer.length) { position = char_prev(buffer.length, buffer.value); break; }
+						position = word_end;
+					}
+					*end = next_char(position);
+					return (1);
+				}
+
+			#pragma endregion
+
+			#pragma region "Range"
+
+				// Rango [start, end) del movimiento, desde el cursor. 0 si el movimiento no vale
+				static int motion_range(char operator, const char *key, int count, size_t *start, size_t *end, int *whole_line) {
+					const char	motion = key[0];
+					size_t		position = buffer.position;
+
+					*start = *end = position;
+					if (key[1]) return (0);
+					if (motion == operator) {
+						*start = 0;
+						*end = buffer.length;
+						*whole_line = 1;
+						return (1);
+					}
+					if (strchr("wWeEbB", motion)) return (word_range(operator, motion, count, start, end));
+					if (motion == '0')	{ *start = 0; return (position > 0); }
+					if (motion == '$')	{ *end = buffer.length; return (position < buffer.length); }
+					if (motion == 'h') {
+						while (count-- && position > 0) position = char_prev(position, buffer.value);
+						*start = position;
+						return (*start < *end);
+					}
+					if (motion == 'l' || motion == ' ') {
+						while (count-- && position < buffer.length) position = next_char(position);
+						*end = position;
+						return (*start < *end);
+					}
+					if (motion == '^' || motion == '|') {
+						size_t target = 0;
+						if (motion == '^') {
+							while (target < buffer.length && isspace((unsigned char)buffer.value[target])) target = next_char(target);
+						} else {
+							while (--count > 0 && next_char(target) < buffer.length) target = next_char(target);
+						}
+						if (target < position)	*start = target;
+						else					*end = target;
+						return (*start < *end);
+					}
+					if (strchr("fFtT", motion)) {
+						char c[7];
+						if (!read_motion_key(c)) return (0);
+						memcpy(last_char, c, 7);
+						last_cmd = motion;
+						return (find_range(motion, c, count, start, end));
+					}
+					if ((motion == ';' || motion == ',') && last_cmd && last_char[0]) {
+						char command = last_cmd;
+						if (motion == ',' && command == 'f') command = 'F';
+						else if (motion == ',' && command == 'F') command = 'f';
+						else if (motion == ',' && command == 't') command = 'T';
+						else if (motion == ',' && command == 'T') command = 't';
+						return (find_range(command, last_char, count, start, end));
+					}
+					return (0);
+				}
+
+			#pragma endregion
+
+			#pragma region "Apply"
+
+				static void apply_operator(char operator, size_t start, size_t end, int whole_line) {
+					free(clipboard);
+					clipboard = ft_substr(buffer.value, start, end - start);
+
+					if (operator == 'y') {
+						if (!whole_line) buffer.position = start;
+						return;
+					}
+					// c abre el grupo de deshacer antes de borrar: el cambio entero es un solo paso
+					if (operator == 'c') insert_mode(CURSOR);
+					undo_push(0);
+					memmove(&buffer.value[start], &buffer.value[end], buffer.length - end + 1);
+					buffer.length -= end - start;
+					buffer.position = start;
+					if (operator == 'd' && vi_mode == EDIT && buffer.length && buffer.position >= buffer.length)
+						buffer.position = char_prev(buffer.length, buffer.value);
+				}
+
+			#pragma endregion
+
+			#pragma region "Operator"
+
+				static void operator_command(char operator) {
+					int		count = get_n();
+					int		motion_count = 0;
+					int		whole_line = 0;
+					char	key[7];
+					size_t	start, end;
+
+					if (!read_motion_key(key)) return;
+					// El 0 solo es parte del contador si va detrás de otra cifra; solo, es un movimiento
+					while (isdigit((unsigned char)key[0]) && !key[1] && (key[0] != '0' || motion_count)) {
+						if (motion_count < 10000) motion_count = motion_count * 10 + (key[0] - '0');
+						if (!read_motion_key(key)) return;
+					}
+					if (motion_count) count *= motion_count;
+
+					if (!motion_range(operator, key, count, &start, &end, &whole_line)) {
+						// cl o c$ al final de la línea no borran nada, pero entran en inserción
+						if (operator == 'c' && key[0] != 27 && !key[1] && strchr("l $", key[0])) insert_mode(CURSOR);
+						else display_beep();
+						return;
+					}
+					apply_operator(operator, start, end, whole_line);
 				}
 
 			#pragma endregion
 
 		#pragma endregion
 
-		#pragma region "Copy"							("y, Y")
+		#pragma region "Copy"							("Y")
 
-			static void copy(int to_end) {
-				if (to_end) {
-					if (clipboard) free(clipboard);
-					clipboard = ft_strdup(&buffer.value[buffer.position]);
-				}
+			static void copy_to_end() {
+				free(clipboard);
+				clipboard = ft_strdup(&buffer.value[buffer.position]);
 			}
 
 		#pragma endregion
 
 		#pragma region "Paste"							("p, P")
 
-			static void paste(int reverse) {
-				if (!clipboard || !*clipboard) return;
+			// p pega detrás del cursor y P en el cursor. Con contador se pega el texto repetido de
+			// una vez, y el cursor queda en el último carácter pegado, como en vi
+			static void paste(int before) {
+				if (!clipboard || !*clipboard) { display_beep(); return; }
 
+				int		number = get_n();
+				size_t	length = ft_strlen(clipboard);
+				size_t	total = length * number;
+				size_t	position = buffer.position;
+
+				if (!before && buffer.length) position = next_char(position);
 				undo_push(0);
-
-				int number = get_n();
-
-				while (number--) {
-					if (reverse)	arrow_left();
-					else			{ insert_mode(CURSOR); arrow_right(); }
-
-					// Expand buffer if necessary
-					while (buffer.length + ft_strlen(clipboard) >= buffer.size - 1) {
-						buffer.value = realloc(buffer.value, buffer.size * 2);
-						buffer.size *= 2;
-					}
-
-					if (buffer.position < buffer.length) memmove(&buffer.value[buffer.position + ft_strlen(clipboard)], &buffer.value[buffer.position], buffer.length - buffer.position);
-
-					// Insert all bytes of the character into the buffer
-					memcpy(&buffer.value[buffer.position], clipboard, ft_strlen(clipboard));
-
-					buffer.length += ft_strlen(clipboard);
-					buffer.value[buffer.length] = '\0';
-
-					buffer.position += ft_strlen(clipboard);
-
-					if (!reverse) {
-						vi_mode = EDIT;
-						undo_group_end();
-						if (buffer.position) {
-							do { (buffer.position)--; } while (buffer.position > 0 && (buffer.value[buffer.position] & 0xC0) == 0x80);
-						}
-					}
+				while (buffer.length + total + 1 >= buffer.size) {
+					buffer.value = realloc(buffer.value, buffer.size * 2);
+					buffer.size *= 2;
 				}
+				memmove(&buffer.value[position + total], &buffer.value[position], buffer.length - position + 1);
+				for (int i = 0; i < number; ++i) memcpy(&buffer.value[position + i * length], clipboard, length);
+				buffer.length += total;
+				buffer.position = char_prev(position + total, buffer.value);
 			}
 
 		#pragma endregion
@@ -932,19 +1136,19 @@
 					else if (buffer.c == 'I')	{ insert_mode(FIRST);						}	//	Enter insert mode at the beginning of the line
 					else if (buffer.c == 'a')	{ insert_mode(AFTER_CURSOR);				}	//	Enter insert mode after the cursor position
 					else if (buffer.c == 'A')	{ insert_mode(LAST);						}	//	Enter insert mode at the end of the line
-					else if (buffer.c == 'c')	{ insert_mode(CURSOR); n_delete_to();		}	//- [n] Delete up to the specified position and enter insert mode				(0, ^, $ , |, , ;,, fFtTbBeEwW, c)
+					else if (buffer.c == 'c')	{ operator_command('c');					}	//	[n] Delete up to the specified position and enter insert mode				(0, ^, $ , |, , ;,, fFtTbBeEwW, c)
 					else if (buffer.c == 'C')	{ insert_mode(CURSOR); delete_end(1);		}	//	Delete from cursor to the end of the line and enter insert mode
 					else if (buffer.c == 's')	{ insert_mode(CURSOR); n_delete_char();		}	//	[n] Delete the current character and enter insert mode
 					else if (buffer.c == 'S')	{ insert_mode(FIRST);  delete_end(1);		}	//	Delete the entire line and enter insert mode
-					else if (buffer.c == 'd')	{ n_delete_to();							}	//- [n] Delete up to the specified position										(0, ^, $, |, , ;,, fFtTbBeEwW, d)
+					else if (buffer.c == 'd')	{ operator_command('d');					}	//	[n] Delete up to the specified position										(0, ^, $, |, , ;,, fFtTbBeEwW, d)
 					else if (buffer.c == 'D')	{ delete_end(1);							}	//	Delete from cursor to the end of the line
 					else if (buffer.c == 'x')	{ n_delete_char();							}	//	[n] Delete the current character
 					else if (buffer.c == 'X')	{ n_backspace();							}	//	[n] Delete the previous character
 
 					else if (buffer.c == 'r')	{ replacement_char = 1; rep_n = get_n();	}	//	[n] Replace the current character with the specified one
 					else if (buffer.c == 'R')	{ replacement_mode = 1;					}	//	Enter replace mode: allows replacing characters one by one
-					else if (buffer.c == 'y')	{ copy(0);								}	//-	[n] Copy up to the specified position										(0, ^, $, |, , ;,, fFtTbBeEwW, y)
-					else if (buffer.c == 'Y')	{ copy(1);								}	//	Copy from the current position to the end of the line
+					else if (buffer.c == 'y')	{ operator_command('y');					}	//	[n] Copy up to the specified position										(0, ^, $, |, , ;,, fFtTbBeEwW, y)
+					else if (buffer.c == 'Y')	{ copy_to_end();							}	//	Copy from the current position to the end of the line
 					else if (buffer.c == 'p')	{ paste(0);								}	//	[n] Paste copied text after the cursor
 					else if (buffer.c == 'P')	{ paste(1);								}	//	[n] Paste copied text before the cursor
 
@@ -989,6 +1193,18 @@
 
 #pragma endregion
 
+#pragma region "Free"
+
+	// El portapapeles dura toda la sesión, como el kill ring de readline. Se libera al salir
+	void vi_free(void) {
+		free(clipboard);
+		clipboard = NULL;
+		free(tmp_line);
+		tmp_line = NULL;
+	}
+
+#pragma endregion
+
 #pragma region "Vi"
 
 	int vi(void) {
@@ -1001,8 +1217,7 @@
 				else if	(ctrl_c())				result = 1;
 				else if	(enter())				result = 1;
 
-				if (result && clipboard) free(clipboard);
-				return (result);
+					return (result);
 			}
 		}
 
@@ -1022,7 +1237,6 @@
 				}
 			}
 
-			if (result && clipboard) free(clipboard);
 			return (result);
 		} replacement_mode = 0;
 
@@ -1034,7 +1248,6 @@
 		else if (print_char())			result = 0;
 
 		if (result) insert_mode(CURSOR);
-		if (result && clipboard) free(clipboard);
 		if (result && tmp_line) { free(tmp_line); tmp_line = NULL; }
 		return (result);
 	}

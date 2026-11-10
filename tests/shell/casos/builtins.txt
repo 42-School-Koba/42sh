@@ -1,0 +1,156 @@
+Builtins obligatorios (exit, echo, cd y type), operadores lógicos y entorno, de la
+hoja de evaluación (doc/Evaluación.md). La ruta del directorio de trabajo cambia entre
+bash y 42sh, así que los casos de cd solo muestran nombres relativos.
+
+@ salida: exit sin argumentos usa el último código
+echo abc; exit; echo def
+
+@ salida: exit tras un fallo
+false
+exit
+
+@ salida: exit con un número enorme
+exit 999999999999999999999999999999999999999999
+
+@ salida: exit con argumento no numérico
+exit abc
+echo no llega
+
+@ salida: exit con varios argumentos no sale
+exit 1 2 3
+echo ${?}
+
+@ salida: exit 256 y negativos
+(exit 256); echo $?
+(exit -1); echo $?
+
+@ salida: echo con opciones
+echo -n sin salto; echo
+echo -e 'a\tb\nc'
+echo -E 'a\tb'
+echo -nn doble
+echo -x no es opción
+echo -- dos guiones
+
+@ salida: cd con ruta absoluta y relativa
+mkdir -p uno/dos
+cd uno/dos
+basename "$(pwd)"
+cd /tmp
+pwd
+cd /
+pwd
+
+@ salida: cd sin argumentos va a HOME
+cd /tmp
+cd
+touch marca
+ls
+
+@ salida: cd - vuelve al anterior
+cd /tmp
+cd /bin
+cd -
+pwd
+
+@ salida: cd -L y -P con un enlace
+mkdir -p real/sub
+ln -s real/sub enlace
+cd -L enlace; cd -P ..
+basename "$(pwd)"
+cd -L ../enlace; cd -L ..
+basename "$(pwd)"
+
+@ salida: cd con CDPATH
+mkdir -p base/destino
+CDPATH=base cd destino
+basename "$(pwd)"
+
+@ salida: cd a un directorio que no existe
+cd noexiste
+echo $?
+
+@ salida: type de builtins, comandos y palabras reservadas
+type type ls if
+echo $?
+type noexiste
+echo $?
+
+@ salida: type -t y -p
+type -t cd ls if
+type -p ls
+
+@ salida: && muestra los dos
+mkdir d && touch d/f
+ls -l d | wc -l && ls d
+
+@ salida: || con error
+ls doesnotexist || echo "Notice me senpai"
+echo ${?}
+
+@ salida: || sin error
+echo 'No error' || echo 'You cant see me'
+echo ${?}
+
+@ salida: && y || combinados
+false && echo foo || echo bar
+true || echo foo && echo bar
+
+@ salida: asignaciones y asignación temporal
+a=hello b=world; b=42 echo ${a}_${b} && echo ${b}
+
+@ salida: variables en los argumentos
+mkdir dir && touch dir/a
+directory=dir ls_opt=-1
+ls ${ls_opt} ${directory}
+
+@ salida: variable vacía
+echo ${empty}|cat -e
+
+@ salida: set muestra las variables internas
+a=hello b=world
+set | grep -E '^(a|b)='
+
+@ salida: env no ve las variables sin exportar
+a=hello b=world
+env | grep -E '^(a|b)='
+echo rc=$?
+
+@ salida: export
+b=world
+export b
+printenv b
+
+@ salida: variable de un solo uso
+ONESHOT= env | grep ONESHOT
+env | grep ONESHOT
+echo rc=$?
+
+@ salida: unset de variables internas y exportadas
+a=hello; export b=world
+unset a b
+env | grep -E '^(a|b)='
+set | grep -E '^(a|b)='
+echo rc=$?
+
+@ salida: PATH a mano
+unset PATH
+PATH=/bin:/usr/bin
+mkdir testdir
+echo ${?}
+ls -1 | grep testdir
+
+@ salida: sin PATH no se encuentran los comandos
+unset PATH
+ls
+echo $?
+
+@ salida: códigos de retorno
+true; echo ${?}; false; echo ${?}
+
+@ salida: export -p y -n
+export UNO=1
+export -p | grep UNO
+export -n UNO
+env | grep UNO
+echo rc=$?

@@ -1,0 +1,50 @@
+Tests básicos de comandos de la hoja de evaluación (doc/Evaluación.md).
+Los casos usan rutas relativas al directorio de trabajo o del sistema, para que
+bash y 42sh vean lo mismo.
+
+@ salida: blancos y tabuladores entre las palabras
+   	  /bin/echo   -n   uno 	  dos
+echo
+
+@ salida: código de salida inicial
+echo $?
+
+@ salida: opción inexistente en un comando externo
+ls -z ; echo $?
+
+@ salida: opción inexistente en cd
+cd -z ; echo $?
+
+@ salida: comando inexistente
+doesnotexist
+echo ${?}
+
+@ salida: fichero sin permiso de ejecución
+/etc/hosts
+echo ${?}
+
+@ salida: directorio como comando
+/tmp
+echo ${?}
+
+@ salida: comando con ruta absoluta
+mkdir dir && touch dir/a dir/b
+/bin/ls dir
+echo ${?}
+
+@ salida: comando por el PATH
+mkdir dir && touch dir/a dir/b
+ls dir
+echo ${?}
+
+@ salida: opciones juntas y separadas
+mkdir dir && touch dir/a dir/.b
+/bin/ls -aF dir | sort
+/bin/ls -a -F dir | sort
+echo ${?}
+
+@ salida: script sin #! se ejecuta con el propio shell
+printf 'echo desde el script\nexit 3\n' > s
+chmod +x s
+./s
+echo $?
