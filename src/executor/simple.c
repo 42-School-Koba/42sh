@@ -21,6 +21,7 @@
 		char		*path;
 		char		*text;				// la orden escrita, para los mensajes
 		t_saved_var	*saved;				// variables de las asignaciones temporales
+		int			in_place;			// en un hijo que termina con el comando: execve sin otro fork
 		t_cleanup	cleanup;
 	} t_command;
 
@@ -108,6 +109,8 @@
 			error_print("%s: cannot export the environment", argv[0]);
 			return (1);
 		}
+
+		if (command->in_place) run_child(command, argv, redirs);
 
 		pid_t pid = spawn();
 		if (pid < 0) return (1);
@@ -256,6 +259,9 @@
 
 #pragma region "Simple"
 
+	// El siguiente comando simple es lo último que hace este hijo
+	static int g_in_place;
+
 	// Asignaciones, palabras y redirecciones. Devuelve el código de salida
 	int execute_simple(const t_node *node) {
 		t_command	command;
@@ -263,6 +269,8 @@
 
 		shell.lineno = node->line;
 		command_begin(&command);
+		command.in_place = g_in_place;
+		g_in_place = 0;
 		command.argv = words_to_argv(node->simple.words, &command.argc);
 
 		if (command.argc)	exit_code = run_command(&command, node);
@@ -270,6 +278,19 @@
 
 		command_end(&command);
 		return (exit_code);
+	}
+
+#pragma endregion
+
+#pragma region "In Place"
+
+	// En un hijo que termina con este comando, como el de un pipeline o un subshell: un comando
+	// externo sustituye al hijo en vez de crear otro, como en bash. Un builtin se ejecuta y el
+	// hijo sale con su código
+	void execute_simple_in_place(const t_node *node) {
+		g_in_place = 1;
+		shell.exit_code = execute_simple(node);
+		child_exit(shell.exit_code);
 	}
 
 #pragma endregion

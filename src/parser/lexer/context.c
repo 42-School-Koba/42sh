@@ -21,6 +21,7 @@
 		saved->redirect_target = lexer->redirect_target;
 		saved->alias_next = lexer->alias_next;
 		saved->case_pattern = lexer->case_pattern;
+		saved->after_pipe = lexer->after_pipe;
 		saved->recording = lexer->recording;
 		saved->record = lexer->record;
 		saved->capture = lexer->capture;
@@ -34,6 +35,7 @@
 		lexer->redirect_target = 0;
 		lexer->alias_next = 0;
 		lexer->case_pattern = 0;
+		lexer->after_pipe = 0;
 		lexer->recording = 0;
 		memset(&lexer->record, 0, sizeof(t_text));
 		lexer->capture = capture;
@@ -98,6 +100,7 @@
 		lexer->redirect_target = saved->redirect_target;
 		lexer->alias_next = saved->alias_next;
 		lexer->case_pattern = saved->case_pattern;
+		lexer->after_pipe = saved->after_pipe;
 		lexer->recording = saved->recording;
 		lexer->record = saved->record;
 		lexer->capture = saved->capture;

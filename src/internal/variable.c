@@ -1404,6 +1404,7 @@
 		// Shell
 		default_add(env,		"42_SH",			"PATH OF 42SH",					VAR_NONE,					1, 0);		//	Normal var but set value on start always
 		default_add(env,		"42_SUBSHELL",		"0",							VAR_NONE,					1, 0);		//	When modified, update (shell_level with value too) - Increment subshell_level in child when fork() or subshell
+		default_add(env,		"BASH_SUBSHELL",	"0",							VAR_NONE,					1, 0);		//	Lo sube spawn en cada hijo, como bash
 		default_add(env,		"42_VERSION",		VERSION,						VAR_NONE,					1, 0);		//	Normal var but set value on start always
 		default_add(env,		"42_PID",			ft_itoa(shell.pid),				VAR_NONE,					1, 1);		//	Can be modified, but expand dinamic value
 		default_add(env,		"PPID",				ft_itoa(shell.parent_pid),		VAR_INTEGER,				1, 1);		//	Update var when expanded (parent_pid) VAR_READONLY

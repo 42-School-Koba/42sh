@@ -75,7 +75,10 @@
 			else if (!strcmp(name, "#"))	snprintf(number, sizeof(number), "%d", shell.env->argc);
 			else if (!strcmp(name, "-"))	return (parameter_flags(out));
 			else if (!strcmp(name, "@") || !strcmp(name, "*")) return (parameter_all(out));
-			else if (!strcmp(name, "!"))	return;
+			else if (!strcmp(name, "!")) {
+				if (!shell.last_background) return;
+				snprintf(number, sizeof(number), "%d", shell.last_background);
+			}
 			else if (isdigit((unsigned char)name[0])) {
 				long position = atol(name);
 				const char *value = NULL;
@@ -85,7 +88,9 @@
 				if (value) text_append(out, value, strlen(value));
 				return;
 			} else {
+				// Un array sin índice es su elemento 0, como $PIPESTATUS
 				const char *value = variable_scalar_get(shell.env, name);
+				if (!value) value = variable_array_get(shell.env, name, 0);
 				if (value) text_append(out, value, strlen(value));
 				return;
 			}
@@ -229,6 +234,94 @@
 			text_append(&out, word->text, strlen(word->text));
 		}
 
+		return (text_take(&out));
+	}
+
+#pragma endregion
+
+#pragma region "Node Text"
+
+	static void node_text_append(t_text *out, const t_node *node);
+
+	static void append_string(t_text *out, const char *value) {
+		text_append(out, value, strlen(value));
+	}
+
+	static void list_text(t_text *out, const t_node *node) {
+		for (const t_list_item *item = node->list.items; item; item = item->next) {
+			node_text_append(out, item->node);
+			if (item->background)	append_string(out, (item->next) ? " & " : " &");
+			else if (item->next)	append_string(out, "; ");
+		}
+	}
+
+	static void pipeline_text(t_text *out, const t_node *node) {
+		if (node->pipeline.timed)	append_string(out, (node->pipeline.posix) ? "time -p " : "time ");
+		if (node->pipeline.negate)	append_string(out, "! ");
+
+		for (const t_pipe_item *item = node->pipeline.commands; item; item = item->next) {
+			node_text_append(out, item->command);
+			if (item->next) append_string(out, (item->pipe_stderr) ? " |& " : " | ");
+		}
+	}
+
+	// Los compuestos que aún no se ejecutan solo dan su palabra reservada
+	static const char *compound_name(t_node_type type) {
+		switch (type) {
+			case NODE_IF:			return ("if");
+			case NODE_WHILE:		return ("while");
+			case NODE_UNTIL:		return ("until");
+			case NODE_FOR:			return ("for");
+			case NODE_SELECT:		return ("select");
+			case NODE_CASE:			return ("case");
+			case NODE_FUNCTION:		return ("function");
+			case NODE_ARITH:		return ("((");
+			case NODE_ARITH_FOR:	return ("for ((");
+			case NODE_CONDITIONAL:	return ("[[");
+			case NODE_COPROC:		return ("coproc");
+			default:				return ("");
+		}
+	}
+
+	static void node_text_append(t_text *out, const t_node *node) {
+		if (!node) return;
+
+		switch (node->type) {
+			case NODE_SIMPLE: {
+				char *simple = command_text(node);
+				if (simple) append_string(out, simple);
+				free(simple);
+				break;
+			}
+			case NODE_LIST:		list_text(out, node);									break;
+			case NODE_PIPELINE:	pipeline_text(out, node);								break;
+			case NODE_AND:
+			case NODE_OR:
+				node_text_append(out, node->binary.left);
+				append_string(out, (node->type == NODE_AND) ? " && " : " || ");
+				node_text_append(out, node->binary.right);
+				break;
+			case NODE_SUBSHELL:
+				append_string(out, "( ");
+				node_text_append(out, node->compound.body);
+				append_string(out, " )");
+				break;
+			case NODE_GROUP:
+				append_string(out, "{ ");
+				node_text_append(out, node->compound.body);
+				append_string(out, "; }");
+				break;
+			default:			append_string(out, compound_name(node->type));			break;
+		}
+	}
+
+	// El texto de cualquier orden para los mensajes, como make_command_string de bash: los
+	// comandos simples tal como se escribieron y la estructura con los separadores de bash
+	char *node_text(const t_node *node) {
+		t_text out = {0};
+
+		node_text_append(&out, node);
+		if (!out.len) text_append(&out, "", 0);
 		return (text_take(&out));
 	}
 

@@ -214,7 +214,7 @@
 			}
 
 			// Como bash, el modo interactivo guarda el historial antes de desaparecer
-			if (shell.mode == MD_INTERACTIVE && shell.options.history && !shell.subshell_level) history_write(NULL, -1);
+			if (shell.mode == MD_INTERACTIVE && shell.options.history && !shell.is_child) history_write(NULL, -1);
 
 			fflush(stdout);
 			fflush(stderr);

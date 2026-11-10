@@ -144,7 +144,7 @@
 
 	#pragma region "Prefix"
 
-		// time [-p] y !, en cualquier orden y repetidos. Dos ! se anulan, como en bash
+		// time [-p] [--] y !, en cualquier orden y repetidos. Dos ! se anulan, como en bash
 		static void parse_pipeline_prefix(t_parser *parser, t_node *pipeline) {
 			while (1) {
 				t_token_type type = parser_peek_type(parser);
@@ -157,6 +157,12 @@
 					parser_skip(parser);
 					const t_token *option = parser_peek(parser);
 					if (option->type == TOKEN_WORD && !strcmp(option->text, "-p")) {
+						pipeline->pipeline.posix = 1;
+						parser_skip(parser);
+						option = parser_peek(parser);
+					}
+					// Como en bash, time -- también usa el formato de POSIX
+					if (option->type == TOKEN_WORD && !strcmp(option->text, "--")) {
 						pipeline->pipeline.posix = 1;
 						parser_skip(parser);
 					}

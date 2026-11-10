@@ -95,11 +95,14 @@ SRCS	=	main.c											\
 			parser/parser/substitution.c					\
 															\
 			executor/assign.c								\
+			executor/background.c							\
 			executor/execute.c								\
+			executor/pipeline.c								\
 			executor/process.c								\
 			executor/redirect.c								\
 			executor/search.c								\
 			executor/simple.c								\
+			executor/time.c									\
 			executor/words.c									\
 															\
 			expansion/arithmetic.c							\

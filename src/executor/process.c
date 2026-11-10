@@ -23,8 +23,20 @@
 
 #pragma region "Spawn"
 
+	// Un hijo que ejecuta un subshell, un compuesto o algo en segundo plano es un subshell más.
+	// BASH_SUBSHELL y 42_SUBSHELL lo cuentan, como en bash. Un comando simple de un pipeline no
+	void subshell_enter(void) {
+		char level[32];
+
+		shell.subshell_level++;
+		snprintf(level, sizeof(level), "%d", shell.subshell_level);
+		variable_scalar_set(shell.env, "BASH_SUBSHELL", level, 0, VAR_NONE, 0);
+		variable_scalar_set(shell.env, "42_SUBSHELL", level, 0, VAR_NONE, 0);
+	}
+
 	// Todos los hijos salen de aquí. El hijo vuelve a la acción por defecto de las señales que
-	// el shell cambia. El control de trabajos (etapa 4) pondrá aquí el grupo de procesos
+	// el shell cambia y olvida los procesos en segundo plano del padre, que no son suyos: wait
+	// en un subshell no los espera. El control de trabajos (etapa 4) pondrá aquí el grupo de procesos
 	pid_t spawn(void) {
 		fflush(stdout);
 		fflush(stderr);
@@ -37,7 +49,7 @@
 		if (pid) return (pid);
 
 		shell.is_child = 1;
-		shell.subshell_level++;
+		background_clear();
 		signals_default();
 		return (0);
 	}
@@ -56,17 +68,64 @@
 
 #pragma region "Wait"
 
-	#pragma region "Signal Message"
+	#pragma region "Status"
 
-		// Como bash sin control de trabajos. En modo no interactivo, una línea con el pid y la
-		// orden, salvo SIGINT, SIGPIPE y SIGTERM. SIGTERM, y en modo interactivo todas las demás,
-		// solo con el nombre de la señal. Ctrl+C en modo interactivo deja el salto de línea
-		static void signal_message(int status, pid_t pid, const char *command) {
-			const int	sig = WTERMSIG(status);
-			const char	*description = strsignal(sig);
-			const char	*core = "";
+		// Como printable_job_status de bash: Done, Exit N o el nombre de la señal
+		static void status_text(int status, char *out, size_t size) {
+			if (WIFSIGNALED(status))			snprintf(out, size, "%s", strsignal(WTERMSIG(status)));
+			else if (WEXITSTATUS(status))		snprintf(out, size, "Exit %d", WEXITSTATUS(status));
+			else								snprintf(out, size, "Done");
+		}
 
-			if (WCOREDUMP(status)) core = " (core dumped)";
+		// El código de salida de un estado de waitpid: 128+n si lo ha matado una señal
+		int status_code(int status) {
+			if (WIFEXITED(status))		return (WEXITSTATUS(status));
+			if (WIFSIGNALED(status))	return (128 + WTERMSIG(status));
+			return (1);
+		}
+
+	#pragma endregion
+
+	#pragma region "Signal Report"
+
+		// Una línea por proceso, como print_pipeline de bash en formato no interactivo. El
+		// primero lleva el prefijo de los errores y los demás una barra delante de la orden. El
+		// estado de un proceso que acaba igual que el primero no se repite
+		static void report_line(const t_child *child, const t_child *first) {
+			char	status[128];
+			char	*text = NULL;
+
+			status_text(child->status, status, sizeof(status));
+			if (child != first && child->status == first->status) status[0] = '\0';
+
+			int width = (int)strlen(status);
+			if (!width) width = 2;
+			int padding = LONGEST_SIGNAL_DESC - width;
+			if (padding < 0) padding = -padding;
+
+			const char *core = "";
+			if (WIFSIGNALED(child->status) && WCOREDUMP(child->status)) core = "(core dumped) ";
+
+			const char *command = child->text;
+			if (child->node) command = text = node_text(child->node);
+			if (!command) command = "";
+
+			if (child == first)	dprintf(STDERR_FILENO, "%s: %5ld %s%*s%s%s\n", error_prefix(), (long)child->pid, status, padding, "", core, command);
+			else				dprintf(STDERR_FILENO, "     %5ld %s%*s%s| %s\n", (long)child->pid, status, padding, "", core, command);
+			free(text);
+		}
+
+		// Como bash sin control de trabajos. Decide el estado del proceso que da el código de
+		// salida (el último, o con pipefail el último que falla). Si lo ha matado una señal que
+		// no es SIGINT ni SIGPIPE: en modo interactivo o con SIGTERM, solo el nombre de la señal;
+		// si no, la lista de los procesos con su PID, su estado y su orden. Ctrl+C en modo
+		// interactivo deja el salto de línea
+		void signal_report(const t_child *children, int count, int deciding) {
+			const int status = children[deciding].status;
+
+			if (!WIFSIGNALED(status)) return;
+
+			const int sig = WTERMSIG(status);
 			if (sig == SIGPIPE) return;
 			if (sig == SIGINT) {
 				if (shell.mode == MD_INTERACTIVE) write(STDERR_FILENO, "\n", 1);
@@ -74,34 +133,36 @@
 			}
 
 			if (shell.mode == MD_INTERACTIVE || sig == SIGTERM) {
-				dprintf(STDERR_FILENO, "%s%s\n", description, core);
+				const char *core = "";
+				if (WCOREDUMP(status)) core = " (core dumped)";
+				dprintf(STDERR_FILENO, "%s%s\n", strsignal(sig), core);
 				return;
 			}
 
-			int padding = LONGEST_SIGNAL_DESC - (int)strlen(description);
-			if (padding < 0) padding = -padding;
-			if (*core) core = "(core dumped) ";
-			dprintf(STDERR_FILENO, "%s: %5ld %s%*s%s%s\n", error_prefix(), (long)pid, description, padding, "", core, command);
+			for (int i = 0; i < count; ++i)
+				report_line(&children[i], &children[0]);
 		}
 
 	#pragma endregion
 
 	#pragma region "Wait"
 
+		// Espera al hijo y deja su estado. Devuelve -1 si no se puede esperar
+		int wait_status(pid_t pid, int *status) {
+			*status = 0;
+			while (waitpid(pid, status, 0) < 0) {
+				if (errno != EINTR) return (-1);
+			}
+			return (0);
+		}
+
 		// Espera al hijo y devuelve su código de salida, o 128+n si lo ha matado una señal
 		int wait_child(pid_t pid, const char *command) {
-			int status = 0;
+			t_child child = { .pid = pid, .text = command };
 
-			while (waitpid(pid, &status, 0) < 0) {
-				if (errno != EINTR) return (1);
-			}
-
-			if (WIFEXITED(status)) return (WEXITSTATUS(status));
-			if (WIFSIGNALED(status)) {
-				signal_message(status, pid, command);
-				return (128 + WTERMSIG(status));
-			}
-			return (1);
+			if (wait_status(pid, &child.status)) return (1);
+			signal_report(&child, 1, 0);
+			return (status_code(child.status));
 		}
 
 	#pragma endregion

@@ -203,6 +203,8 @@
 			int after_arith_for = (lexer->last_type == TOKEN_ARITH_COMMAND && lexer->before_last_type == TOKEN_FOR);
 			if (after_arith_for && (type == TOKEN_DO || type == TOKEN_LBRACE))	return (type);
 			if (type == TOKEN_IN)					return (TOKEN_WORD);
+			// Como time_command_acceptable de bash: a | time cmd ejecuta el programa time
+			if (type == TOKEN_TIME && lexer->after_pipe)	return (TOKEN_WORD);
 			if (lexer->command_position && !lexer->prefix_seen)	return (type);
 
 			return (TOKEN_WORD);
@@ -245,10 +247,27 @@
 		return (0);
 	}
 
+	// time -p, time -- y time -p --: la palabra siguiente sigue en posición de comando, así que
+	// time -p ! cmd niega y time -- time es otra vez la reservada, como en bash. Se mira cuando
+	// el token ya está en last_type
+	static int is_time_option(const t_lexer *lexer, const t_token *token) {
+		const char *text = plain_text(token);
+
+		if (!text || !lexer->command_position || lexer->prefix_seen) return (0);
+		if (lexer->before_last_type == TOKEN_TIME) return (!strcmp(text, "-p") || !strcmp(text, "--"));
+		if (lexer->third_last_type == TOKEN_TIME && lexer->before_last_type == TOKEN_WORD) return (!strcmp(text, "--"));
+		return (0);
+	}
+
 	// Actualiza lo que puede ser la siguiente palabra a partir del token que se acaba de leer
 	static void update_position(t_lexer *lexer, const t_token *token) {
 		t_token_type type = token->type;
 		int after_case = (type == TOKEN_IN && lexer->before_last_type == TOKEN_CASE);
+
+		// Como en bash, time sigue sin ser reservada tras un salto de línea, pero no tras dos
+		if (type == TOKEN_PIPE || type == TOKEN_PIPE_AMP)			lexer->after_pipe = 1;
+		else if (type == TOKEN_NEWLINE && lexer->after_pipe == 1)	lexer->after_pipe = 2;
+		else														lexer->after_pipe = 0;
 
 		if (type != TOKEN_IO_NUMBER && type != TOKEN_IO_VARNAME) {
 			lexer->third_last_type = lexer->before_last_type;
@@ -259,6 +278,7 @@
 		switch (type) {
 			case TOKEN_WORD:
 				lexer->alias_next = 0;
+				if (is_time_option(lexer, token)) return;
 				if (lexer->redirect_target) {
 					lexer->redirect_target = 0;
 					if (lexer->command_position) lexer->prefix_seen = 1;

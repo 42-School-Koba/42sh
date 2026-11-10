@@ -1,0 +1,175 @@
+Pipelines, subshells y segundo plano (etapa 3): |, |&, PIPESTATUS, pipefail, !, time,
+( ) con sus redirecciones, & con $! y wait sobre PID, y exit en un hijo. Los avisos de
+una muerte por señal llevan el PID, así que se pasan por sed.
+
+@ salida: pipe con builtins y externos
+echo hola | cat -e
+printf 'b\na\n' | sort | cat -n
+echo uno | echo dos
+
+@ salida: |& une stderr antes de las redirecciones del comando
+ls /nope |& cat -e
+ls /nope 2>/dev/null |& cat -e
+{ echo out; echo err >&2; } |& sort
+
+@ salida: PIPESTATUS y el código del último
+false | true; echo $? $PIPESTATUS
+true | false; echo $?
+(exit 4); echo $PIPESTATUS
+{ false; }; echo $PIPESTATUS
+x=1; echo $PIPESTATUS
+! false; echo $? $PIPESTATUS
+
+@ salida: pipefail
+set -o pipefail
+false | true; echo $?
+true | (exit 3) | true; echo $?
+(exit 2) | (exit 3) | true; echo $?
+true | true; echo $?
+set +o pipefail
+false | true; echo $?
+
+@ salida: ! en un pipeline
+! true | false; echo $?
+! false | true; echo $?
+! (exit 3); echo $?
+! exit 4 | cat; echo $?
+
+@ salida: exit en un pipeline o un subshell termina solo el hijo
+exit 1 | exit 2 | exit 3; echo $?
+(exit 7); echo $?
+(echo a; exit 3; echo b); echo $?
+(exit 300); echo $?
+echo a | (exit 3 4); echo $?
+echo sigue
+
+@ salida: subshell con sus redirecciones
+(echo a; echo b >&2) > f 2>&1
+cat f
+(cat) < f
+(echo c) >> f; cat f
+(echo d) < /no/existe; echo $?
+(echo e) > /no/dir/f; echo $?
+
+@ salida: el subshell no cambia el shell
+cd /
+x=fuera
+(cd /tmp; x=dentro; echo $x $PWD)
+echo $x $PWD
+
+@ salida: BASH_SUBSHELL
+echo $BASH_SUBSHELL
+(echo $BASH_SUBSHELL; (echo $BASH_SUBSHELL))
+echo $BASH_SUBSHELL | cat
+{ echo $BASH_SUBSHELL; } | cat
+(echo $BASH_SUBSHELL) | cat
+echo $BASH_SUBSHELL & wait
+
+@ salida: pipes con stdin o stdout cerrados
+exec 0<&-
+echo hola | cat
+exec 1>&-
+echo x | cat
+
+@ salida: los hijos no heredan descriptores del shell
+exec 3>/dev/null
+ls /proc/self/fd | cat
+(ls /proc/self/fd)
+echo a | (ls /proc/self/fd) | cat
+{ ls /proc/self/fd; } 4>/dev/null | cat
+
+@ salida: pipes largos y con mucho texto
+seq 100000 | cat | cat | wc -l
+yes | head -3
+yes | cat | head -2
+
+@ salida: & con $! y wait
+echo "[$!]"
+sh -c 'exit 3' &
+p=$!
+wait $p; echo $?
+wait $p; echo $?
+true &
+[ $! -gt 0 ] && echo pid
+wait; echo $?
+wait $p 2>/dev/null; echo $?
+
+@ salida: & lee de /dev/null salvo que redirija su entrada
+cat &
+wait
+echo hola > f
+cat < f &
+wait
+
+@ salida: errores de wait
+wait 1; echo $?
+wait abc; echo $?
+wait %1; echo $?
+wait -n; echo $?
+wait -- -3; echo $?
+wait -p 1x 3; echo $?
+wait -x; echo $?
+
+@ salida: wait -n y -p
+sleep 0.2 &
+a=$!
+sh -c 'exit 4' &
+b=$!
+wait -n -p v $a $b; echo $?
+[ "$v" = "$b" ] && echo es b
+wait -n; echo $?
+wait -n; echo $?
+wait -p w; echo "$? [$w]"
+
+@ salida: avisos de una muerte por señal en un pipeline
+{ sh -c 'kill -SEGV $$' | cat; echo $?; } 2>&1 | sed -E 's/^bash:/42sh:/; s/(line [0-9]+: )[0-9]+/\1PID/; s/^( +)[0-9]+/\1PID/'
+{ true | sh -c 'kill -KILL $$'; } 2>&1 | sed -E 's/^bash:/42sh:/; s/(line [0-9]+: )[0-9]+/\1PID/; s/^( +)[0-9]+/\1PID/'
+{ sh -c 'kill -KILL $$' | sh -c 'kill -KILL $$'; } 2>&1 | sed -E 's/^bash:/42sh:/; s/(line [0-9]+: )[0-9]+/\1PID/; s/^( +)[0-9]+/\1PID/'
+{ sh -c 'kill -KILL $$' | sh -c 'kill -SEGV $$'; } 2>&1 | sed -E 's/^bash:/42sh:/; s/(line [0-9]+: )[0-9]+/\1PID/; s/^( +)[0-9]+/\1PID/'
+{ cat </dev/null | sh -c 'kill -TERM $$'; } 2>&1
+{ set -o pipefail; sh -c 'kill -KILL $$' | true; } 2>&1 | sed -E 's/^bash:/42sh:/; s/(line [0-9]+: )[0-9]+/\1PID/; s/^( +)[0-9]+/\1PID/'
+
+@ salida: avisos de una muerte por señal en un subshell y en segundo plano
+{ (sh -c 'kill -KILL $$'); } 2>&1 | sed -E 's/^bash:/42sh:/; s/(line [0-9]+: )[0-9]+/\1PID/; s/^( +)[0-9]+/\1PID/'
+{ (true; sh -c 'kill -KILL $$'); } 2>&1 | sed -E 's/^bash:/42sh:/; s/(line [0-9]+: )[0-9]+/\1PID/; s/^( +)[0-9]+/\1PID/'
+{ (false || sh -c 'kill -KILL $$'; echo no); } 2>&1 | sed -E 's/^bash:/42sh:/; s/(line [0-9]+: )[0-9]+/\1PID/; s/^( +)[0-9]+/\1PID/'
+{ sh -c 'kill -KILL $$' & wait $!; echo $?; } 2>&1 | sed -E 's/^bash:/42sh:/; s/(line [0-9]+: )[0-9]+/\1PID/; s/^( +)[0-9]+/\1PID/'
+{ sh -c 'kill -TERM $$' & wait $!; echo $?; } 2>&1
+
+@ salida: time escribe en el stderr del shell
+TIMEFORMAT='t'
+time true
+time echo a 2>/dev/null
+{ time echo b; } 2>/dev/null
+time ! false; echo $?
+time exit 3
+
+@ salida: time -p, time -- y el formato por defecto
+{ time -p true; } 2>&1 | sed 's/[0-9]/N/g'
+{ time -- true; } 2>&1 | sed 's/[0-9]/N/g'
+{ time true; } 2>&1 | sed 's/[0-9]/N/g'
+{ time; } 2>&1 | sed 's/[0-9]/N/g'
+
+@ salida: TIMEFORMAT
+TIMEFORMAT='%%|%0R|%1lR|x%'
+{ time true; } 2>&1 | sed 's/[0-9]/N/g'
+TIMEFORMAT='%5U %lS %P'
+{ time true; } 2>&1 | sed -E 's/[0-9]+/N/g'
+TIMEFORMAT=
+time true
+TIMEFORMAT='a%Xb'
+time true; echo $?
+TIMEFORMAT='%l'
+time true
+
+@ salida: time -p ! y time detrás de un pipe
+TIMEFORMAT=t
+{ time -p ! false; echo $?; } 2>&1 | sed 's/[0-9]/N/g'
+{ time -p time true; } 2>&1 | sed 's/[0-9]/N/g'
+echo x | time -p cat 2>/dev/null
+true | ! time true; echo $?
+
+@ salida: time detrás de un pipe y dos saltos de línea
+echo x |
+
+time cat

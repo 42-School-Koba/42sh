@@ -7,6 +7,7 @@
 	#include "parser/parser.h"
 	#include "internal/cleanup.h"
 	#include "internal/descriptor.h"
+	#include "executor/executor.h"
 	#include "internal/shell.h"
 	#include "utils/utils.h"
 
@@ -147,10 +148,11 @@
 
 	static void free_and_exit() {
 		// Como bash, el modo interactivo guarda el historial al salir
-		if (shell.mode == MD_INTERACTIVE && shell.options.history && !shell.subshell_level) history_write(NULL, -1);
+		if (shell.mode == MD_INTERACTIVE && shell.options.history && !shell.is_child) history_write(NULL, -1);
 
 		print(0, NULL, P_RESET_ALL);
 		cleanup_run_all();
+		background_clear();
 		history_clear();
 		alias_clear();
 		builtin_clear();

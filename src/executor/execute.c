@@ -29,10 +29,14 @@
 
 #pragma region "List"
 
-	// a; b & c. Hasta el control de trabajos (etapa 3), & se ejecuta en primer plano
+	// a; b & c. Después de cada elemento se recogen los procesos en segundo plano que han
+	// terminado, para avisar de los que ha matado una señal
 	static void execute_list(const t_node *node) {
-		for (const t_list_item *item = node->list.items; item && !executor_stopped(); item = item->next)
-			execute(item->node);
+		for (const t_list_item *item = node->list.items; item && !executor_stopped(); item = item->next) {
+			if (item->background)	execute_background(item->node);
+			else					execute(item->node);
+			background_reap();
+		}
 	}
 
 #pragma endregion
@@ -54,25 +58,99 @@
 
 #pragma region "Pipeline"
 
-	// Un solo comando, con ! delante o sin él. Los de varios comandos llegan en la etapa 3.
-	// ! no cambia el código de un exit: ! exit 3 sale con 3, como en bash
+	// [time [-p]] [!] a | b. Un solo comando se ejecuta en el shell, y varios en hijos. time
+	// mide todo el pipeline y escribe en el stderr del shell. ! no cambia el código de un exit:
+	// ! exit 3 sale con 3, como en bash
 	static void execute_pipeline(const t_node *node) {
-		const t_pipe_item *commands = node->pipeline.commands;
+		const t_pipe_item	*commands = node->pipeline.commands;
+		struct timespec		start;
+		struct rusage		self, children;
 
-		if (commands && commands->next) {
-			error_print("pipeline: not implemented yet");
-			shell.exit_code = 2;
-			return;
-		}
+		if (node->pipeline.timed) time_start(&start, &self, &children);
 
 		// ! solo es un pipeline vacío, que acaba bien
 		if (!commands) shell.exit_code = 0;
 		if (node->pipeline.negate) g_ignore_errors++;
-		if (commands) execute(commands->command);
-		if (!node->pipeline.negate) return;
+		if (commands && commands->next)	shell.exit_code = pipeline_run(node);
+		else if (commands)				execute(commands->command);
+		if (node->pipeline.negate) g_ignore_errors--;
 
-		g_ignore_errors--;
-		if (!executor_stopped()) shell.exit_code = !shell.exit_code;
+		if (node->pipeline.timed) time_report(&start, &self, &children, node->pipeline.posix);
+		if (node->pipeline.negate && !executor_stopped()) shell.exit_code = !shell.exit_code;
+	}
+
+#pragma endregion
+
+#pragma region "In Child"
+
+	#pragma region "Only Command"
+
+		// Lo que de verdad hay que ejecutar: una lista de un solo elemento en primer plano es ese
+		// elemento, y un pipeline de un comando sin ! ni time es ese comando
+		static const t_node *only_command(const t_node *node) {
+			while (node && !node->redirs) {
+				const t_list_item *items = (node->type == NODE_LIST) ? node->list.items : NULL;
+				const t_pipe_item *commands = (node->type == NODE_PIPELINE) ? node->pipeline.commands : NULL;
+
+				if (items && !items->next && !items->background) {
+					node = items->node;
+				} else if (commands && !commands->next && !node->pipeline.negate && !node->pipeline.timed) {
+					node = commands->command;
+				} else {
+					break;
+				}
+			}
+			return (node);
+		}
+
+	#pragma endregion
+
+	#pragma region "Last Command"
+
+		// Lo último que hace un hijo: el último comando de una lista o de && y ||, si llega a
+		// ejecutarse, sustituye al hijo en vez de crear otro, como optimize_subshell_command de
+		// bash. Un comando externo hace execve; lo demás se ejecuta y el hijo sale
+		static void execute_last(const t_node *node) __attribute__((noreturn));
+		static void execute_last(const t_node *node) {
+			node = only_command(node);
+			if (!node) child_exit(shell.exit_code);
+
+			if (node->type == NODE_SIMPLE) execute_simple_in_place(node);
+
+			if (node->type == NODE_LIST && !node->redirs) {
+				const t_list_item *item = node->list.items;
+				for (; item->next && !executor_stopped(); item = item->next) {
+					if (item->background)	execute_background(item->node);
+					else					execute(item->node);
+					background_reap();
+				}
+				if (!item->background && !executor_stopped()) execute_last(item->node);
+			} else if ((node->type == NODE_AND || node->type == NODE_OR) && !node->redirs) {
+				g_ignore_errors++;
+				execute(node->binary.left);
+				g_ignore_errors--;
+				int succeeded = (shell.exit_code == 0);
+				if (!executor_stopped() && (node->type == NODE_AND) == succeeded) execute_last(node->binary.right);
+			} else {
+				execute(node);
+			}
+			child_exit(shell.exit_code);
+		}
+
+	#pragma endregion
+
+	// En un hijo que ya no va a hacer nada más, como el de un pipeline, un subshell o un &. Un
+	// subshell aplica sus redirecciones y ejecuta su cuerpo sin crear otro proceso. Todo cuenta
+	// como un subshell más (BASH_SUBSHELL) salvo un comando simple de un pipeline
+	void execute_in_child(const t_node *node, int async) {
+		node = only_command(node);
+		if (async || !node || node->type != NODE_SIMPLE) subshell_enter();
+
+		if (node && node->type == NODE_SUBSHELL) {
+			if (redirect_apply(node->redirs, NULL)) child_exit(1);
+			node = node->compound.body;
+		}
+		execute_last(node);
 	}
 
 #pragma endregion
@@ -84,7 +162,6 @@
 		const char *name = "command";
 
 		switch (node->type) {
-			case NODE_SUBSHELL:		name = "subshell";		break;
 			case NODE_IF:			name = "if";			break;
 			case NODE_WHILE:		name = "while";			break;
 			case NODE_UNTIL:		name = "until";			break;
@@ -107,13 +184,23 @@
 
 #pragma region "Execute"
 
+	// Un comando simple en el shell deja también PIPESTATUS, como un pipeline de uno
+	static void execute_simple_status(const t_node *node) {
+		shell.exit_code = execute_simple(node);
+		if (executor_stopped()) return;
+
+		int code = shell.exit_code;
+		pipestatus_set(&code, 1);
+	}
+
 	static void execute_node(const t_node *node) {
 		switch (node->type) {
 			case NODE_LIST:			execute_list(node);							break;
 			case NODE_AND:
 			case NODE_OR:			execute_and_or(node);						break;
 			case NODE_PIPELINE:		execute_pipeline(node);						break;
-			case NODE_SIMPLE:		shell.exit_code = execute_simple(node);		break;
+			case NODE_SIMPLE:		execute_simple_status(node);				break;
+			case NODE_SUBSHELL:		execute_subshell(node);						break;
 			case NODE_GROUP:		execute(node->compound.body);				break;
 			default:				execute_not_implemented(node);				break;
 		}
@@ -132,11 +219,13 @@
 
 	// Punto de entrada de todo lo que se ejecuta. Deja el resultado en shell.exit_code y no hace
 	// nada si se ha pedido salir del shell o descartar la orden. Las redirecciones de un comando
-	// simple las aplica execute_simple, porque las de un externo van en el hijo
+	// simple las aplica execute_simple, porque las de un externo van en el hijo, y las de un
+	// subshell el propio hijo
 	void execute(const t_node *node) {
 		if (!node || executor_stopped()) return;
 
-		if (node->redirs && node->type != NODE_SIMPLE)	execute_redirected(node);
+		if (node->type == NODE_SUBSHELL)					execute_subshell(node);
+		else if (node->redirs && node->type != NODE_SIMPLE)	execute_redirected(node);
 		else											execute_node(node);
 	}
 

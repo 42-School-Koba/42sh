@@ -183,6 +183,7 @@
 			int				redirect_target;	// la siguiente palabra es el destino de una redirección
 			int				alias_next;			// un alias acabado en blanco deja expandir la siguiente palabra
 			int				case_pattern;		// en los patrones de case
+			int				after_pipe;			// detrás de | o |& (1) y de un salto de línea (2): time no es reservada
 			int				declaration;		// el comando es declare, typeset, local, export o readonly
 			int				in_array;			// leyendo los elementos de nombre=(...)
 
@@ -221,6 +222,7 @@
 			int					redirect_target;
 			int					alias_next;
 			int					case_pattern;
+			int					after_pipe;
 			int					recording;
 			t_text				record;
 			t_text				*capture;

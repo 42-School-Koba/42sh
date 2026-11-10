@@ -79,6 +79,7 @@
 			int				uid, euid;				// Real user ID and effective user ID
 			int				login_shell;			// True if started as a login shell (argv[0] starts with '-' or invoked with '-l')
 			int				subshell_level;			// Current subshell nesting level
+			int				last_background;		// $!: PID of the last background command, or 0
 			int				error;					// Error code (use as my own errno)
 			int				exit_code;				// Exit status of the last executed command or final shell exit status
 			int				exit;					// Non-zero when the shell is requested to terminate

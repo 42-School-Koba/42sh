@@ -133,6 +133,9 @@
 			if (value[i] == '"'  && !in_quotes)		{ in_dquotes = !in_dquotes;	i++; continue; }
 			// Handle Spaces
 			if (isspace(value[i])) {											i++; continue; }
+			// $! y ${!nombre} son parámetros, no historial, como en bash_history_inhibit_expansion
+			int parameter = (i > 0 && value[i - 1] == '$') || (i > 1 && value[i - 1] == '{' && value[i - 2] == '$');
+			if (value[i] == '!' && parameter) {									i++; continue; }
 
 			if (!in_quotes && value[i] == '!' && i + 1 < length && !isspace(value[i + 1]) && value[i + 1] != '"') {
 

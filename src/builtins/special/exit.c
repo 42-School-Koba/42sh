@@ -136,8 +136,8 @@
 		if (find_long_option(result, "version"))	return (free_options(result), version());
 
 
-		if (shell.login_shell  && shell.mode == MD_INTERACTIVE && !shell.subshell_level)	print(STDERR_FILENO, "logout\n", P_RESET_PRINT);
-		if (!shell.login_shell && shell.mode == MD_INTERACTIVE && !shell.subshell_level)	print(STDERR_FILENO, "exit\n", P_RESET_PRINT);
+		if (shell.login_shell  && shell.mode == MD_INTERACTIVE && !shell.is_child)	print(STDERR_FILENO, "logout\n", P_RESET_PRINT);
+		if (!shell.login_shell && shell.mode == MD_INTERACTIVE && !shell.is_child)	print(STDERR_FILENO, "exit\n", P_RESET_PRINT);
 
 		int exit_code = exit_request(result->argc, result->argv);
 		free_options(result);
