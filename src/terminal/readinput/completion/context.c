@@ -1,6 +1,7 @@
 #pragma region "Includes"
 
 	#include "terminal/readinput/completion.h"
+	#include "expansion/pattern.h"
 	#include "internal/shell.h"
 	#include "utils/utils.h"
 
@@ -469,6 +470,33 @@
 
 	#pragma endregion
 
+	#pragma region "Glob"
+
+		// La palabra como patrón, para completar con comodines como bash: solo si no lleva
+		// comillas, $, ` ni ~ y tiene algún comodín sin escapar. Las \ se quedan como escapes
+		static char *glob_word(const char *line, size_t from, size_t to) {
+			t_text out = {0};
+
+			if (from < to && line[from] == '~') return (NULL);
+			for (size_t i = from; i < to; ++i) {
+				char c = line[i];
+
+				if (c == '\'' || c == '"' || c == '$' || c == '`') {
+					text_free(&out);
+					return (NULL);
+				}
+				text_append_char(&out, c);
+				if (c == '\\' && i + 1 < to) text_append_char(&out, line[++i]);
+			}
+
+			char *pattern = text_take(&out);
+			if (pattern && pattern_has_magic(pattern, shell.options.extglob)) return (pattern);
+			free(pattern);
+			return (NULL);
+		}
+
+	#pragma endregion
+
 	#pragma region "Word"
 
 		// La palabra normal: comando, argumento o destino de una redirección
@@ -494,6 +522,10 @@
 			completion->kind = kind;
 			if (kind == COMPLETE_FILE || kind == COMPLETE_EXECUTABLE || kind == COMPLETE_DIRECTORY) {
 				path_completion(line, word_start, cursor, completion);
+				if (kind != COMPLETE_EXECUTABLE) {
+					completion->glob = glob_word(line, word_start, cursor);
+					completion->glob_start = word_start;
+				}
 				return;
 			}
 
@@ -517,6 +549,7 @@
 			free(completion->prefix);
 			free(completion->directory);
 			free(completion->command);
+			free(completion->glob);
 			memset(completion, 0, sizeof(*completion));
 		}
 

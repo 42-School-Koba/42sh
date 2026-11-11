@@ -93,13 +93,15 @@ In addition, advanced features have been implemented such as globbing, redirecti
 
 ## Globbing
 
-The shell implements globbing for pattern expansion in file and directory names. The following patterns are supported:
+The shell has its own pattern engine, compatible with bash 5.2, used by pathname expansion, `case`, `${x#p}`, `${x/p/r}` and friends, `HISTIGNORE` and completion:
 
 - `*` - Matches any number of characters in a single directory level.
-- `?` - Matches a single character.
-- `[abc]` - Matches any of the specified characters.
-- `**` - Recursively matches any number of subdirectories.
-- `**/` - Matches any number of subdirectories, excluding files.
+- `?` - Matches a single character (multibyte too).
+- `[abc]`, `[a-z]`, `[!abc]` and `[^abc]` - Sets, ranges and their negation, with classes such as `[[:alpha:]]`.
+- `?(...)`, `*(...)`, `+(...)`, `@(...)` and `!(...)` - Extended patterns with `shopt -s extglob`.
+- `**` - With `shopt -s globstar`, any number of subdirectories; `**/` only directories.
+- Options `dotglob`, `nullglob`, `failglob`, `nocaseglob`, `nocasematch`, `globskipdots` and `globasciiranges`, and the `GLOBIGNORE` variable.
+- Tab on a word with wildcards replaces it with the only matching path, or lists the paths on the second Tab.
 
 ## Redirections and Pipes
 

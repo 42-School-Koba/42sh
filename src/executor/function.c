@@ -378,6 +378,7 @@
 			t_env *env = call->env;
 
 			if (shell.env == env) shell.env = env->parent;
+			specials_restore(env);
 			positional_params_clear(env);
 			variable_clear_table(env->variable);
 			free(env);

@@ -53,3 +53,120 @@ for w in abc a.c x 9 ''; do
 		*) echo "$w: otro" ;;
 	esac
 done
+
+@ salida: corchetes raros: ], -, \ y clases desconocidas
+for p in '[' '[]' '[!]' '[]-]' '[--z]' '[a-c-e]' '[[:alpha:]' '[\]]' '[x\-z]' '[^]]' '[]a]' '[!]a]' '[z-a]' '[[:foo:]b]' '[[.b.]]' '[[=b=]]' '[[:word:]]'; do
+	for s in '[' ']' '-' 'a' 'd' 'b' '\' 'y' ']]' 'x' '_'; do
+		case "$s" in $p) printf '%s~%s ' "$p" "$s";; esac
+	done
+done
+echo
+
+@ salida: barras dentro y fuera de los patrones
+for p in '\' 'a\' '\*' 'a\*' '*\' '\[a]' '[\\]' 'a\b'; do
+	for s in '\' 'a\' '*' 'a*' 'ab' '[a]' 'a' 'a\b'; do
+		case "$s" in $p) printf '%s~%s ' "$p" "$s";; esac
+	done
+done
+echo
+touch 'a*' ab 'a\b'
+x='a\*'; echo $x
+x='a\b'; echo $x
+echo a\* a\\*
+
+@ salida: comillas en los patrones
+touch 'a*' ab '[a]' a
+x='*'; echo "$x" ${x}b "a"* 'a'"*" a"[*]" "[a]" [a]
+case 'a*' in "a*") echo literal;; esac
+case 'ab' in "a"*) echo prefijo;; esac
+case 'ab' in $x) echo de una variable;; esac
+case 'ab' in "$x") echo no;; *) echo entrecomillado;; esac
+case 'a-' in a["-"]) echo guion;; esac
+
+@ salida: extglob en case, anidado y con alternativas vacías
+shopt -s extglob
+for p in '@(a|)' '!(a|b)c' '*(a|b)c' '+()' '@()' '!()' '?(*)' 'a*(b' 'x@(y' '@(a|b' '*(a)+(b)' '@(a@(b|x)c)' '!(*.h)' '+(ab)' '@(f|g)*(o)'; do
+	for s in '' a b c ac abc abac bc 'a*(b' 'x@(y' bbb abab foo foo.c; do
+		case "$s" in $p) printf '%s~%s ' "$p" "$s";; esac
+	done
+done
+echo
+
+@ salida: extglob en las rutas y los ocultos
+shopt -s extglob
+touch ab b bc .h1 .h2 c.h d.c
+echo @(.h*) *(.)h* !(*b|d*) +([a-z]) ?(a)b !(*.h)
+echo .!(h1) .@(h1|h2)
+
+@ salida: ocultos, globskipdots y dotglob
+touch .a .b c
+mkdir .d
+echo .* *
+shopt -u globskipdots; echo .*; echo .?; shopt -s globskipdots; echo .?
+shopt -s dotglob; echo * .*; shopt -u dotglob
+echo [.]* \.* ./.*
+
+@ salida: GLOBIGNORE
+touch .a ab b c.c
+GLOBIGNORE='a*:*.c'; echo *; echo .*
+GLOBIGNORE=; echo *
+unset GLOBIGNORE; echo *
+mkdir d; touch d/x d/y
+GLOBIGNORE='*/x'; echo d/*
+
+@ salida: nullglob y failglob
+touch a
+shopt -s nullglob; echo uno z* a* fin; x=(z*); echo ${#x[@]}
+shopt -u nullglob; shopt -s failglob
+echo dos z*; echo no se ejecuta
+echo tres $?
+for i in z*; do echo nada; done; echo tampoco
+echo cuatro $?
+shopt -s nullglob; echo cinco z*; echo seis $?
+
+@ salida: rutas en las redirecciones
+touch ab
+echo hola > [a]b; cat ab
+touch ac; echo x > a?; echo $?
+shopt -s nullglob; echo x > z*; echo $?
+shopt -u nullglob; echo x > z*; ls
+shopt -s failglob; echo x > zz*; echo no
+echo $?
+cat < zz*; echo $?
+set -o posix; shopt -u failglob; echo y > [a]x; ls
+
+@ salida: globstar
+mkdir -p d/e/f .o; touch d/x d/e/y d/e/f/z .o/q e
+ln -s d enlace
+shopt -s globstar
+echo **; echo **/; echo **/x **/e; echo d/**/; echo **/*y; echo enlace/**
+shopt -u globstar; echo **
+
+@ salida: nocaseglob y nocasematch
+touch a B c
+shopt -s nocaseglob; echo [ab] b* [A-B]; shopt -u nocaseglob; echo [ab]
+shopt -s nocasematch
+case ABC in a[a-c]c) echo si;; esac
+x=HeLLo; echo ${x#he} ${x%LO} ${x/l/_} ${x//l/_} ${x^^l} ${x,,L}
+
+@ salida: set -f y patrones que salen de una expansión
+touch a b 'c d'
+set -f; echo *; set +f; echo *
+x='* c?d'; echo $x
+IFS=:; x='a*:b'; echo $x; unset IFS
+a=(*); echo ${#a[@]}
+for f in [ab]; do echo "[$f]"; done
+
+@ salida: rutas: barras, . y .. y directorios
+mkdir -p x/y z/y; touch x/y/f z/y/g x/h
+echo */ */y/ x/*/ ./x/* x/../z/* x//* /de?/nul?
+echo */y/* x/[a-z] x/y/[!f] nada/*
+cd x; echo ../*/y; echo ../?/h
+
+@ salida: patrones de ${} con coincidencias vacías y multibyte
+shopt -s extglob
+v=abc; echo "${v//*()/-}|${v/*()/-}|${v/#*()/-}|${v/%*()/-}|${v//?(b)/-}|${v//@(|c)/-}|${v/%?(c)/-}"
+e=; echo "${e//*()/-}|${e/#*()/-}|${e/%*()/-}"
+v=añb; echo "${v//ñ/N}" "${v/%b/B}" "${v/#a/A}" "${v//?/.}" "${v/%/!}" "${v/#/!}" "${v#?}" "${v%??}"
+v=hello.tar.gz; echo ${v%.*} ${v%%.*} ${v#*.} ${v##*.} ${v//+(l)/_} ${v^^[aeiou]} ${v//[[:punct:]]/ }
+a=(xa ya za); echo "${a[@]/a/A}" "${a[@]#?}" "${a[*]%a}"

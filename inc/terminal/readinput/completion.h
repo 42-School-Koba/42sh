@@ -43,6 +43,8 @@
 			t_quote			start_quote;	// comilla abierta en start
 			t_quote			end_quote;		// comilla abierta en el cursor
 			int				word_start;		// start es el principio de la palabra
+			char			*glob;			// la palabra como patrón, si tiene comodines sin comillas
+			size_t			glob_start;		// dónde empieza esa palabra
 		} t_completion;
 
 		typedef struct s_match {

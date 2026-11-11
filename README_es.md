@@ -93,13 +93,15 @@ Además, se han implementado características avanzadas como globbing, redirecci
 
 ## Globbing
 
-El shell implementa globbing para la expansión de patrones en nombres de archivos y directorios. Se han integrado los siguientes patrones:
+El shell tiene su propio motor de patrones, compatible con bash 5.2, que usan la expansión de rutas, `case`, `${x#p}`, `${x/p/r}` y compañía, `HISTIGNORE` y el autocompletado:
 
 - `*` - Coincide con cualquier número de caracteres en un solo nivel de directorio.
-- `?` - Coincide con un solo carácter.
-- `[abc]` - Coincide con cualquiera de los caracteres especificados.
-- `**` - Coincide de manera recursiva con cualquier número de subdirectorios.
-- `**/` - Coincide con cualquier número de subdirectorios, sin incluir archivos.
+- `?` - Coincide con un solo carácter (también multibyte).
+- `[abc]`, `[a-z]`, `[!abc]` y `[^abc]` - Conjuntos, rangos y su negación, con clases como `[[:alpha:]]`.
+- `?(...)`, `*(...)`, `+(...)`, `@(...)` y `!(...)` - Patrones extendidos con `shopt -s extglob`.
+- `**` - Con `shopt -s globstar`, cualquier número de subdirectorios; `**/` solo los directorios.
+- Opciones `dotglob`, `nullglob`, `failglob`, `nocaseglob`, `nocasematch`, `globskipdots` y `globasciiranges`, y la variable `GLOBIGNORE`.
+- Tab sobre una palabra con comodines la sustituye por la única ruta que coincide, o lista las rutas con el segundo Tab.
 
 ## Redirecciones y Pipes
 

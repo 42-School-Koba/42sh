@@ -3,11 +3,11 @@
 #pragma region "Includes"
 
 	#include "expansion/expansion.h"
+	#include "expansion/pattern.h"
 	#include "internal/shell.h"
 	#include "utils/utils.h"
 
 	#include <ctype.h>
-	#include <fnmatch.h>
 	#include <stdlib.h>
 	#include <string.h>
 	#include <wchar.h>
@@ -15,9 +15,9 @@
 
 #pragma endregion
 
-// Los operadores de ${...}: lo que va detrás del nombre. Los patrones se comparan con fnmatch
-// hasta el motor de patrones propio de la etapa 7, y los números con parameter_number hasta la
-// aritmética de la etapa 8
+// Los operadores de ${...}: lo que va detrás del nombre. Los patrones se comparan con el motor
+// de pattern.c, sobre la cadena pasada una vez a caracteres anchos, y los números con
+// parameter_number hasta la aritmética de la etapa 8
 
 #pragma region "Helpers"
 
@@ -72,21 +72,26 @@
 
 	#pragma endregion
 
-	#pragma region "Match"
+	#pragma region "Pattern"
 
-		static int pattern_flags(void) {
-			if (shell.options.extglob) return (FNM_EXTMATCH);
-			return (0);
+		// El patrón compilado con extglob si está activa. nocasematch solo cuenta en ${x/p/r},
+		// como en bash
+		static t_pattern *operator_pattern(const char *text, int casefold) {
+			int flags = PATTERN_DEFAULT;
+
+			if (shell.options.extglob)				flags |= PATTERN_EXTGLOB;
+			if (casefold && shell.options.nocasematch)	flags |= PATTERN_CASEFOLD;
+			return (pattern_compile(text, flags));
 		}
 
-		// buffer[start..end) coincide con el patrón. buffer es una copia que se puede cortar
-		static int match_range(const char *pattern, char *buffer, size_t start, size_t end) {
-			char saved = buffer[end];
+		// El patrón de un operador, ya expandido y compilado, o NULL con el error avisado
+		static t_pattern *operator_pattern_text(const char *text, size_t len, int casefold) {
+			char *expanded = expand_text_pattern(text, len);
+			if (!expanded) return (NULL);
 
-			buffer[end] = '\0';
-			int matches = (fnmatch(pattern, buffer + start, pattern_flags()) == 0);
-			buffer[end] = saved;
-			return (matches);
+			t_pattern *pattern = operator_pattern(expanded, casefold);
+			free(expanded);
+			return (pattern);
 		}
 
 	#pragma endregion
@@ -304,35 +309,34 @@
 #pragma region "Remove"
 
 	typedef struct s_remove {
-		const char	*pattern;
-		int			suffix;				// % y %%
-		int			longest;			// ## y %%
+		const t_pattern	*pattern;
+		int				suffix;			// % y %%
+		int				longest;		// ## y %%
 	} t_remove;
 
 	// # y ## quitan el prefijo más corto o más largo que coincide; % y %%, el sufijo
 	static char *remove_one(const char *value, void *context) {
 		const t_remove	*remove = context;
-		size_t			len = strlen(value);
-		char			*buffer = lex_strdup(value);
+		t_subject		subject;
 
-		for (size_t step = 0; step <= len; ++step) {
+		if (subject_init(&subject, value, strlen(value))) return (lex_strdup(value));
+		for (size_t step = 0; step <= subject.len; ++step) {
 			size_t cut = step;
-			if (remove->longest != remove->suffix) cut = len - step;
-			if (!is_boundary(buffer, cut) && cut != len) continue;
+			if (remove->longest != remove->suffix) cut = subject.len - step;
 
 			int matches = 0;
-			if (remove->suffix)	matches = match_range(remove->pattern, buffer, cut, len);
-			else				matches = match_range(remove->pattern, buffer, 0, cut);
+			if (remove->suffix)	matches = pattern_test_range(remove->pattern, &subject, cut, subject.len);
+			else				matches = pattern_test_range(remove->pattern, &subject, 0, cut);
 			if (!matches) continue;
 
 			char *result = NULL;
-			if (remove->suffix)	result = strndup(value, cut);
-			else				result = lex_strdup(value + cut);
-			free(buffer);
+			if (remove->suffix)	result = strndup(value, subject.offsets[cut]);
+			else				result = lex_strdup(value + subject.offsets[cut]);
+			subject_free(&subject);
 			return (result);
 		}
 
-		free(buffer);
+		subject_free(&subject);
 		return (lex_strdup(value));
 	}
 
@@ -346,12 +350,12 @@
 			skip = 2;
 		}
 
-		char *pattern = expand_text_pattern(op + skip, strlen(op + skip));
+		t_pattern *pattern = operator_pattern_text(op + skip, strlen(op + skip), 0);
 		if (!pattern) return (-1);
 
 		remove.pattern = pattern;
 		int result = value_map(value, remove_one, &remove);
-		free(pattern);
+		pattern_free(pattern);
 		return (result);
 	}
 
@@ -360,10 +364,11 @@
 #pragma region "Replace"
 
 	typedef struct s_replace {
-		const char	*pattern;
-		t_field		*replacement;		// con su máscara: & sin comillas es lo encontrado
-		int			all;				// //
-		int			anchor;				// '#', '%' o 0
+		const t_pattern	*pattern;
+		int				empty;			// el patrón está vacío
+		t_field			*replacement;	// con su máscara: & sin comillas es lo encontrado
+		int				all;			// //
+		int				anchor;			// '#', '%' o 0
 	} t_replace;
 
 	#pragma region "Separator"
@@ -420,59 +425,80 @@
 
 	#pragma region "Longest"
 
-		// La coincidencia más larga que empieza en start, o -1
-		static long longest_match(const t_replace *replace, char *buffer, size_t start, size_t len) {
-			if (replace->anchor == '%') {
-				if (match_range(replace->pattern, buffer, start, len)) return ((long)len);
-				return (-1);
-			}
-
-			for (size_t end = len; end > start; --end) {
-				if (!is_boundary(buffer, end) && end != len) continue;
-				if (match_range(replace->pattern, buffer, start, end)) return ((long)end);
-			}
+		// La coincidencia más larga que empieza en el carácter start, aunque sea vacía, o -1
+		static long longest_match(const t_replace *replace, const t_subject *subject, size_t start) {
+			for (size_t end = subject->len + 1; end-- > start; )
+				if (pattern_test_range(replace->pattern, subject, start, end)) return ((long)end);
 			return (-1);
+		}
+
+	#pragma endregion
+
+	#pragma region "Suffix"
+
+		// /%: la coincidencia que llega al final y empieza antes, aunque sea vacía
+		static void replace_suffix(t_text *out, const t_replace *replace, const char *value, const t_subject *subject) {
+			for (size_t start = 0; start <= subject->len; ++start) {
+				if (!pattern_test_range(replace->pattern, subject, start, subject->len)) continue;
+
+				size_t at = subject->offsets[start];
+				text_append(out, value, at);
+				append_replacement(out, replace, value + at, strlen(value + at));
+				return;
+			}
+			text_append(out, value, strlen(value));
 		}
 
 	#pragma endregion
 
 	#pragma region "One"
 
+		// Como bash: en cada posición, la coincidencia más larga. Si es vacía, el reemplazo va
+		// delante del carácter, que se copia, salvo al final de una cadena que no está vacía
 		static char *replace_one(const char *value, void *context) {
 			const t_replace	*replace = context;
 			size_t			len = strlen(value);
-			char			*buffer = lex_strdup(value);
 			t_text			out = {0};
+			t_subject		subject;
 			size_t			i = 0;
 			int				replaced = 0;
 
 			// Un patrón vacío con # o % pone el reemplazo al principio o al final
-			if (!replace->pattern[0]) {
+			if (replace->empty) {
 				if (replace->anchor == '#') append_replacement(&out, replace, "", 0);
 				text_append(&out, value, len);
 				if (replace->anchor == '%') append_replacement(&out, replace, "", 0);
-				free(buffer);
 				return (text_take(&out));
 			}
 
-			while (i < len) {
-				long end = -1;
-				if (!replaced || replace->all) end = longest_match(replace, buffer, i, len);
-				if (end > (long)i) {
-					append_replacement(&out, replace, value + i, end - i);
-					i = end;
-					replaced = 1;
-					continue;
-				}
-				if (replace->anchor == '#') break;
-
-				size_t next = next_boundary(value, i, len);
-				text_append(&out, value + i, next - i);
-				i = next;
+			if (subject_init(&subject, value, len)) return (lex_strdup(value));
+			const size_t *at = subject.offsets;
+			if (replace->anchor == '%') {
+				replace_suffix(&out, replace, value, &subject);
+				subject_free(&subject);
+				return (text_take(&out));
 			}
-			text_append(&out, value + i, len - i);
+			if (!subject.len && longest_match(replace, &subject, 0) == 0) append_replacement(&out, replace, "", 0);
 
-			free(buffer);
+			while (i < subject.len) {
+				long end = -1;
+				if (!replaced || replace->all) end = longest_match(replace, &subject, i);
+				if (end >= (long)i) {
+					append_replacement(&out, replace, value + at[i], at[end] - at[i]);
+					replaced = 1;
+					if (end > (long)i) {
+						i = end;
+						continue;
+					}
+				}
+				else if (replace->anchor == '#') break;
+
+				text_append(&out, value + at[i], at[i + 1] - at[i]);
+				i++;
+			}
+			text_append(&out, value + at[i], len - at[i]);
+
+			subject_free(&subject);
 			return (text_take(&out));
 		}
 
@@ -490,17 +516,21 @@
 			if (replace.all || replace.anchor) text++;
 
 			size_t separator = find_separator(text);
-			char *pattern = expand_text_pattern(text, separator);
+			char *expanded = expand_text_pattern(text, separator);
+			if (!expanded) return (-1);
+			replace.empty = !expanded[0];
+			t_pattern *pattern = operator_pattern(expanded, 1);
+			free(expanded);
 			if (!pattern) return (-1);
 
 			const char *replacement = "";
 			if (text[separator] == '/') replacement = text + separator + 1;
 			replace.replacement = expand_text_field(replacement, strlen(replacement));
-			if (!replace.replacement) return (free(pattern), -1);
+			if (!replace.replacement) return (pattern_free(pattern), -1);
 
 			replace.pattern = pattern;
 			int result = value_map(value, replace_one, &replace);
-			free(pattern);
+			pattern_free(pattern);
 			field_free(replace.replacement);
 			return (result);
 		}
@@ -512,9 +542,9 @@
 #pragma region "Case"
 
 	typedef struct s_case {
-		const char	*pattern;			// NULL: cualquier carácter
-		char		operator;			// '^', ',' o '~'
-		int			all;
+		const t_pattern	*pattern;		// NULL: cualquier carácter
+		char			operator;		// '^', ',' o '~'
+		int				all;
 	} t_case;
 
 	// ^ y ^^ pasan a mayúsculas el primer carácter o todos los que coinciden con el patrón; , y ,,
@@ -537,9 +567,7 @@
 
 			int convert = (change->all || i == 0);
 			if (convert && change->pattern) {
-				char *single = strndup(value + i, size);
-				convert = (single && fnmatch(change->pattern, single, pattern_flags()) == 0);
-				free(single);
+				convert = pattern_test(change->pattern, value + i, size);
 			}
 			if (convert) {
 				char		converted[MB_LEN_MAX];
@@ -568,15 +596,15 @@
 			skip = 2;
 		}
 
-		char *pattern = NULL;
+		t_pattern *pattern = NULL;
 		if (op[skip]) {
-			pattern = expand_text_pattern(op + skip, strlen(op + skip));
+			pattern = operator_pattern_text(op + skip, strlen(op + skip), 0);
 			if (!pattern) return (-1);
 		}
 
 		change.pattern = pattern;
 		int result = value_map(value, case_one, &change);
-		free(pattern);
+		pattern_free(pattern);
 		return (result);
 	}
 

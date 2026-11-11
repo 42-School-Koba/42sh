@@ -117,10 +117,8 @@ SRCS	=	main.c											\
 			expansion/parameter.c							\
 			expansion/tilde.c								\
 			expansion/transform.c							\
-			expansion/globbing/brackets.c					\
-			expansion/globbing/globbing.c					\
-			expansion/globbing/match.c						\
-			expansion/globbing/pattern.c					\
+			expansion/glob.c								\
+			expansion/pattern.c								\
 															\
 			builtins/42sh/banner.c							\
 			builtins/42sh/builtin.c							\

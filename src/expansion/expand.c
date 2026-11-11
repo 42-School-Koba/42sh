@@ -1,6 +1,7 @@
 #pragma region "Includes"
 
 	#include "expansion/expansion.h"
+	#include "expansion/pattern.h"
 	#include "internal/shell.h"
 	#include "utils/utils.h"
 
@@ -63,13 +64,14 @@
 
 	#pragma region "Pattern"
 
-		// El campo como patrón de fnmatch: lo que va entre comillas se escapa para que sea literal
+		// El campo como patrón (pattern.c): lo que va entre comillas se escapa para que sea literal.
+		// Una barra que sale de una expansión sin comillas sigue escapando, como en bash
 		char *field_pattern(const t_field *field) {
 			t_text out = {0};
 
 			for (size_t i = 0; field && i < field->len; ++i) {
 				char c = field->value[i];
-				if (field->mask[i] == MASK_QUOTED && strchr("*?[]\\!@+()|^", c)) text_append_char(&out, '\\');
+				if (field->mask[i] == MASK_QUOTED && c && strchr("*?[]\\!@+()|^-", c)) text_append_char(&out, '\\');
 				text_append_char(&out, c);
 			}
 
@@ -426,7 +428,7 @@
 
 	#pragma region "Pattern"
 
-		// El patrón de ${x#patrón} y compañía, para fnmatch: con comillas o sin ellas fuera, lo
+		// El patrón de ${x#patrón} y compañía: con comillas o sin ellas fuera, lo
 		// entrecomillado dentro es literal ("${x#'*'}" quita un asterisco)
 		char *expand_text_pattern(const char *text, size_t len) {
 			t_field *field = expand_text_field(text, len);
@@ -435,6 +437,98 @@
 			char *pattern = field_pattern(field);
 			field_free(field);
 			return (pattern);
+		}
+
+	#pragma endregion
+
+#pragma endregion
+
+#pragma region "Pathnames"
+
+	#pragma region "Field"
+
+		// Un campo de cada ruta, todo literal
+		static t_field *paths_fields(char **paths, int count) {
+			t_field	*head = NULL;
+			t_field	**tail = &head;
+
+			for (int i = 0; i < count; ++i) {
+				t_field *field = lex_alloc(sizeof(t_field));
+				field->value = paths[i];
+				field->len = strlen(paths[i]);
+				field->mask = lex_alloc(field->len + 1);
+				memset(field->mask, MASK_QUOTED, field->len);
+				field->mask[field->len] = '\0';
+				field->next = NULL;
+				*tail = field;
+				tail = &field->next;
+			}
+			free(paths);
+			return (head);
+		}
+
+	#pragma endregion
+
+	#pragma region "Glob"
+
+		// Las rutas de un campo con caracteres especiales sin comillas. Devuelve 0 si no lo es
+		// (el campo se queda) y si no, el número de rutas, que pueden ser ninguna
+		static int field_glob(const t_field *field, t_field **paths) {
+			*paths = NULL;
+			if (shell.options.noglob) return (0);
+
+			char *pattern = field_pattern(field);
+			if (!pattern) return (0);
+			if (!pattern_has_magic(pattern, shell.options.extglob)) {
+				free(pattern);
+				return (0);
+			}
+
+			int		count = 0;
+			char	**found = glob_paths(pattern, &count);
+			free(pattern);
+			if (found) *paths = paths_fields(found, count);
+			return (count + 1);
+		}
+
+		// failglob: el error de bash, que descarta la orden
+		static void glob_failed(const t_field *field) {
+			error_print("no match: %s", field->value);
+			expansion_discard();
+		}
+
+	#pragma endregion
+
+	#pragma region "Fields"
+
+		// Expansión de rutas sobre los campos ya divididos. Sin coincidencias, el campo se queda
+		// como está, desaparece con nullglob o es un error con failglob. Devuelve -1 si falla
+		static int glob_fields(t_field **fields) {
+			t_field **link = fields;
+
+			while (*link) {
+				t_field	*field = *link;
+				t_field	*paths = NULL;
+				int		found = field_glob(field, &paths);
+
+				if (!found || (found == 1 && !shell.options.failglob && !shell.options.nullglob)) {
+					link = &field->next;
+					continue;
+				}
+				if (found == 1 && shell.options.failglob) {
+					glob_failed(field);
+					return (-1);
+				}
+
+				t_field *next = field->next;
+				field->next = NULL;
+				field_free(field);
+				*link = paths;
+				while (*link) link = &(*link)->next;
+				*link = next;
+			}
+
+			return (0);
 		}
 
 	#pragma endregion
@@ -466,7 +560,7 @@
 
 	#pragma region "Argv"
 
-		// Las palabras de un comando: tilde, parámetros y división en palabras. Fuera del modo
+		// Las palabras de un comando: tilde, parámetros, división en palabras y rutas. Fuera del modo
 		// POSIX, una palabra con forma de asignación lleva la tilde detrás de = y de :, como
 		// en bash: echo a=~ escribe el directorio personal
 		char **expand_argv(const t_word *words, int *argc) {
@@ -483,7 +577,9 @@
 				int		failed = 0;
 				if (word->flags & TOKEN_FLAG_ARRAY)	failed = compound_field(word, &fields);
 				else								failed = expand_word(word, flags, &fields);
+				if (!failed && !(word->flags & TOKEN_FLAG_ARRAY)) failed = glob_fields(&fields);
 				if (failed) {
+					field_free(fields);
 					field_free(all);
 					return (NULL);
 				}
@@ -614,12 +710,27 @@
 	#pragma region "Target"
 
 		// La palabra de una redirección: tiene que quedar en un solo campo. Con cero o varios es
-		// una redirección ambigua, como en bash
+		// una redirección ambigua, como en bash. Fuera del modo POSIX también se expanden las
+		// rutas: con nullglob y sin coincidencias, es ambigua
 		char *expand_target(const t_word *word, int *ambiguous) {
 			t_field *fields = NULL;
 
 			*ambiguous = 0;
 			if (expand_word(word, EXPAND_SPLIT | EXPAND_TILDE, &fields)) return (NULL);
+			if (fields && !fields->next && !shell.options.posix) {
+				t_field	*paths = NULL;
+				int		found = field_glob(fields, &paths);
+
+				if (found == 1 && shell.options.failglob) {
+					glob_failed(fields);
+					field_free(fields);
+					return (NULL);
+				}
+				if (found > 1 || (found == 1 && shell.options.nullglob)) {
+					field_free(fields);
+					fields = paths;
+				}
+			}
 			if (!fields || fields->next) {
 				*ambiguous = 1;
 				field_free(fields);
@@ -636,7 +747,7 @@
 
 	#pragma region "Pattern"
 
-		// Un patrón de case para fnmatch: lo entrecomillado es literal y lo demás, también lo que
+		// Un patrón de case: lo entrecomillado es literal y lo demás, también lo que
 		// sale de un parámetro, conserva *, ? y [...]
 		char *expand_pattern(const t_word *word) {
 			t_expander exp;

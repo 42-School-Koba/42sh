@@ -470,6 +470,30 @@ def test_completar_con_comillas(home):
 	return True, ""
 
 
+def test_completar_comodines(home):
+	"""Una palabra con comodines se completa como en bash: con una ruta la sustituye entera y con
+	varias el segundo Tab las lista. Con comillas no se completa, y no se añade un espacio si ya hay uno."""
+	base = make_files(home)
+	checks = [
+		(f"cd {base}\rls *.c\t", "ls otro.c"),
+		(f"cd {base}\rls su*\t", "ls subdir/"),
+		(f"cd {base}\rls *one*\t", "ls file\\ one.txt"),
+		(f"cd {base}\rls *.c x\x02\x02\t", "ls otro.c x"),
+		(f"cd {base}\rls \"o\"*\t", 'ls "o"*'),
+		(f"cd {base}\rls \\*.c\t", "ls \\*.c"),
+	]
+	for keys, expected in checks:
+		prompt, _, line = completion_line(home, [], keys)
+		if line != prompt + expected:
+			return False, f"{keys!r}: la línea queda {line!r}, se esperaba {expected!r}"
+
+	prompt, lines, line = completion_line(home, [], f"cd {base}\rls *t*\t\t")
+	listing = [entry for row in lines for entry in re.split(r"\s{2,}", row) if entry]
+	if line != prompt + "ls *t*" or "file one.txt" not in listing or "otro.c" not in listing:
+		return False, f"con varias: pantalla {[row for row in lines if row]}"
+	return True, ""
+
+
 def test_historial_varias_lineas(home):
 	"""Una orden de varias líneas entra en el historial como bash: una entrada, con las líneas unidas por ;."""
 	term = start(80, 24, home)

@@ -1,5 +1,6 @@
 #pragma region "Includes"
 
+	#include "expansion/pattern.h"
 	#include "terminal/terminal.h"
 	#include "terminal/readinput/completion.h"
 	#include "terminal/readinput/display.h"
@@ -10,6 +11,7 @@
 	#include <stdio.h>
 	#include <stdlib.h>
 	#include <string.h>
+	#include <sys/stat.h>
 
 #pragma endregion
 
@@ -132,9 +134,11 @@
 
 	#pragma region "Insert"
 
-		// Sustituye el buffer desde start hasta el cursor, como un solo paso de deshacer
+		// Sustituye el buffer desde start hasta el cursor, como un solo paso de deshacer. Si ya
+		// hay un espacio detrás del cursor, no se añade otro, como en readline
 		static void replace_text(size_t start, const char *text) {
 			size_t len = strlen(text);
+			if (len && text[len - 1] == ' ' && buffer.position < buffer.length && buffer.value[buffer.position] == ' ') len--;
 			size_t removed = buffer.position - start;
 			size_t new_length = buffer.length - removed + len;
 
@@ -299,6 +303,74 @@
 
 #pragma endregion
 
+#pragma region "Glob"
+
+	#pragma region "Matches"
+
+		// Las rutas que coinciden con el patrón. Como en bash, también en cd: no se filtran
+		static void glob_matches(const t_completion *completion, t_matches *matches) {
+			int		count = 0;
+			char	**paths = glob_paths(completion->glob, &count);
+
+			memset(matches, 0, sizeof(*matches));
+			if (!paths) return;
+			matches->items = calloc(count, sizeof(t_match));
+			if (!matches->items) count = 0;
+
+			for (int i = 0; i < count; ++i) {
+				struct stat	info;
+				int			directory = (stat(paths[i], &info) == 0 && S_ISDIR(info.st_mode));
+
+				size_t len = strlen(paths[i]);
+				if (directory && len > 1 && paths[i][len - 1] == '/') paths[i][len - 1] = '\0';
+				matches->items[matches->count].name = paths[i];
+				matches->items[matches->count].directory = directory;
+				matches->count++;
+			}
+			// Sin memoria para la lista, las rutas no se usan
+			for (int i = count; paths[i]; ++i) free(paths[i]);
+			free(paths);
+		}
+
+	#pragma endregion
+
+	#pragma region "Complete"
+
+		// Una palabra con comodines, como bash: con una sola ruta, la palabra entera pasa a ser
+		// esa ruta; con varias no cambia nada y el segundo Tab las lista
+		static void glob_complete(const t_completion *completion, int repeated) {
+			t_matches matches;
+
+			glob_matches(completion, &matches);
+			if (matches.count == 1) {
+				t_completion	whole = *completion;
+				const t_match	*match = &matches.items[0];
+
+				whole.kind = COMPLETE_FILE;
+				whole.start_quote = QUOTE_NONE;
+				whole.end_quote = QUOTE_NONE;
+				whole.word_start = 1;
+				char *text = replacement(&whole, match->name, strlen(match->name), 1, match->directory);
+				if (text) replace_text(completion->glob_start, text);
+				free(text);
+				forget_tab();
+			}
+			else if (matches.count && repeated) {
+				show_matches(&matches);
+				remember_tab();
+			}
+			else {
+				display_beep();
+				if (matches.count)	remember_tab();
+				else				forget_tab();
+			}
+			matches_free(&matches);
+		}
+
+	#pragma endregion
+
+#pragma endregion
+
 #pragma region "AutoComplete"							("Tab")
 
 	void autocomplete(void) {
@@ -311,6 +383,11 @@
 		if (!completion_context(buffer.value, buffer.position, &completion)) {
 			display_beep();
 			forget_tab();
+			return;
+		}
+		if (completion.glob) {
+			glob_complete(&completion, repeated);
+			completion_free(&completion);
 			return;
 		}
 		matches_collect(&completion, &matches);

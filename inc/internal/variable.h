@@ -65,6 +65,7 @@
 	int		variable_validate(const char *key);
 	int		variable_elements(const t_var *var, t_var ***elements);
 	void	specials_set(t_env *env, const char *key, const char *value);
+	void	specials_restore(t_env *popped);
 		//	---------- SCALAR -----------
 	char	*variable_scalar_get(t_env *env, const char *key);
 	int		variable_scalar_set(t_env *env, const char *key, const char *value, int append, int type, int local);

@@ -66,6 +66,9 @@
 
 			// PATH
 			if (!strcmp(key, "PATH"))				hash_clear();
+
+			// GLOBIGNORE con algo activa dotglob, como en bash
+			if (!strcmp(key, "GLOBIGNORE") && value && *value)	shell.options.dotglob = 1;
 		}
 
 		void specials_unset(t_env *env, const char *key) {
@@ -80,6 +83,29 @@
 
 			// PATH
 			if (!strcmp(key, "PATH"))				hash_clear();
+
+			// Sin GLOBIGNORE, dotglob se desactiva, como en bash
+			if (!strcmp(key, "GLOBIGNORE"))			shell.options.dotglob = 0;
+		}
+
+		static unsigned int hash_index(const char *key);
+
+		// Al terminar una función, sus variables locales especiales dejan ver otra vez las de
+		// fuera: se aplican las que quedan, o se quitan
+		void specials_restore(t_env *popped) {
+			if (!popped || !shell.env) return;
+
+			const char *names[] = { "GLOBIGNORE", "PATH", NULL };
+			for (int i = 0; names[i]; ++i) {
+				int local = 0;
+				for (t_var *var = popped->variable[hash_index(names[i])]; var; var = var->next)
+					if (!strcmp(var->key, names[i])) local = 1;
+				if (!local) continue;
+
+				const char *value = variable_scalar_get(shell.env, names[i]);
+				if (value)	specials_set(shell.env, names[i], value);
+				else		specials_unset(shell.env, names[i]);
+			}
 		}
 
 	#pragma endregion

@@ -417,8 +417,8 @@
 		shell.options.nocasematch				= 0;
 		shell.options.extglob					= 0;
 		shell.options.globstar					= 0;
-		shell.options.globasciiranges			= 0;
-		shell.options.globskipdots				= 0;
+		shell.options.globasciiranges			= 1;
+		shell.options.globskipdots				= 1;
 		shell.options.extquote					= 0;
 		shell.options.patsub_replacement		= 1;
 

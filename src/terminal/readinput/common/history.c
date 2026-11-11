@@ -1,7 +1,7 @@
 #pragma region "Includes"
 
 	#include "terminal/readinput/history.h"
-	#include "expansion/globbing.h"
+	#include "expansion/pattern.h"
 	#include "internal/shell.h"
 	#include "utils/utils.h"
 
@@ -617,6 +617,9 @@
 				char **patterns = split_patterns(hist_ignore);
 				if (!patterns) return (0);
 
+				int flags = PATTERN_DEFAULT;
+				if (shell.options.extglob) flags |= PATTERN_EXTGLOB;
+
 				for (int i = 0; patterns[i]; ++i) {
 					if (!strcmp(patterns[i], "&")) {
 						history_set_pos_last();
@@ -625,7 +628,7 @@
 							free_patterns(patterns);
 							return (1);
 						}
-					} else if (match_pattern(line, patterns[i])) {
+					} else if (pattern_match(patterns[i], line, flags)) {
 						free_patterns(patterns);
 						return (1);
 					}

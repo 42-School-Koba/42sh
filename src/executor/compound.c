@@ -4,6 +4,7 @@
 
 	#include "executor/executor.h"
 	#include "expansion/expansion.h"
+	#include "expansion/pattern.h"
 	#include "executor/function.h"
 	#include "internal/cleanup.h"
 	#include "internal/shell.h"
@@ -12,7 +13,6 @@
 
 	#include <ctype.h>
 	#include <errno.h>
-	#include <fnmatch.h>
 	#include <stdlib.h>
 	#include <string.h>
 	#include <sys/ioctl.h>
@@ -450,18 +450,17 @@
 
 	#pragma region "Match"
 
-		// fnmatch hasta el motor de patrones de la etapa 7. nocasematch y extglob, como en bash.
-		// Devuelve -1 si la expansión de un patrón falla
+		// Con nocasematch y extglob, como en bash. Devuelve -1 si la expansión de un patrón falla
 		static int case_matches(const t_case_item *item, const char *subject) {
-			int flags = 0;
+			int flags = PATTERN_DEFAULT;
 
-			if (shell.options.extglob)		flags |= FNM_EXTMATCH;
-			if (shell.options.nocasematch)	flags |= FNM_CASEFOLD;
+			if (shell.options.extglob)		flags |= PATTERN_EXTGLOB;
+			if (shell.options.nocasematch)	flags |= PATTERN_CASEFOLD;
 
 			for (const t_word *word = item->patterns; word; word = word->next) {
 				char *pattern = expand_pattern(word);
 				if (!pattern) return (-1);
-				int matched = (fnmatch(pattern, subject, flags) == 0);
+				int matched = pattern_match(pattern, subject, flags);
 				free(pattern);
 				if (matched) return (1);
 			}
