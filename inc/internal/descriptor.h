@@ -31,6 +31,7 @@
 #pragma region "Methods"
 
 	int		fd_move_high(int fd);
+	int		fd_move_below(int fd, int limit);
 	int		fd_guard_push(t_fd_guard *guard, int *fd);
 	void	fd_guard_pop(t_fd_guard *guard);
 	int		fd_is_internal(int fd);

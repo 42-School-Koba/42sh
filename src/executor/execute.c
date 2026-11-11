@@ -1,6 +1,7 @@
 #pragma region "Includes"
 
 	#include "executor/executor.h"
+	#include "expansion/expansion.h"
 	#include "terminal/terminal.h"
 	#include "internal/shell.h"
 	#include "internal/trap.h"
@@ -291,12 +292,15 @@
 	// nada si se ha pedido salir del shell o descartar la orden. Las redirecciones de un comando
 	// simple las aplica execute_simple, porque las de un externo van en el hijo, y las de un
 	// subshell el propio hijo
+	// Las sustituciones de procesos que cree la orden se cierran al terminar, como en bash
 	void execute(const t_node *node) {
 		if (!node || executor_stopped()) return;
 
+		int mark = process_mark();
 		if (node->type == NODE_SUBSHELL)					execute_subshell_status(node);
 		else if (node->redirs && node->type != NODE_SIMPLE)	execute_redirected(node);
 		else											execute_node(node);
+		process_close(mark);
 	}
 
 #pragma endregion

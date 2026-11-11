@@ -292,11 +292,14 @@
 
 			redirect_begin(&undo, REDIRECT_NULL_COMMAND);
 			int failed = 0;
+			int substitutions = command_substitutions();
 			if (redirect_apply(node->redirs, &undo))	exit_code = 1;
 			else failed = assign_permanent(node->simple.assigns);
 
-			if (failed == ASSIGN_EXPANSION)	exit_code = expansion_status();
-			else if (failed)				exit_code = assignment_fatal();
+			// Como bash, sin comando el código es el de la última sustitución de comandos
+			if (failed == ASSIGN_EXPANSION)						exit_code = expansion_status();
+			else if (failed)									exit_code = assignment_fatal();
+			else if (substitutions != command_substitutions())	exit_code = shell.exit_code;
 			redirect_restore(&undo);
 			return (exit_code);
 		}

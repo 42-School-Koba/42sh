@@ -93,7 +93,7 @@
 
 	int jobs_have_running(void) {
 		for (t_job *job = g_jobs; job; job = job->next) {
-			if (!job->foreground && job_is_running(job)) return (1);
+			if (!job->foreground && !job->internal && job_is_running(job)) return (1);
 		}
 		return (0);
 	}
@@ -122,7 +122,7 @@
 		t_job *found = NULL;
 
 		for (t_job *job = g_jobs; job; job = job->next) {
-			if (job == except || job->foreground || job_is_done(job)) continue;
+			if (job == except || job->foreground || job->internal || job_is_done(job)) continue;
 			if (stopped_only && !job_is_stopped(job)) continue;
 			found = job;
 		}
@@ -227,13 +227,29 @@
 			int number = 0;
 			t_job **link = &g_jobs;
 			while (*link) {
-				number = (*link)->number;
+				if ((*link)->number > number) number = (*link)->number;
 				link = &(*link)->next;
 			}
 			job->number = number + 1;
 			job->foreground = foreground;
 			job->notified = 1;
 			if (shell.dirs.cwd) job->wd = ft_strdup(shell.dirs.cwd);
+			*link = job;
+			return (job);
+		}
+
+		// El de una sustitución de comandos o de procesos: como en bash, no gasta número, no
+		// tiene grupo de procesos propio, no se lista ni se avisa, y si lo mata una señal no se
+		// dice. Uno en segundo plano (<(...)) se olvida al terminar, guardando su estado para wait
+		t_job *job_start_internal(int foreground) {
+			t_job *job = calloc(1, sizeof(t_job));
+			if (!job) return (NULL);
+
+			job->foreground = foreground;
+			job->notified = 1;
+			job->internal = 1;
+			t_job **link = &g_jobs;
+			while (*link) link = &(*link)->next;
 			*link = job;
 			return (job);
 		}
@@ -271,7 +287,8 @@
 			if (pid < 0) return (pid);
 
 			if (pid == 0) {
-				job_control_child(job);
+				if (job->internal)	shell.options.monitor = 0;
+				else				job_control_child(job);
 				jobs_inherit();
 				saved_status_clear();
 				traps_child_reset();
@@ -279,7 +296,7 @@
 				return (0);
 			}
 
-			if (job_control_active()) {
+			if (job_control_active() && !job->internal) {
 				if (!job->pgid) job->pgid = pid;
 				setpgid(pid, job->pgid);
 			}
@@ -507,7 +524,7 @@
 	int jobs_need_notify(void) {
 		jobs_reap();
 		for (t_job *job = g_jobs; job; job = job->next) {
-			if (job->foreground || job->notified || job->inherited || job_is_running(job)) continue;
+			if (job->foreground || job->internal || job->notified || job->inherited || job_is_running(job)) continue;
 			if (job_control_active() || job_is_done(job)) return (1);
 		}
 		return (0);
@@ -519,6 +536,7 @@
 	void jobs_notify(void) {
 		for (t_job *job = g_jobs; job; job = job->next) {
 			// Como bash, solo se avisa de los terminados y los detenidos
+			if (job->internal) job->notified = 1;
 			if (job->foreground || job->notified || job->inherited || job_is_running(job)) continue;
 
 			job->notified = 1;
@@ -614,7 +632,7 @@
 		int signaled = (deciding && WIFSIGNALED(deciding->status));
 		if (job_control_active() && job->pgid) job_control_take_terminal(signaled);
 
-		if (deciding) signal_report(job->processes, deciding, 0);
+		if (deciding && !job->internal) signal_report(job->processes, deciding, 0);
 		job_interrupted(deciding);
 
 		int exit_code = job_exit_code(job);
@@ -758,6 +776,7 @@
 			size_t	len = strlen(text);
 
 			for (t_job *job = g_jobs; job; job = job->next) {
+				if (job->internal) continue;
 				int matches = 0;
 				for (const t_process *process = job->processes; process && !matches; process = process->next) {
 					if (!process->text) continue;
@@ -823,7 +842,7 @@
 		else			dprintf(STDERR_FILENO, "There are running jobs.\n");
 		if (shell.options.checkjobs) {
 			for (t_job *job = g_jobs; job; job = job->next) {
-				if (!job->foreground) job_print(job, JOB_FORMAT_STANDARD, STDOUT_FILENO);
+				if (!job->foreground && !job->internal) job_print(job, JOB_FORMAT_STANDARD, STDOUT_FILENO);
 			}
 		}
 		shell.exit_warned = shell.command_count;

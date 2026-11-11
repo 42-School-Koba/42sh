@@ -50,6 +50,7 @@
 			int					waited;			// recogido por wait sin argumentos: no guarda su estado
 			int					pending;		// en marcha al empezar un wait -n
 			int					inherited;		// de la tabla del padre, en un hijo: no es suyo
+			int					internal;		// de una sustitución: sin número ni grupo propio, no se lista ni se avisa
 			int					has_tmodes;
 			struct termios		tmodes;			// los del terminal cuando se detuvo, para fg
 			char				*wd;			// directorio en el que se lanzó
@@ -64,6 +65,7 @@
 
 	// Tabla
 	t_job	*job_start(int foreground);
+	t_job	*job_start_internal(int foreground);
 	pid_t	job_spawn(t_job *job);
 	void	job_add_process(t_job *job, pid_t pid, char *text);
 	void	job_abandon(t_job *job);

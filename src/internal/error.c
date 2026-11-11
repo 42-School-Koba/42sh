@@ -8,6 +8,7 @@
 	#include "internal/cleanup.h"
 	#include "internal/descriptor.h"
 	#include "executor/executor.h"
+	#include "expansion/expansion.h"
 	#include "executor/function.h"
 	#include "internal/trap.h"
 	#include "internal/shell.h"
@@ -177,6 +178,7 @@
 		cleanup_run_all();
 		functions_clear();
 		coproc_clear();
+		process_clear();
 		jobs_clear();
 		saved_status_clear();
 		traps_clear();

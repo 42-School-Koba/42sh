@@ -2,6 +2,7 @@
 
 #pragma region "Includes"
 
+	#include "internal/cleanup.h"
 	#include "parser/ast.h"
 
 #pragma endregion
@@ -23,7 +24,8 @@
 			EXPAND_SPLIT		= 1 << 0,	// división en palabras con IFS
 			EXPAND_SINGLE		= 1 << 1,	// un solo campo: "$@" se une con espacios y $* con IFS
 			EXPAND_TILDE		= 1 << 2,	// tilde al principio de la palabra
-			EXPAND_ASSIGN		= 1 << 3	// tilde también detrás del primer = y de cada :
+			EXPAND_ASSIGN		= 1 << 3,	// tilde también detrás del primer = y de cada :
+			EXPAND_BRACE		= 1 << 4	// expansión de llaves antes que nada
 		} t_expand_flags;
 
 	#pragma endregion
@@ -48,6 +50,7 @@
 			int				after_white;	// lo último fue un separador blanco de IFS
 			int				flags;			// EXPAND_*
 			t_mask			literal;		// cómo cuenta el texto sin comillas: en ${u:-a b}, como expandido
+			t_cleanup		cleanup;		// apuntado mientras vive: un hijo de una sustitución lo libera
 		} t_expander;
 
 		// Valor de un parámetro: un escalar o la lista de $@, $* o a[@]
@@ -77,6 +80,10 @@
 
 	// Motor (expand.c)
 	void	expander_init(t_expander *exp, int flags);
+	void	expansion_hold(t_cleanup *node, void (*release)(void *data), void *data);
+	void	release_fields(void *data);
+	void	release_parts(void *data);
+	void	release_string(void *data);
 	void	expander_free(t_expander *exp);
 	void	expander_append(t_expander *exp, const char *value, size_t len, t_mask mask);
 	void	expander_close(t_expander *exp);
@@ -88,6 +95,7 @@
 	char	*field_pattern(const t_field *field);
 	void	field_free(t_field *field);
 	void	expansion_discard(void);
+	void	expansion_abort(int status);
 	void	expansion_fatal(void);
 
 	// Parámetros (parameter.c y operator.c)
@@ -114,6 +122,18 @@
 	char	*transform_prompt(const char *value);
 	char	*transform_case(const char *value, char operator);
 	int		transform_apply(t_value *value, const char *name, const char *subscript, char operator);
+
+	// Sustituciones de comandos y de procesos (substitution.c)
+	char	*command_substitute(const char *text);
+	int		command_substitutions(void);
+	char	*process_substitute(const char *text, int output);
+	int		process_mark(void);
+	void	process_close(int mark);
+	void	process_clear(void);
+
+	// Llaves (brace.c). emit recibe cada palabra que sale, y devuelve distinto de 0 si falla
+	typedef int (*t_brace_emit)(void *data, const t_part *parts);
+	int		brace_expand(const t_part *parts, t_brace_emit emit, void *data);
 
 	// Tilde (tilde.c)
 	char	*tilde_value(const char *prefix, size_t len);

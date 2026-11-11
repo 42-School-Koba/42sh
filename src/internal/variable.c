@@ -32,6 +32,12 @@
 				return (shell.dirs.cwd);
 			}
 
+			// PID del proceso actual: en un subshell, el suyo, no el de $$
+			if (!strcmp(key, "BASHPID")) {
+				snprintf(special, sizeof(special), "%ld", (long)getpid());
+				return (special);
+			}
+
 			// Línea de la orden que se está ejecutando
 			if (!strcmp(key, "LINENO")) {
 				snprintf(special, sizeof(special), "%d", shell.lineno);

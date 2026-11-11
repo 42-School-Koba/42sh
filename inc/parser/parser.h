@@ -17,7 +17,8 @@
 			SOURCE_ARGUMENT,			// 42sh: -c: line N: mensaje
 			SOURCE_FILE,				// script: line N: mensaje
 			SOURCE_STDIN,				// 42sh: line N: mensaje
-			SOURCE_EVAL					// 42sh: eval: line N: mensaje
+			SOURCE_EVAL,				// 42sh: eval: line N: mensaje
+			SOURCE_SUBSTITUTION			// script: command substitution: line N: mensaje
 		} t_input_source;
 
 		typedef enum e_parse_status {

@@ -174,7 +174,7 @@ echo $(echo $(echo a
 @ sintaxis: comilla sin cerrar dentro de $( )
 echo $(echo "a
 
-@ sintaxis: los backticks se analizan al ejecutar
+@ salida: los backticks se analizan al ejecutar
 echo `if`
 
 @ sintaxis: heredoc pendiente fuera de $( ) con salto de línea dentro

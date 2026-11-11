@@ -61,6 +61,17 @@
 
 	#pragma endregion
 
+	#pragma region "Release"
+
+		static void release_pattern(void *data) {
+			t_pattern **pattern = data;
+
+			pattern_free(*pattern);
+			*pattern = NULL;
+		}
+
+	#pragma endregion
+
 	#pragma region "Is Null"
 
 		// Sin definir, o definido y vacío. $@ y a[@] están vacíos si no tienen elementos o si
@@ -158,9 +169,12 @@
 			}
 
 			if (quoted) expander_append(exp, "", 0, MASK_QUOTED);
-			t_mask saved = exp->literal;
+			t_mask		saved = exp->literal;
+			t_cleanup	cleanup;
 			if (!quoted) exp->literal = MASK_EXPANDED;
+			expansion_hold(&cleanup, release_parts, &parts);
 			int result = expand_parts(exp, parts, !quoted);
+			cleanup_pop(&cleanup);
 			exp->literal = saved;
 			part_free(parts);
 			return (result);
@@ -491,9 +505,12 @@
 			free(expanded);
 			if (!pattern) return (-1);
 
-			const char *replacement = "";
+			const char	*replacement = "";
+			t_cleanup	cleanup;
 			if (text[separator] == '/') replacement = text + separator + 1;
+			expansion_hold(&cleanup, release_pattern, &pattern);
 			replace.replacement = expand_text_field(replacement, strlen(replacement));
+			cleanup_pop(&cleanup);
 			if (!replace.replacement) return (pattern_free(pattern), -1);
 
 			replace.pattern = pattern;

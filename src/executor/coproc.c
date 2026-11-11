@@ -1,6 +1,7 @@
 #pragma region "Includes"
 
 	#include "executor/executor.h"
+	#include "internal/descriptor.h"
 	#include "internal/shell.h"
 	#include "utils/utils.h"
 
@@ -31,26 +32,13 @@
 
 #pragma region "Descriptors"
 
-	// Al número libre más alto por debajo del 64, como move_to_high_fd de bash: así los dos
-	// extremos quedan en el 63 y el 60 y no chocan con los que pide el usuario
-	static int move_below_64(int fd) {
-		for (int candidate = COPROC_FD_LIMIT - 1; candidate > fd; --candidate) {
-			if (fcntl(candidate, F_GETFD) != -1 || errno != EBADF) continue;
-			int moved = fcntl(fd, F_DUPFD, candidate);
-			if (moved < 0) return (fd);
-			close(fd);
-			return (moved);
-		}
-		return (fd);
-	}
-
 	static int coproc_pipe(int fds[2]) {
 		if (pipe(fds)) {
 			error_print("pipe error: %s", strerror(errno));
 			return (1);
 		}
-		fds[0] = move_below_64(fds[0]);
-		fds[1] = move_below_64(fds[1]);
+		fds[0] = fd_move_below(fds[0], COPROC_FD_LIMIT);
+		fds[1] = fd_move_below(fds[1], COPROC_FD_LIMIT);
 		return (0);
 	}
 

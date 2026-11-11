@@ -214,6 +214,7 @@
 				copy->value = lex_alloc(part->len + 1);
 				if (part->len) memcpy(copy->value, part->value, part->len);
 				copy->value[part->len] = '\0';
+				if (copy->bodies) copy->bodies->refs++;
 				copy->next = NULL;
 				*tail = copy;
 				tail = &copy->next;

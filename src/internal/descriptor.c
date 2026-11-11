@@ -53,6 +53,24 @@
 
 #pragma endregion
 
+#pragma region "Below"
+
+	// Al número libre más alto por debajo de limit, como move_to_high_fd de bash: el coproceso
+	// queda en el 63 y el 60, y una sustitución de procesos en /dev/fd/63, 62... Sin cerrar al
+	// hacer exec: son para el comando. Si no hay ninguno libre, se queda donde está
+	int fd_move_below(int fd, int limit) {
+		for (int candidate = limit - 1; candidate > fd; --candidate) {
+			if (fcntl(candidate, F_GETFD) != -1 || errno != EBADF) continue;
+			int moved = fcntl(fd, F_DUPFD, candidate);
+			if (moved < 0) return (fd);
+			close(fd);
+			return (moved);
+		}
+		return (fd);
+	}
+
+#pragma endregion
+
 #pragma region "Push"
 
 	// Apunta un descriptor interno. Si está por debajo del 10 se aparta a partir de ahí, y si no,

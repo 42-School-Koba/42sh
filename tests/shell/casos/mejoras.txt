@@ -85,3 +85,14 @@ sigue 1
 sigue 1
 --- stderr
 --- ficheros
+
+@ mejora: llaves con demasiados resultados dan error en vez de agotar la memoria
+echo {1..2000001}
+echo sigue $?
+@@
+rc: 0
+--- stdout
+sigue 1
+--- stderr
+42sh: line 1: brace expansion: too many words (more than 2000000)
+--- ficheros

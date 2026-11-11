@@ -246,7 +246,7 @@
 
 			// $? sigue siendo el de antes hasta la primera orden: false; eval 'echo $?' da 1. Sin
 			// ninguna orden, el código es 0
-			if (source == SOURCE_EVAL && shell.lineno > 0) first_line = shell.lineno;
+			if ((source == SOURCE_EVAL || source == SOURCE_SUBSTITUTION) && shell.lineno > 0) first_line = shell.lineno;
 			if (!run_source(read_string_line, &string_source, source, NULL, first_line) && !shell.exit) shell.exit_code = 0;
 			return (shell.exit_code);
 		}
@@ -271,6 +271,36 @@
 			if (status == PARSE_OK && node) copy = node_clone(node);
 			parser_free(&parser);
 			return (copy);
+		}
+
+	#pragma endregion
+
+	#pragma region "Only Command"
+
+		// Una copia de la orden si el texto tiene exactamente una, sin ejecutar nada. La usa
+		// $(<fichero), que solo vale si no hay más órdenes. NULL si no
+		t_node *parse_only_command(const char *text) {
+			t_string_source	string_source = { text, 0 };
+			t_parser		parser;
+			t_node			*node = NULL;
+			t_node			*copy = NULL;
+			int				count = 0;
+
+			parser_init(&parser, read_string_line(&string_source), read_string_line, &string_source, SOURCE_EVAL, NULL);
+			while (count < 2) {
+				t_parse_status status = parser_next(&parser, &node);
+				if (status != PARSE_OK) {
+					if (status == PARSE_ERROR) count = 2;
+					break;
+				}
+				if (!node) continue;
+				if (!count++) copy = node_clone(node);
+			}
+			parser_free(&parser);
+
+			if (count == 1) return (copy);
+			node_free(copy);
+			return (NULL);
 		}
 
 	#pragma endregion

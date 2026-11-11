@@ -53,3 +53,85 @@ echo $?
 a=3 b=4
 echo $((a * b)) $(($a + $b)) $((c + 1))
 (( a += 2 )); echo $a
+
+@ salida: $? durante la expansión y en una orden sin comando
+echo $(exit 4) $?
+x=$(exit 5) y=$(exit 6); echo st=$?
+x=$(exit 5) true; echo st=$?
+v=$(echo uno; exit 2); echo $v $?
+
+@ salida: NUL en la salida de una sustitución
+echo $(/usr/bin/printf 'a\0b')
+
+@ salida: errores dentro de una sustitución
+echo $(nonexistent_cmd) fin
+echo $((1) + 2) fin
+echo `if` fin
+echo $(<nofile); echo st=$?
+
+@ salida: $(<fichero) solo si es la única orden
+printf 'f1\nf2\n\n' > f
+echo "[$(<f)]" "[$( < f )]" "[$(0<f)]" "[$(< f; echo x)]" "[$(<f >/dev/null)]"
+n=f; echo "[$(<$n)]" "[$(<"f")]"
+
+@ salida: subshell, set -e, return y trampas dentro
+echo $(echo $BASH_SUBSHELL $(echo $BASH_SUBSHELL))
+set -e; x=$(false; echo sigue); echo "e:$x"; set +e
+f() { echo $(return 3) $?; }; f
+echo $(trap 'echo t' EXIT; echo body)
+echo $(exit 3; echo no) $?
+echo $(sh -c 'kill -9 $PPID'; echo no) st=$?
+[ $BASHPID = $$ ] && echo mismo; [ $(echo $BASHPID) != $$ ] && echo distinto
+
+@ salida: backticks con barras
+echo `echo a \`echo b\``
+echo "`echo "q r"`"
+echo `echo '\$HOME' "\\\\"`
+echo `echo \$HOME` | grep -c /
+
+@ salida: división en palabras y comillas
+IFS=:; echo $(echo x:y) "$(echo x:y)"; unset IFS
+echo $(echo a)$(echo b) "$(echo c)$(echo d)"
+printf '[%s]' $(printf 'a\n\nb\n\n'); echo
+
+@ salida: case dentro de una sustitución
+x=Q
+echo $(case x in x) echo y;; esac) "$(case x in (x) echo z;; esac)" ${u:-$(case x in x) echo w;; esac)}
+
+@ salida script: heredoc dentro de $( ) sin salto de línea
+echo $(cat <<EOF)
+x
+EOF
+echo $(cat <<A <<B)
+a
+A
+b
+B
+echo $(cat <<-E)
+	tab
+	E
+echo fin
+
+@ salida: sustitución de procesos
+echo <(true) >(true)
+cat <(echo hi)
+f() { cat $1; }; f <(echo infunc)
+exec 3< <(echo ex3); cat <&3; exec 3<&-
+echo $(cat < <(echo nested))
+cat <(echo a) <(echo b) <(echo c)
+{ cat; } < <(echo grp)
+for f in <(echo loop); do cat $f; done
+echo "<(no)"
+tee >(cat > out1) >/dev/null <<< "teed"; wait; cat out1
+
+@ salida: $! y wait con una sustitución de procesos, que no es un trabajo
+cat <(exit 3); wait $!; echo w=$?
+sleep 0.1 & jobs; wait
+cat <(true) > /dev/null; sleep 0.1 & jobs; wait
+
+@ salida: los descriptores se cierran al terminar la orden
+antes=$(ls /proc/$$/fd | wc -l)
+echo <(true) <(true) > /dev/null
+f() { cat $1; }; f <(echo dentro)
+wait; sleep 0.2; true
+[ "$antes" = "$(ls /proc/$$/fd | wc -l)" ] && echo iguales

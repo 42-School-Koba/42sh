@@ -56,6 +56,8 @@
 			}
 
 			lex_drop_heredocs(&lexer->heredocs);
+			heredoc_tail_release(lexer->closed_bodies);
+			lexer->closed_bodies = NULL;
 			text_free(&lexer->record);
 			text_free(&lexer->line_text);
 			free(lexer->error);
@@ -400,6 +402,7 @@
 
 			size_t	len = content.len;
 			t_part	*part = lex_alloc(sizeof(t_part));
+			memset(part, 0, sizeof(t_part));
 			part->type = PART_ARITHMETIC;
 			part->quote = QUOTE_NONE;
 			part->value = text_take(&content);

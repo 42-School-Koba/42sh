@@ -113,6 +113,7 @@ SRCS	=	main.c											\
 			executor/words.c									\
 															\
 			expansion/arithmetic.c							\
+			expansion/brace.c								\
 			expansion/expand.c								\
 			expansion/operator.c							\
 			expansion/parameter.c							\
@@ -120,6 +121,7 @@ SRCS	=	main.c											\
 			expansion/transform.c							\
 			expansion/glob.c								\
 			expansion/pattern.c								\
+			expansion/substitution.c						\
 															\
 			builtins/42sh/banner.c							\
 			builtins/42sh/builtin.c							\

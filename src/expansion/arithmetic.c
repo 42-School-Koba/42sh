@@ -264,7 +264,13 @@
 			if (!name) return (g_arith.failed = 1, 0);
 			if (subscripted) {
 				subscript = ft_strndup(token + len + 1, strlen(token) - len - 2);
-				if (!subscript || element_value(name, subscript, &value, &index, &exists)) {
+				t_cleanup name_cleanup, subscript_cleanup;
+				cleanup_push(&name_cleanup, release_string, &name);
+				cleanup_push(&subscript_cleanup, release_string, &subscript);
+				int failed = (!subscript || element_value(name, subscript, &value, &index, &exists));
+				cleanup_pop(&subscript_cleanup);
+				cleanup_pop(&name_cleanup);
+				if (failed) {
 					free(name);
 					free(subscript);
 					return (g_arith.failed = 1, 0);
@@ -293,7 +299,10 @@
 			free(name);
 			free(subscript);
 			if (value && *value && !copy) return (g_arith.failed = 1, 0);
+			t_cleanup cleanup;
+			cleanup_push(&cleanup, release_string, &copy);
 			if (copy) result = subexpr(ar, copy);
+			cleanup_pop(&cleanup);
 			free(copy);
 
 			ar->lval.name = token;
@@ -931,13 +940,16 @@
 			if (ar->lasttok != TOKEN_STR)	return (arith_error(ar, "attempted assignment to non-variable"), 0);
 			if (!ar->tokstr)				return (arith_error(ar, "syntax error in variable assignment"), 0);
 
-			char *lhs = ft_strdup(ar->tokstr);
-			long index = -1;
+			char		*lhs = ft_strdup(ar->tokstr);
+			long		index = -1;
+			t_cleanup	cleanup;
 			if (ar->lval.name) index = ar->lval.index;
 			if (!lhs) return (g_arith.failed = 1, 0);
 
+			cleanup_push(&cleanup, release_string, &lhs);
 			readtok(ar);
 			if (!g_arith.failed) value = expassign(ar);
+			cleanup_pop(&cleanup);
 			if (!g_arith.failed && special) value = assign_operation(ar, op, left, value);
 			if (g_arith.failed) return (free(lhs), 0);
 
@@ -973,6 +985,15 @@
 
 	#pragma region "Subexpression"
 
+		static void release_arith(void *data) {
+			t_arith *ar = data;
+
+			free(ar->tokstr);
+			free(ar->expression);
+			ar->tokstr = NULL;
+			ar->expression = NULL;
+		}
+
 		// Una expresión completa, con su propio estado. parent es la que contiene la variable cuyo
 		// valor se evalúa, para el error de recursión, o NULL
 		static long subexpr(t_arith *parent, const char *text) {
@@ -995,12 +1016,16 @@
 			ar.tp = ar.expression;
 			ar.lval.index = -1;
 
+			// Un índice puede tener una sustitución de comandos, cuyo hijo sale desde aquí dentro
+			t_cleanup cleanup;
+			cleanup_push(&cleanup, release_arith, &ar);
 			g_arith.depth++;
 			long value = 0;
 			readtok(&ar);
 			if (!g_arith.failed) value = expcomma(&ar);
 			if (!g_arith.failed && ar.curtok) arith_error(&ar, "syntax error in expression");
 			g_arith.depth--;
+			cleanup_pop(&cleanup);
 
 			free(ar.tokstr);
 			free(ar.expression);

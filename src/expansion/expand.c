@@ -32,6 +32,12 @@
 		shell.discard = DISCARD_COMMAND;
 	}
 
+	// La expansión se corta sin error propio, como cuando Ctrl+C mata una sustitución de
+	// comandos: la orden no se ejecuta y su código es status
+	void expansion_abort(int status) {
+		g_status = status;
+	}
+
 	// ${x?} y set -u: un shell no interactivo termina, con 1, salvo bash -c, que sale con 127.
 	// El interactivo abandona la línea
 	void expansion_fatal(void) {
@@ -87,17 +93,59 @@
 
 	#pragma region "Init"
 
+		// Un hijo de una sustitución sale desde dentro de una expansión, con lo que el padre tenía
+		// a medias en el heap: todo eso se apunta en la pila de limpieza mientras vive
+		static void release_contents(t_expander *exp) {
+			field_free(exp->head);
+			text_free(&exp->value);
+			text_free(&exp->mask);
+			exp->head = NULL;
+			exp->tail = &exp->head;
+		}
+
+		static void release_expander(void *data) {
+			release_contents(data);
+		}
+
 		void expander_init(t_expander *exp, int flags) {
 			memset(exp, 0, sizeof(t_expander));
 			exp->tail = &exp->head;
 			exp->flags = flags;
+			cleanup_push(&exp->cleanup, release_expander, exp);
 		}
 
 		void expander_free(t_expander *exp) {
-			field_free(exp->head);
-			text_free(&exp->value);
-			text_free(&exp->mask);
-			expander_init(exp, 0);
+			cleanup_pop(&exp->cleanup);
+			release_contents(exp);
+		}
+
+		void expansion_hold(t_cleanup *node, void (*release)(void *data), void *data) {
+			cleanup_push(node, release, data);
+		}
+
+		void release_fields(void *data) {
+			t_field **fields = data;
+
+			field_free(*fields);
+			*fields = NULL;
+		}
+
+		void release_parts(void *data) {
+			t_part **parts = data;
+
+			part_free(*parts);
+			*parts = NULL;
+		}
+
+		static void release_text_data(void *data) {
+			text_free(data);
+		}
+
+		void release_string(void *data) {
+			char **text = data;
+
+			free(*text);
+			*text = NULL;
 		}
 
 	#pragma endregion
@@ -265,26 +313,42 @@
 
 #pragma region "Parts"
 
-	#pragma region "Written"
+	#pragma region "Substitutions"
 
-		// Las sustituciones de comandos y las de procesos quedan escritas hasta la etapa 9
-		static void append_written(t_expander *exp, const t_part *part) {
-			const char	*open = "";
-			const char	*close = "";
-			t_mask		mask = MASK_LITERAL;
-
-			switch (part->type) {
-				case PART_COMMAND:		open = "$(";	close = ")";		break;
-				case PART_BACKTICK:		open = "`";		close = "`";		break;
-				case PART_PROCESS_IN:	open = "<(";	close = ")";		break;
-				case PART_PROCESS_OUT:	open = ">(";	close = ")";		break;
-				default:													break;
+		// $(...) y `...`: la salida, que se divide en palabras si no va entre comillas. Los cuerpos
+		// de sus heredocs sin salto de línea dentro, $(cat <<EOF), van detrás del texto
+		static int append_command(t_expander *exp, const t_part *part) {
+			char *text = part->value;
+			if (part->bodies && part->bodies->text.len) {
+				text = ft_strjoin(part->value, "\n", J_FREE_NONE);
+				if (text) text = ft_strjoin(text, part->bodies->text.value, J_FREE_VAL_1);
+				if (!text) return (expansion_discard(), -1);
 			}
-			if (part->quote != QUOTE_NONE) mask = MASK_QUOTED;
 
-			expander_append(exp, open, strlen(open), mask);
-			expander_append(exp, part->value, part->len, mask);
-			expander_append(exp, close, strlen(close), mask);
+			t_cleanup	cleanup;
+			char		*joined = NULL;
+			if (text != part->value) joined = text;
+			expansion_hold(&cleanup, release_string, &joined);
+			char *output = command_substitute(text);
+			cleanup_pop(&cleanup);
+			free(joined);
+			if (!output) return (-1);
+
+			t_mask mask = MASK_EXPANDED;
+			if (part->quote != QUOTE_NONE) mask = MASK_QUOTED;
+			expander_append(exp, output, strlen(output), mask);
+			free(output);
+			return (0);
+		}
+
+		// <(...) y >(...): la ruta del descriptor, /dev/fd/N
+		static int append_process(t_expander *exp, const t_part *part) {
+			char *path = process_substitute(part->value, part->type == PART_PROCESS_OUT);
+			if (!path) return (-1);
+
+			expander_append(exp, path, strlen(path), MASK_QUOTED);
+			free(path);
+			return (0);
 		}
 
 	#pragma endregion
@@ -334,8 +398,13 @@
 					case PART_ARITHMETIC:
 						if (append_arithmetic(exp, part)) return (-1);
 						break;
-					default:
-						append_written(exp, part);
+					case PART_COMMAND:
+					case PART_BACKTICK:
+						if (append_command(exp, part)) return (-1);
+						break;
+					case PART_PROCESS_IN:
+					case PART_PROCESS_OUT:
+						if (append_process(exp, part)) return (-1);
 						break;
 				}
 			}
@@ -347,13 +416,25 @@
 
 	#pragma region "Word"
 
-		// Expande una palabra. Devuelve -1 si falla
+		// Cada palabra que sale de las llaves es una palabra aparte: sus campos no se unen
+		static int brace_word(void *data, const t_part *parts) {
+			t_expander *exp = data;
+
+			if (expand_parts(exp, parts, 1)) return (-1);
+			if (exp->have) expander_close(exp);
+			return (0);
+		}
+
+		// Expande una palabra. Con EXPAND_BRACE, antes las llaves. Devuelve -1 si falla
 		static int expand_word(const t_word *word, int flags, t_field **fields) {
 			t_expander exp;
 
 			*fields = NULL;
 			expander_init(&exp, flags);
-			if (expand_parts(&exp, word->parts, 1)) {
+			int failed = 0;
+			if (flags & EXPAND_BRACE)	failed = brace_expand(word->parts, brace_word, &exp);
+			else						failed = expand_parts(&exp, word->parts, 1);
+			if (failed) {
 				expander_free(&exp);
 				return (-1);
 			}
@@ -410,8 +491,11 @@
 			t_part *parts = NULL;
 			if (text_segments(text, len, SEGMENT_WORD, &parts)) return (NULL);
 
+			t_cleanup cleanup;
+			expansion_hold(&cleanup, release_parts, &parts);
 			expander_init(&exp, EXPAND_SINGLE);
 			int failed = expand_parts(&exp, parts, 0);
+			cleanup_pop(&cleanup);
 			part_free(parts);
 			if (failed) {
 				expander_free(&exp);
@@ -435,8 +519,11 @@
 
 			int flags = EXPAND_SINGLE;
 			if (tilde) flags |= EXPAND_TILDE;
+			t_cleanup cleanup;
+			expansion_hold(&cleanup, release_parts, &parts);
 			expander_init(&exp, flags);
 			int failed = expand_parts(&exp, parts, 1);
+			cleanup_pop(&cleanup);
 			part_free(parts);
 			if (failed) {
 				expander_free(&exp);
@@ -589,13 +676,15 @@
 		// POSIX, una palabra con forma de asignación lleva la tilde detrás de = y de :, como
 		// en bash: echo a=~ escribe el directorio personal
 		char **expand_argv(const t_word *words, int *argc) {
-			t_field	*all = NULL;
-			t_field	**tail = &all;
-			int		count = 0;
+			t_field		*all = NULL;
+			t_field		**tail = &all;
+			int			count = 0;
+			t_cleanup	cleanup;
 
 			*argc = 0;
+			expansion_hold(&cleanup, release_fields, &all);
 			for (const t_word *word = words; word; word = word->next) {
-				int flags = EXPAND_SPLIT | EXPAND_TILDE;
+				int flags = EXPAND_SPLIT | EXPAND_TILDE | EXPAND_BRACE;
 				if (!shell.options.posix && lex_assignment_end(word->text) > 0) flags |= EXPAND_ASSIGN;
 
 				t_field	*fields = NULL;
@@ -604,6 +693,7 @@
 				else								failed = expand_word(word, flags, &fields);
 				if (!failed && !(word->flags & TOKEN_FLAG_ARRAY)) failed = glob_fields(&fields);
 				if (failed) {
+					cleanup_pop(&cleanup);
 					field_free(fields);
 					field_free(all);
 					return (NULL);
@@ -615,6 +705,7 @@
 				}
 			}
 
+			cleanup_pop(&cleanup);
 			char **argv = lex_alloc((count + 1) * sizeof(char *));
 			int i = 0;
 			for (t_field *field = all; field; field = field->next) {
@@ -695,12 +786,14 @@
 			t_field *prefix = NULL;
 			if (expand_word(word, EXPAND_SINGLE, &prefix)) return (NULL);
 
-			t_text out = {0};
+			t_text		out = {0};
+			t_cleanup	cleanup;
 			char *name = fields_join(prefix);
 			field_free(prefix);
 			text_append(&out, name, strlen(name));
 			free(name);
 			text_append_char(&out, '(');
+			expansion_hold(&cleanup, release_text_data, &out);
 
 			for (const t_word *element = word->array; element; element = element->next) {
 				t_word single = *element;
@@ -709,13 +802,13 @@
 				if (out.value[out.len - 1] != '(') text_append_char(&out, ' ');
 				const char *text = element->text;
 				if (text[0] == '[' && (strstr(text, "]=") || strstr(text, "]+="))) {
-					if (compound_keyed(&out, &single)) return (text_free(&out), NULL);
+					if (compound_keyed(&out, &single)) return (cleanup_pop(&cleanup), text_free(&out), NULL);
 					continue;
 				}
 
 				int		count = 0;
 				char	**fields = expand_argv(&single, &count);
-				if (!fields) return (text_free(&out), NULL);
+				if (!fields) return (cleanup_pop(&cleanup), text_free(&out), NULL);
 				for (int i = 0; i < count; ++i) {
 					char *quoted = transform_quote(fields[i]);
 					if (i) text_append_char(&out, ' ');
@@ -726,6 +819,7 @@
 				if (!count && out.value[out.len - 1] == ' ') out.len--;
 			}
 
+			cleanup_pop(&cleanup);
 			text_append_char(&out, ')');
 			return (text_take(&out));
 		}
@@ -741,7 +835,7 @@
 			t_field *fields = NULL;
 
 			*ambiguous = 0;
-			if (expand_word(word, EXPAND_SPLIT | EXPAND_TILDE, &fields)) return (NULL);
+			if (expand_word(word, EXPAND_SPLIT | EXPAND_TILDE | EXPAND_BRACE, &fields)) return (NULL);
 			if (fields && !fields->next && !shell.options.posix) {
 				t_field	*paths = NULL;
 				int		found = field_glob(fields, &paths);

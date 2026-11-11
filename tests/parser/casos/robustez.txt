@@ -45,10 +45,10 @@ echo no
 @ salida: exit dentro de dos eval
 eval "eval \"exit 5\""
 
-@ sintaxis: $(( que no es aritmética no se analiza hasta ejecutarlo
+@ salida: $(( que no es aritmética no se analiza hasta ejecutarlo
 echo $((echo a) $((echo a) ))
 
-@ sintaxis: $(( que no es aritmética con un operador
+@ salida: $(( que no es aritmética con un operador
 echo $((1) + 2)
 
 @ sintaxis: $(( que no es aritmética con un ) de más

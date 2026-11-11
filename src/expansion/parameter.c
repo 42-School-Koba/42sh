@@ -144,7 +144,10 @@
 
 			// El índice puede asignar variables (a[i++]): la variable se busca otra vez después
 			long index = 0;
+			t_cleanup cleanup;
+			expansion_hold(&cleanup, release_string, &key);
 			int failed = arith_evaluate(key, NULL, &index);
+			cleanup_pop(&cleanup);
 			free(key);
 			if (failed) {
 				arith_abandon();
@@ -541,42 +544,56 @@
 
 	#pragma region "Brace"
 
-		static int expand_brace(t_expander *exp, const t_part *part, t_brace *brace) {
-			t_value value = {0};
+		static void release_value(void *data) {
+			value_free(data);
+		}
 
+		static void release_brace(void *data) {
+			brace_free(data);
+		}
+
+		// El valor queda apuntado mientras se expande la palabra de un operador
+		static int expand_brace_value(t_expander *exp, const t_part *part, t_brace *brace, t_value *value);
+
+		static int expand_brace(t_expander *exp, const t_part *part, t_brace *brace) {
+			t_value		value = {0};
+			t_cleanup	cleanup;
+
+			expansion_hold(&cleanup, release_value, &value);
+			int result = expand_brace_value(exp, part, brace, &value);
+			cleanup_pop(&cleanup);
+			value_free(&value);
+			return (result);
+		}
+
+		static int expand_brace_value(t_expander *exp, const t_part *part, t_brace *brace, t_value *value) {
 			if (brace->prefix) {
-				form_prefix(brace->name, brace->prefix, &value);
-				int result = parameter_operator(exp, part, &value, brace->name, NULL, "");
-				value_free(&value);
-				return (result);
+				form_prefix(brace->name, brace->prefix, value);
+				return (parameter_operator(exp, part, value, brace->name, NULL, ""));
 			}
 			if (brace->keys) {
-				parameter_array_values(brace->name, &value, 1);
-				value.list = 1;
-				value.star = (brace->subscript[0] == '*');
-				int result = parameter_operator(exp, part, &value, brace->name, NULL, "");
-				value_free(&value);
-				return (result);
+				parameter_array_values(brace->name, value, 1);
+				value->list = 1;
+				value->star = (brace->subscript[0] == '*');
+				return (parameter_operator(exp, part, value, brace->name, NULL, ""));
 			}
 
 			// ${!ref} de una referencia es el nombre al que apunta
 			t_var *reference = NULL;
 			if (brace->indirect && !brace->subscript) reference = variable_get(shell.env, brace->name, 0);
 			if (reference && (reference->flags & VAR_REFERENCE)) {
-				if (reference->data.scalar) value_add(&value, reference->data.scalar);
+				if (reference->data.scalar) value_add(value, reference->data.scalar);
 			}
 			else if (brace->indirect && form_indirect(brace)) return (-1);
-			if (!value.count && value_get(brace->name, brace->subscript, &value)) return (-1);
-			if (nounset_error(brace, &value)) return (value_free(&value), -1);
+			if (!value->count && value_get(brace->name, brace->subscript, value)) return (-1);
+			if (nounset_error(brace, value)) return (-1);
 
 			if (brace->length) {
-				if (brace->op[0]) return (value_free(&value), bad_substitution(part));
-				form_length(&value);
+				if (brace->op[0]) return (bad_substitution(part));
+				form_length(value);
 			}
 
-			int result = parameter_operator(exp, part, &value, brace->name, brace->subscript, brace->op);
-			value_free(&value);
-			return (result);
+			return (parameter_operator(exp, part, value, brace->name, brace->subscript, brace->op));
 		}
 
 	#pragma endregion
@@ -584,8 +601,82 @@
 	#pragma region "Expand"
 
 		// $nombre y ${...}. Devuelve -1 si falla, con el error avisado
+		// Donde acaba de verdad un ${...}: el primer } que no es de otro ${, de una sustitución o
+		// de unas comillas, como extract_dollar_brace_string de bash. El lexer cuenta todas las
+		// llaves, así que ${x:-{a,b}} llega entero, pero bash lo expande como ${x:-{a,b} y }
+		static size_t brace_end(const t_part *part) {
+			const char	*value = part->value;
+			int			nesting = 1;
+
+			for (size_t i = 0; i < part->len; ++i) {
+				char c = value[i];
+				if (c == '\\') {
+					i++;
+					continue;
+				}
+				if (c == '$' && value[i + 1] == '{') {
+					nesting++;
+					i++;
+					continue;
+				}
+				if (c == '}' && --nesting == 0) return (i);
+				if (c == '$' && value[i + 1] == '(') {
+					int depth = 0;
+					for (i++; i < part->len; ++i) {
+						if (value[i] == '(') depth++;
+						if (value[i] == ')' && --depth == 0) break;
+					}
+					continue;
+				}
+				if (c == '`' || c == '"' || (c == '\'' && part->quote == QUOTE_NONE)) {
+					for (i++; i < part->len && value[i] != c; ++i)
+						if (value[i] == '\\' && c != '\'') i++;
+				}
+			}
+			return (part->len);
+		}
+
+		// Lo que sigue al } que cierra de verdad, con el } del final, se expande como texto de la
+		// palabra en las mismas comillas
+		static int expand_rest(t_expander *exp, const t_part *part, size_t end) {
+			char *rest = ft_strjoin(part->value + end + 1, "}", J_FREE_NONE);
+			if (!rest) return (expansion_discard(), -1);
+
+			t_segment_mode mode = SEGMENT_WORD;
+			if (part->quote != QUOTE_NONE) mode = SEGMENT_DOUBLE;
+			int		error = 0;
+			t_part	*parts = lex_segments(rest, strlen(rest), mode, &error);
+			free(rest);
+			if (error) return (expansion_discard(), -1);
+
+			t_cleanup cleanup;
+			expansion_hold(&cleanup, release_parts, &parts);
+			int result = expand_parts(exp, parts, 0);
+			cleanup_pop(&cleanup);
+			part_free(parts);
+			return (result);
+		}
+
 		int parameter_expand(t_expander *exp, const t_part *part) {
 			t_brace brace;
+
+			if (part->type == PART_BRACE) {
+				size_t end = brace_end(part);
+				if (end < part->len) {
+					t_part shorter = *part;
+					shorter.value = ft_strndup(part->value, end);
+					if (!shorter.value) return (expansion_discard(), -1);
+					shorter.len = end;
+					shorter.next = NULL;
+					t_cleanup cleanup;
+					expansion_hold(&cleanup, release_string, &shorter.value);
+					int result = parameter_expand(exp, &shorter);
+					cleanup_pop(&cleanup);
+					free(shorter.value);
+					if (!result) result = expand_rest(exp, part, end);
+					return (result);
+				}
+			}
 
 			if (part->type == PART_PARAMETER) {
 				memset(&brace, 0, sizeof(t_brace));
@@ -594,7 +685,10 @@
 			}
 			else if (!part->len || parse_brace(part->value, &brace)) return (bad_substitution(part));
 
+			t_cleanup cleanup;
+			expansion_hold(&cleanup, release_brace, &brace);
 			int result = expand_brace(exp, part, &brace);
+			cleanup_pop(&cleanup);
 			brace_free(&brace);
 			return (result);
 		}

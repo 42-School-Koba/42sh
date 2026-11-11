@@ -82,7 +82,10 @@
 	# propio informe ni los heredados del 3 al 9: son los que el usuario pide para un programa
 	# (cat 3<<FIN, exec 4>f y después un comando), y bash se los pasa igual. Sí cuentan los
 	# heredados a partir del 10, el rango de los internos de 42sh, que nunca deben llegar a un
-	# programa, y todos los que el proceso abre por su cuenta, que salen con su traza
+	# programa, y todos los que el proceso abre por su cuenta, que salen con su traza. La
+	# excepción son las tuberías del 10 al 63 (valgrind no les pone nombre): las de <(...) y
+	# >(...), que como en bash van al libre más alto por debajo del 64 y son para el programa
+	# (cat /dev/fd/63). Los internos van del 255 hacia abajo
 	open_fds() {
 		awk -v logs="$2/" '
 			/Open (file descriptor|AF_)/ {
@@ -91,9 +94,10 @@
 				if (index($0, logs)) next
 				fd = $0; sub(/.*Open [^0-9]*/, "", fd); sub(/[^0-9].*/, "", fd)
 				pending = 1; number = fd + 0
+				unnamed = ($0 ~ /Open file descriptor [0-9]+:[ \t]*$/)
 				next
 			}
-			pending && /<inherited from parent>/ { if (number >= 10) found = 1; pending = 0; next }
+			pending && /<inherited from parent>/ { if (number >= 10 && !(unnamed && number < 64)) found = 1; pending = 0; next }
 			pending && /(at|by) 0x/ { found = 1; pending = 0; next }
 			END { if (pending) found = 1; exit(found ? 0 : 1) }
 		' "$1"

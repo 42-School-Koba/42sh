@@ -92,6 +92,7 @@
 			pending->delimiter = heredoc_delimiter(word);
 			pending->strip_tabs = strip_tabs;
 			pending->expand = expand;
+			pending->bodies = NULL;
 			pending->next = NULL;
 
 			t_pending_heredoc **tail = &lexer->heredocs;
@@ -114,12 +115,38 @@
 
 	#pragma endregion
 
+	#pragma region "Tail"
+
+		// Suelta una referencia, y la que esa tenía de la sustitución de fuera
+		void heredoc_tail_release(t_heredoc_tail *tail) {
+			while (tail && --tail->refs == 0) {
+				t_heredoc_tail *outer = tail->outer;
+				text_free(&tail->text);
+				free(tail);
+				tail = outer;
+			}
+		}
+
+		// El cuerpo leído, con su delimitador si apareció, va al texto de cada sustitución que lo
+		// contiene, para que al ejecutarla tenga su heredoc completo
+		static void tail_append(const t_pending_heredoc *pending, const t_text *body, int closed) {
+			for (t_heredoc_tail *tail = pending->bodies; tail; tail = tail->outer) {
+				text_append(&tail->text, body->value, body->len);
+				if (!closed) continue;
+				text_append(&tail->text, pending->delimiter, strlen(pending->delimiter));
+				text_append_char(&tail->text, '\n');
+			}
+		}
+
+	#pragma endregion
+
 	#pragma region "Drop"
 
 		// Descarta los heredocs pendientes sin leer sus cuerpos
 		void lex_drop_heredocs(t_pending_heredoc **list) {
 			while (*list) {
 				t_pending_heredoc *next = (*list)->next;
+				heredoc_tail_release((*list)->bodies);
 				free((*list)->delimiter);
 				free(*list);
 				*list = next;
@@ -203,10 +230,14 @@
 			t_text	line = {0};
 			int		newline;
 			int		start_line = lex_last_line(lexer);
+			int		closed = 0;
 
 			while (1) {
 				int read_any = read_body_line(lexer, pending, &line, &newline);
-				if (read_any && is_delimiter(&line, pending->delimiter)) break;
+				if (read_any && is_delimiter(&line, pending->delimiter)) {
+					closed = 1;
+					break;
+				}
 				if (!read_any) {
 					eof_warning(lexer, pending, start_line);
 					break;
@@ -220,6 +251,7 @@
 				}
 			}
 			text_free(&line);
+			tail_append(pending, &body, closed);
 
 			t_heredoc *heredoc = pending->heredoc;
 			if (!heredoc) {
@@ -251,6 +283,7 @@
 				lexer->heredocs = pending->next;
 
 				read_heredoc(lexer, pending);
+				heredoc_tail_release(pending->bodies);
 				free(pending->delimiter);
 				free(pending);
 			}

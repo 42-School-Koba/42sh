@@ -39,6 +39,24 @@ $ 42sh profundo.sh        # echo $(( ((((…1…)))) )) con 200000 paréntesis
 profundo.sh: line 1: ((((…1…)))) : expression recursion level exceeded (error token is "((((…")
 ```
 
+## Expansión de llaves enorme
+
+**bash:** genera todos los resultados de una expansión de llaves antes de seguir, sin tope. `echo {1..99999999}` o `{a..z}{a..z}{a..z}{a..z}{a..z}{a..z}` reservan cientos de megas o gigas, y en una máquina con poca memoria el proceso muere sin dar un mensaje. Solo una secuencia de más de `INT_MAX` términos se queda sin expandir.
+
+**42sh:** genera los resultados de uno en uno, sin guardarlos todos a la vez, y si una palabra pasa de 2000000 da `brace expansion: too many words (more than 2000000)` y descarta la orden, como un error de expansión. Por debajo del tope, el resultado es el de bash; por encima de `INT_MAX` términos la secuencia se queda como texto, también como en bash.
+
+```
+$ 42sh -c 'echo {1..3000000}; echo sigue $?'
+42sh: line 1: brace expansion: too many words (more than 2000000)
+sigue 1
+```
+
+## Descriptores de las sustituciones de procesos
+
+**bash:** el descriptor de `<(...)` o `>(...)` se cierra cuando se recoge al hijo, que puede ser después de terminar la orden. El número que sale (`/dev/fd/63` o `62`) y los descriptores abiertos en la orden siguiente dependen de cuándo termine el hijo.
+
+**42sh:** lo cierra siempre al terminar la orden que lo creó (o la función o el bucle a los que se pasó). El primero es siempre `/dev/fd/63`.
+
 ## Caracteres multibyte en las opciones no válidas
 
 **bash:** al rechazar una opción que es un carácter multibyte, solo copia su primer byte, y el mensaje queda con un byte suelto: `cd: -\303: invalid option`.

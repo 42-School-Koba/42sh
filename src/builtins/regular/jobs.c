@@ -189,7 +189,7 @@
 		int exit_code = 0;
 		if (!result->argc) {
 			for (t_job *job = jobs_list(); job; job = job->next) {
-				if (!job->foreground) list_job(job, format, running, stopped, changed);
+				if (!job->foreground && !job->internal) list_job(job, format, running, stopped, changed);
 			}
 		}
 		for (int i = 0; i < result->argc; ++i) {

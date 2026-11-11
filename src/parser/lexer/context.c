@@ -46,6 +46,14 @@
 
 #pragma region "Unterminated"
 
+	// En el hijo de una sustitución, los heredocs sin cerrar de las de dentro ya se avisaron al
+	// analizar la orden de fuera, y su cuerpo ya va en el texto
+	static int g_quiet_unterminated;
+
+	void lex_quiet_unterminated(void) {
+		g_quiet_unterminated = 1;
+	}
+
 	// Un heredoc de $(cat <<EOF) no tiene salto de línea dentro. Como bash, se avisa y su cuerpo
 	// se lee al llegar al siguiente salto de línea de fuera, antes que los que ya esperaban allí:
 	// en cat <<A $(cat <<B), el primer cuerpo es el de B.
@@ -58,7 +66,7 @@
 		for (t_pending_heredoc *pending = lexer->heredocs; pending; pending = pending->next) {
 			if (pending->heredoc) count++;
 		}
-		if (count) {
+		if (count && !g_quiet_unterminated) {
 			char		message[128];
 			const char	*plural = "s";
 
@@ -66,6 +74,21 @@
 			snprintf(message, sizeof(message), "command substitution: %d unterminated here-document%s", count, plural);
 			parser_warning(lexer, message, lexer->line);
 		}
+
+		// Todos, los de esta y los de las de dentro, se añadirán también al texto de esta
+		t_heredoc_tail *bodies = lex_alloc(sizeof(t_heredoc_tail));
+		memset(bodies, 0, sizeof(t_heredoc_tail));
+		bodies->refs = 1;
+		for (t_pending_heredoc *pending = lexer->heredocs; pending; pending = pending->next) {
+			t_heredoc_tail *chain = pending->bodies;
+			while (chain && chain != bodies && chain->outer) chain = chain->outer;
+			if (chain == bodies) continue;
+			if (chain)	chain->outer = bodies;
+			else		pending->bodies = bodies;
+			bodies->refs++;
+		}
+		heredoc_tail_release(lexer->closed_bodies);
+		lexer->closed_bodies = bodies;
 
 		// Detrás de los de otras sustituciones, que son los primeros sin nodo, y delante del resto
 		t_pending_heredoc **position = &saved->heredocs;

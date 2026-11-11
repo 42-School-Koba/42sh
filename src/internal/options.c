@@ -408,7 +408,7 @@
 
 		//	=== EXPANSION ===
 		shell.options.expand_aliases			= 0;
-		shell.options.braceexpand				= 0;
+		shell.options.braceexpand				= 1;
 		shell.options.noglob					= 0;
 		shell.options.dotglob					= 0;
 		shell.options.nullglob					= 0;

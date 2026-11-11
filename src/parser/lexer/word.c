@@ -1,6 +1,7 @@
 #pragma region "Includes"
 
 	#include "parser/lexer.h"
+	#include "parser/parser.h"
 	#include "internal/shell.h"
 
 	#include <ctype.h>
@@ -35,6 +36,7 @@
 			part->quote = quote;
 			part->value = text_take(content);
 			part->len = len;
+			part->bodies = NULL;
 			part->next = NULL;
 
 			if (word->tail)	word->tail->next = part;
@@ -114,6 +116,7 @@
 		void part_free(t_part *part) {
 			while (part) {
 				t_part *next = part->next;
+				heredoc_tail_release(part->bodies);
 				free(part->value);
 				free(part);
 				part = next;
@@ -242,9 +245,18 @@
 			int		line = lexer->line;
 
 			for (int i = 0; i < open_len; ++i) lex_take(lexer);
-			if (scan_body(lexer, &content, line)) return (text_free(&content), -1);
+			int failed = scan_body(lexer, &content, line);
+
+			// Los cuerpos de los heredocs sin cerrar de una sustitución van con su segmento
+			t_heredoc_tail *bodies = lexer->closed_bodies;
+			lexer->closed_bodies = NULL;
+			if (failed) {
+				heredoc_tail_release(bodies);
+				return (text_free(&content), -1);
+			}
 
 			word_add_expansion(word, type, quote, &content);
+			word->tail->bodies = bodies;
 			return (0);
 		}
 
@@ -588,34 +600,37 @@
 		// de ${x#patrón} y de los heredocs, que se analizan al expandirlos. Con error a 1 si el
 		// texto no se puede analizar, como una comilla sin cerrar
 		t_part *lex_segments(const char *text, size_t len, t_segment_mode mode, int *error) {
-			t_lexer			lexer;
+			t_parser		parser;
 			t_word_builder	word = {0};
 			t_quote			base = QUOTE_NONE;
 
 			if (mode != SEGMENT_WORD) base = QUOTE_DOUBLE;
 			*error = 0;
-			lexer_init(&lexer, strndup(text, len), NULL, NULL, 0);
+
+			// Con un parser, para que $(case x in x) ...) se lea entero, como en la palabra original
+			parser_init(&parser, strndup(text, len), NULL, NULL, SOURCE_EVAL, NULL);
+			t_lexer *lexer = &parser.lexer;
 
 			int failed = 0;
 			while (!failed) {
-				int c = lex_peek(&lexer);
+				int c = lex_peek(lexer);
 
 				if (c == LEX_END) break;
-				if (c == '\\')									segment_escape(&lexer, &word, mode, base);
-				else if (c == '\'' && mode == SEGMENT_WORD)		failed = scan_single(&lexer, &word);
-				else if (c == '"' && mode == SEGMENT_WORD)		failed = scan_double(&lexer, &word);
+				if (c == '\\')									segment_escape(lexer, &word, mode, base);
+				else if (c == '\'' && mode == SEGMENT_WORD)		failed = scan_single(lexer, &word);
+				else if (c == '"' && mode == SEGMENT_WORD)		failed = scan_double(lexer, &word);
 				else if (c == '"' && mode == SEGMENT_DOUBLE) {
-					lex_advance(&lexer);
+					lex_advance(lexer);
 					word_add_empty(&word, QUOTE_DOUBLE);
 				}
-				else if (c == '$')								failed = scan_dollar(&lexer, &word, base);
-				else if (c == '`')								failed = scan_backtick(&lexer, &word, base);
-				else											word_add_char(&word, base, lex_advance(&lexer));
+				else if (c == '$')								failed = scan_dollar(lexer, &word, base);
+				else if (c == '`')								failed = scan_backtick(lexer, &word, base);
+				else											word_add_char(&word, base, lex_advance(lexer));
 			}
 
-			if (failed || lexer.error) {
+			if (failed || lexer->error) {
 				builder_free(&word);
-				lexer_free(&lexer);
+				parser_free(&parser);
 				*error = 1;
 				return (NULL);
 			}
@@ -623,7 +638,7 @@
 			word_flush(&word);
 			if (!word.head && word.has_empty) word_add_part(&word, PART_LITERAL, word.empty_quote, &word.pending);
 			text_free(&word.pending);
-			lexer_free(&lexer);
+			parser_free(&parser);
 			return (word.head);
 		}
 

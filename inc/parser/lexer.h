@@ -114,6 +114,16 @@
 			size_t			capacity;
 		} t_text;
 
+		// Las líneas que siguen a la orden y que son el cuerpo de un heredoc de una sustitución sin
+		// salto de línea dentro: $(cat <<EOF). Como bash, se añaden al texto de la sustitución, y
+		// también al de las que la contienen (outer). La comparten el segmento y los heredocs
+		// pendientes, con un contador, porque cualquiera de los dos puede desaparecer antes
+		typedef struct s_heredoc_tail {
+			t_text					text;
+			int						refs;
+			struct s_heredoc_tail	*outer;
+		} t_heredoc_tail;
+
 		// Un segmento de una palabra. El texto de una expansión es su contenido sin delimitadores:
 		// "x" para $x, "cmd" para $(cmd) y "1+2" para $((1+2))
 		typedef struct s_part {
@@ -121,6 +131,7 @@
 			t_quote			quote;
 			char			*value;
 			size_t			len;
+			t_heredoc_tail	*bodies;			// en $(...), los cuerpos de sus heredocs sin cerrar, o NULL
 			struct s_part	*next;
 		} t_part;
 
@@ -161,6 +172,7 @@
 			char						*delimiter;
 			int							strip_tabs;
 			int							expand;
+			t_heredoc_tail				*bodies;		// de una sustitución que ya se cerró: dónde añadir el cuerpo
 			struct s_pending_heredoc	*next;
 		} t_pending_heredoc;
 
@@ -201,6 +213,7 @@
 
 			// Heredocs y sustituciones
 			t_pending_heredoc	*heredocs;		// en orden, esperando el siguiente salto de línea
+			t_heredoc_tail		*closed_bodies;	// de la sustitución que se acaba de cerrar, para su segmento
 			int				heredoc_end_line;	// última línea de los cuerpos leídos tras el último token, o 0
 			t_text			*capture;			// texto de la entrada de la sustitución en curso, o NULL
 			void			*parser;			// parser que analiza $(...), o NULL para buscar solo el cierre
@@ -309,6 +322,8 @@
 	void		lex_read_heredocs_after_line(t_lexer *lexer);
 	void		lex_detach_heredocs(t_pending_heredoc *list);
 	void		lex_drop_heredocs(t_pending_heredoc **list);
+	void		heredoc_tail_release(t_heredoc_tail *tail);
+	void		lex_quiet_unterminated(void);
 	int			lex_last_line(const t_lexer *lexer);
 	void		heredoc_free(t_heredoc *heredoc);
 	char		*heredoc_delimiter(const char *text);

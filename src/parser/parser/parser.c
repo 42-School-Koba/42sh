@@ -107,6 +107,13 @@
 
 	#pragma region "Print"
 
+		// Una sustitución de comandos lleva delante el script en el que está, o el nombre del shell
+		static const char *substitution_base(const t_parser *parser) {
+			while (parser && (parser->source == SOURCE_EVAL || parser->source == SOURCE_SUBSTITUTION)) parser = parser->outer;
+			if (parser && parser->source == SOURCE_FILE) return (parser->filename);
+			return (shell.name);
+		}
+
 		// Mismo formato que bash. Fuera del modo interactivo, la segunda línea repite la línea del error
 		static void print_error(const t_parser *parser, const char *message, int line, int show_line) {
 			char prefix[4096];
@@ -117,6 +124,9 @@
 				case SOURCE_FILE:			snprintf(prefix, sizeof(prefix), "%s: line %d", parser->filename, line);	break;
 				case SOURCE_STDIN:			snprintf(prefix, sizeof(prefix), "%s: line %d", shell.name, line);			break;
 				case SOURCE_EVAL:			snprintf(prefix, sizeof(prefix), "%s: eval: line %d", shell.name, line);	break;
+				case SOURCE_SUBSTITUTION:
+					snprintf(prefix, sizeof(prefix), "%s: command substitution: line %d", substitution_base(parser->outer), line);
+					break;
 			}
 
 			dprintf(2, "%s: %s\n", prefix, message);
@@ -267,7 +277,7 @@
 			const t_parser	*parser = g_active;
 			const void		*call_parser = function_call_parser();
 
-			while (parser && parser != call_parser && parser->source == SOURCE_EVAL) parser = parser->outer;
+			while (parser && parser != call_parser && (parser->source == SOURCE_EVAL || parser->source == SOURCE_SUBSTITUTION)) parser = parser->outer;
 			*in_function = (call_parser && parser == call_parser);
 			return (parser);
 		}

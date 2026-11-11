@@ -54,7 +54,8 @@ cd -
 pwd
 
 @ salida: cd -L y -P con un enlace
-mkdir -p real/sub
+mkdir -p w/real/sub
+cd w
 ln -s real/sub enlace
 cd -L enlace; cd -P ..
 basename "$(pwd)"
@@ -63,7 +64,9 @@ basename "$(pwd)"
 
 @ salida: cd con CDPATH
 mkdir -p base/destino
-CDPATH=base cd destino
+salida=$(CDPATH=base cd destino)
+echo "${salida##*/}"
+CDPATH=base cd destino > /dev/null
 basename "$(pwd)"
 
 @ salida: cd a un directorio que no existe
