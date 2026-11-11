@@ -28,6 +28,17 @@ $ 42sh -c 'a="eval \"\$a\""; eval "$a"'
 42sh: line 1: eval: maximum eval nesting level exceeded (5617)
 ```
 
+## Expresiones aritméticas muy anidadas
+
+**bash:** el evaluador aritmético (`expr.c`) es recursivo y solo limita los niveles de variables que se evalúan dentro de otras (1024). Los paréntesis, los operadores unarios, `?:`, `**` y las asignaciones encadenadas no tienen tope: con unos 16000 paréntesis anidados, o una cadena larga de `-` o de `a=b=c=...`, agota la pila y muere con `SIGSEGV`.
+
+**42sh:** el evaluador tiene la misma estructura, pero en cada punto donde anida (paréntesis, unarios, `?:`, `**`, asignaciones y variables) mira la pila de C con la misma guarda que las funciones, `eval` y `.`. Al pasar de tres cuartos del límite da `expression recursion level exceeded`, el mensaje de bash para la recursión de variables, y el shell sigue vivo. Medido: unos 5500 paréntesis anidados (bash llega a unos 15800 antes de caerse); ninguna expresión real se acerca.
+
+```
+$ 42sh profundo.sh        # echo $(( ((((…1…)))) )) con 200000 paréntesis
+profundo.sh: line 1: ((((…1…)))) : expression recursion level exceeded (error token is "((((…")
+```
+
 ## Caracteres multibyte en las opciones no válidas
 
 **bash:** al rechazar una opción que es un carácter multibyte, solo copia su primer byte, y el mensaje queda con un byte suelto: `cd: -\303: invalid option`.

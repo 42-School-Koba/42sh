@@ -59,6 +59,7 @@
 	// local, como en bash. El de solo lectura va solo con el nombre, también desde readonly y
 	// export, y en modo POSIX es un error de asignación de un builtin especial
 	static int assignment_error(const char *builtin, const char *name, const char *subscript) {
+		if (shell.error == E_VAR_ARITHMETIC) return (1);
 		if (shell.error == E_VAR_READONLY) {
 			subscript = NULL;
 			if (builtin && (!strcmp(builtin, "readonly") || !strcmp(builtin, "export"))) {
@@ -90,19 +91,19 @@
 
 	#pragma region "Index"
 
-		// El índice de un array indexado: un número, y negativo cuenta desde el mayor más uno.
-		// Devuelve -1 si no vale, con shell.error
+		// El índice de un array indexado: una expresión aritmética, y negativo cuenta desde el
+		// mayor más uno. Devuelve -1 si no vale, con shell.error
 		static long array_index(const char *name, const char *subscript) {
-			int		error = 0;
-			long	index = parameter_number(subscript, &error);
+			long index = 0;
 
-			if (!error && index < 0) {
+			if (arith_subscript(subscript, &index)) return (shell.error = E_VAR_ARITHMETIC, -1);
+			if (index < 0) {
 				t_var	**elements = NULL;
 				int		count = variable_elements(variable_get(shell.env, name, 1), &elements);
 				if (count > 0) index += atol(elements[count - 1]->key) + 1;
 				free(elements);
 			}
-			if (error || index < 0 || index > INT_MAX) return (shell.error = E_VAR_INVALID_INDEX, -1);
+			if (index < 0) return (shell.error = E_VAR_INVALID_INDEX, -1);
 			return (index);
 		}
 
@@ -122,7 +123,7 @@
 
 			long index = array_index(name, subscript);
 			if (index < 0) return (1);
-			return (variable_array_set(shell.env, name, (int)index, value, append, local) != 0);
+			return (variable_array_set(shell.env, name, index, value, append, local) != 0);
 		}
 
 	#pragma endregion
@@ -302,7 +303,7 @@
 					next = array_index(name, elements[i].key);
 					if (next < 0) return (1);
 				}
-				if (variable_array_set(shell.env, name, (int)next++, elements[i].value, elements[i].append, local)) return (1);
+				if (variable_array_set(shell.env, name, next++, elements[i].value, elements[i].append, local)) return (1);
 			}
 			return (0);
 		}
@@ -359,14 +360,16 @@
 		if (!target) return (free(copy), 1);
 		if (strcmp(target, assignment.name)) local = 0;
 
-		size_t	len = strlen(assignment.value);
-		int		failed = 0;
+		size_t		len = strlen(assignment.value);
+		int			failed = 0;
+		const char	*context = arith_context(builtin);
 		shell.error = 0;
 		if (compound && !assignment.subscript && len >= 2 && assignment.value[0] == '(' && assignment.value[len - 1] == ')') {
 			assignment.value[len - 1] = '\0';
 			failed = assign_compound(target, assignment.value + 1, assignment.append, flags, local);
 		}
 		else failed = assign_value(target, assignment.subscript, assignment.value, assignment.append, flags, local);
+		arith_context(context);
 		free(target);
 
 		if (failed) assignment_error(builtin, assignment.name, assignment.subscript);
@@ -391,8 +394,10 @@
 			int flags = 0;
 			if (shell.options.allexport) flags = VAR_EXPORTED;
 
+			// Una expresión de declare -i que falla es un error de expansión, como en bash
 			int failed = assign_text(text, NULL, flags, 0, compound);
 			free(text);
+			if (failed > 0 && shell.error == E_VAR_ARITHMETIC) return (ASSIGN_EXPANSION);
 			return (failed > 0);
 		}
 
@@ -479,6 +484,9 @@
 			saved->next = *saved_list;
 			*saved_list = saved;
 
+			// Como en bash, el valor temporal va tal cual, sin -i, -l ni -u: los atributos
+			// vuelven con el resto de la variable en restore_temporary
+			if (var) var->flags &= ~(VAR_INTEGER | VAR_LOWER | VAR_UPPER);
 			int failed = variable_scalar_set(shell.env, assignment.name, assignment.value, assignment.append, VAR_EXPORTED, 0);
 			if (failed) assignment_error(NULL, assignment.name, NULL);
 			free(text);

@@ -7,6 +7,7 @@
 	#include "expansion/expansion.h"
 	#include "utils/utils.h"
 
+	#include <limits.h>
 	#include <stdio.h>
 	#include <sys/stat.h>
 	#include <unistd.h>
@@ -277,26 +278,32 @@
 
 #pragma region "Stored Value"
 
-	// El valor que se guarda según los atributos: -i lo evalúa como un número (y += suma), y -l y
-	// -u lo pasan a minúsculas o mayúsculas. Los números son provisionales hasta la aritmética
-	// de la etapa 8. Devuelve NULL sin memoria
+	// El valor que se guarda según los atributos: -i lo evalúa como una expresión aritmética (y
+	// += suma la del valor anterior), y -l y -u lo pasan a minúsculas o mayúsculas. Devuelve NULL
+	// con shell.error: sin memoria, o E_VAR_ARITHMETIC si la expresión falla (ya avisada, y la
+	// orden se descarta, como en bash)
 	static char *stored_value(int flags, const char *old, const char *value, int append) {
 		if (flags & VAR_INTEGER) {
 			char	number[32];
-			int		error = 0;
-			long	result = parameter_number(value, &error);
+			long	result = 0;
+			long	previous = 0;
 
-			if (append && old) result += parameter_number(old, &error);
-			snprintf(number, sizeof(number), "%ld", result);
-			return (ft_strdup(number));
+			if (append && old && arith_integer(old, &previous))	return (shell.error = E_VAR_ARITHMETIC, NULL);
+			if (arith_integer(value, &result))					return (shell.error = E_VAR_ARITHMETIC, NULL);
+			snprintf(number, sizeof(number), "%ld", (long)((unsigned long)result + (unsigned long)previous));
+			char *stored = ft_strdup(number);
+			if (!stored) shell.error = E_NO_MEMORY;
+			return (stored);
 		}
 
 		char *joined = NULL;
 		if (append && old)	joined = ft_strjoin(old, value, J_FREE_NONE);
 		else				joined = ft_strdup(value);
+		if (!joined) shell.error = E_NO_MEMORY;
 		if (!joined || !(flags & (VAR_LOWER | VAR_UPPER))) return (joined);
 
 		char *converted = transform_case(joined, (flags & VAR_UPPER) ? 'U' : 'L');
+		if (!converted) shell.error = E_NO_MEMORY;
 		free(joined);
 		return (converted);
 	}
@@ -371,6 +378,37 @@
 
 #pragma endregion
 
+#pragma region "Integer"
+
+	// La variable en la que se va a guardar: con local, la del entorno actual; si no, la visible
+	static t_var *store_target(t_env *env, const char *key, int local) {
+		shell.error = 0;
+		if (!local) {
+			t_var *var = variable_get(env, key, 1);
+			shell.error = 0;
+			return (var);
+		}
+		for (t_var *var = env->variable[hash_index(key)]; var; var = var->next)
+			if (!strcmp(var->key, key)) return (var);
+		return (NULL);
+	}
+
+	// Con declare -i, la expresión se evalúa antes de buscar dónde se guarda el valor, porque
+	// puede asignar variables, también la misma (declare -i x; x='x=2, 5'). Después se guarda el
+	// número, que ya no asigna nada. old es el valor al que suma +=. Devuelve 1 si hay que
+	// guardar *number, 0 si no es un entero y -1 si la evaluación falla
+	static int integer_first(const t_var *var, int type, const char *old, const char *value, int append, char **number) {
+		int flags = type | ((var) ? (int)var->flags : 0);
+
+		*number = NULL;
+		if (!value || !(flags & VAR_INTEGER) || (var && (var->flags & VAR_READONLY))) return (0);
+
+		*number = stored_value(VAR_INTEGER, (append) ? old : NULL, value, append);
+		return ((*number) ? 1 : -1);
+	}
+
+#pragma endregion
+
 #pragma region "Types"
 
 	#pragma region "Scalar"
@@ -392,7 +430,7 @@
 
 		#pragma region "Set"
 
-			int variable_scalar_set(t_env *env, const char *key, const char *value, int append, int type, int local) {
+			static int scalar_store(t_env *env, const char *key, const char *value, int append, int type, int local) {
 				if (!env || !key) return (0);
 
 				type &= (VAR_EXPORTED | VAR_READONLY | VAR_INTEGER | VAR_LOWER | VAR_UPPER | VAR_TRACE);
@@ -433,7 +471,7 @@
 						if (!var->data.scalar) {
 							free(var->key);
 							free(var);
-							return (shell.error = E_NO_MEMORY, 1);
+							return (1);
 						}
 					}
 
@@ -450,12 +488,12 @@
 				// Variable exists, update value
 				if (append) {
 					char *new_value = stored_value(var->flags | type, var->data.scalar, value, 1);
-					if (!new_value) return (shell.error = E_NO_MEMORY, 1);
+					if (!new_value) return (1);
 					free(var->data.scalar);
 					var->data.scalar = new_value;
 				} else {
 					char *new_value = stored_value(var->flags | type, NULL, value, 0);
-					if (!new_value) return (shell.error = E_NO_MEMORY, 1);
+					if (!new_value) return (1);
 					free(var->data.scalar);
 					var->data.scalar = new_value;
 				}
@@ -467,6 +505,21 @@
 				return (0);
 			}
 
+			int variable_scalar_set(t_env *env, const char *key, const char *value, int append, int type, int local) {
+				if (!env || !key) return (0);
+
+				t_var	*var = store_target(env, key, local);
+				char	*number = NULL;
+				int		integer = 0;
+				if (!var || !(var->flags & (VAR_ARRAY | VAR_ASSOCIATIVE))) integer = integer_first(var, type, (var) ? var->data.scalar : NULL, value, append, &number);
+				if (integer < 0) return (1);
+				if (!integer) return (scalar_store(env, key, value, append, type, local));
+
+				int result = scalar_store(env, key, number, 0, type, local);
+				free(number);
+				return (result);
+			}
+
 		#pragma endregion
 
 	#pragma endregion
@@ -475,10 +528,10 @@
 
 		#pragma region "Get"
 
-			char *variable_array_get(t_env *env, const char *key, int index) {
+			char *variable_array_get(t_env *env, const char *key, long index) {
 				if (!env || !key)	return (NULL);
 				if (index < 0)		return (shell.error = E_VAR_INVALID_INDEX, NULL);
-				if (function_stack_count(key) > 0) return (function_stack_get(key, index));
+				if (function_stack_count(key) > 0) return ((index > INT_MAX) ? NULL : function_stack_get(key, (int)index));
 
 				t_var *var = variable_get(env, key, 1);
 				if (!var) return (NULL);
@@ -489,7 +542,7 @@
 
 				// Search in array hash
 				char idx_str[32];
-				snprintf(idx_str, sizeof(idx_str), "%d", index);
+				snprintf(idx_str, sizeof(idx_str), "%ld", index);
 
 				t_var *elem = var->data.array[hash_index(idx_str)];
 				while (elem) {
@@ -505,7 +558,7 @@
 
 		#pragma region "Set"
 
-			int variable_array_set(t_env *env, const char *key, int index, const char *value, int append, int local) {
+			static int array_store(t_env *env, const char *key, long index, const char *value, int append, int local) {
 				if (!env || !key)	return (0);
 				if (index < 0)		return (shell.error = E_VAR_INVALID_INDEX, E_VAR_INVALID_INDEX);
 
@@ -586,7 +639,7 @@
 
 				// Search if element already exists
 				char idx_str[32];
-				snprintf(idx_str, sizeof(idx_str), "%d", index);
+				snprintf(idx_str, sizeof(idx_str), "%ld", index);
 
 				unsigned int hash = hash_index(idx_str);
 				t_var *elem = var->data.array[hash];
@@ -595,12 +648,12 @@
 					if (!strcmp(elem->key, idx_str)) {
 						if (append) {
 							char *new_value = stored_value(var->flags, elem->data.scalar, value, 1);
-							if (!new_value) return (shell.error = E_NO_MEMORY, E_NO_MEMORY);
+							if (!new_value) return (shell.error);
 							free(elem->data.scalar);
 							elem->data.scalar = new_value;
 						} else {
 							char *new_value = stored_value(var->flags, NULL, value, 0);
-							if (!new_value) return (shell.error = E_NO_MEMORY, E_NO_MEMORY);
+							if (!new_value) return (shell.error);
 							free(elem->data.scalar);
 							elem->data.scalar = new_value;
 						}
@@ -623,7 +676,7 @@
 				if (!new_elem_value) {
 					free(elem->key);
 					free(elem);
-					return (shell.error = E_NO_MEMORY, E_NO_MEMORY);
+					return (shell.error);
 				}
 				elem->data.scalar = new_elem_value;
 				elem->flags = 0;
@@ -633,11 +686,29 @@
 				return (0);
 			}
 
+			int variable_array_set(t_env *env, const char *key, long index, const char *value, int append, int local) {
+				if (!env || !key) return (0);
+
+				t_var		*var = store_target(env, key, local);
+				char		*number = NULL;
+				const char	*old = NULL;
+				if (var && (var->flags & VAR_ARRAY))	old = variable_array_get(env, key, index);
+				else if (var && index == 0)				old = var->data.scalar;
+				int integer = 0;
+				if (!var || !(var->flags & VAR_ASSOCIATIVE)) integer = integer_first(var, 0, old, value, append, &number);
+				if (integer < 0) return (shell.error);
+				if (!integer) return (array_store(env, key, index, value, append, local));
+
+				int result = array_store(env, key, index, number, 0, local);
+				free(number);
+				return (result);
+			}
+
 		#pragma endregion
 
 		#pragma region "Remove"
 
-			int variable_array_remove(t_env *env, const char *key, int index) {
+			int variable_array_remove(t_env *env, const char *key, long index) {
 				if (!env || !key)	return (0);
 				if (index < 0)		return (shell.error = E_VAR_INVALID_INDEX, E_VAR_INVALID_INDEX);
 
@@ -647,7 +718,7 @@
 				if (!(var->flags & VAR_ARRAY)) return (shell.error = E_VAR_INVALID_TYPE, E_VAR_INVALID_TYPE);
 
 				char idx_str[32];
-				snprintf(idx_str, sizeof(idx_str), "%d", index);
+				snprintf(idx_str, sizeof(idx_str), "%ld", index);
 
 				unsigned int hash = hash_index(idx_str);
 				t_var *elem = var->data.array[hash];
@@ -759,7 +830,7 @@
 
 		#pragma region "Set"
 
-			int variable_assoc_set(t_env *env, const char *key, const char *assoc_key, const char *value, int append, int local) {
+			static int assoc_store(t_env *env, const char *key, const char *assoc_key, const char *value, int append, int local) {
 				if (!env || !key )				return (0);
 				if (!assoc_key || !*assoc_key)	return (shell.error = E_VAR_INVALID_INDEX, E_VAR_INVALID_INDEX);
 
@@ -815,12 +886,12 @@
 					if (!strcmp(elem->key, assoc_key)) {
 						if (append) {
 							char *new_value = stored_value(var->flags, elem->data.scalar, value, 1);
-							if (!new_value) return (shell.error = E_NO_MEMORY, E_NO_MEMORY);
+							if (!new_value) return (shell.error);
 							free(elem->data.scalar);
 							elem->data.scalar = new_value;
 						} else {
 							char *new_value = stored_value(var->flags, NULL, value, 0);
-							if (!new_value) return (shell.error = E_NO_MEMORY, E_NO_MEMORY);
+							if (!new_value) return (shell.error);
 							free(elem->data.scalar);
 							elem->data.scalar = new_value;
 						}
@@ -843,7 +914,7 @@
 				if (!new_elem_value) {
 					free(elem->key);
 					free(elem);
-					return (shell.error = E_NO_MEMORY, E_NO_MEMORY);
+					return (shell.error);
 				}
 				elem->data.scalar = new_elem_value;
 				elem->order = ++g_assoc_order;
@@ -851,6 +922,24 @@
 				var->data.array[hash] = elem;
 
 				return (0);
+			}
+
+			int variable_assoc_set(t_env *env, const char *key, const char *assoc_key, const char *value, int append, int local) {
+				if (!env || !key) return (0);
+
+				t_var	*var = store_target(env, key, local);
+				char	*number = NULL;
+				int		integer = 0;
+				if (var && (var->flags & VAR_ASSOCIATIVE) && assoc_key && *assoc_key) {
+					const char *old = variable_assoc_get(env, key, assoc_key);
+					integer = integer_first(var, 0, old, value, append, &number);
+				}
+				if (integer < 0) return (shell.error);
+				if (!integer) return (assoc_store(env, key, assoc_key, value, append, local));
+
+				int result = assoc_store(env, key, assoc_key, number, 0, local);
+				free(number);
+				return (result);
 			}
 
 		#pragma endregion
@@ -988,12 +1077,12 @@
 				// Variable exists, update value
 				if (append) {
 					char *new_value = ft_strjoin(var->data.scalar, value, J_FREE_NONE);
-					if (!new_value) return (shell.error = E_NO_MEMORY, E_NO_MEMORY);
+					if (!new_value) return (shell.error);
 					free(var->data.scalar);
 					var->data.scalar = new_value;
 				} else {
 					char *new_value = ft_strdup(value);
-					if (!new_value) return (shell.error = E_NO_MEMORY, E_NO_MEMORY);
+					if (!new_value) return (shell.error);
 					free(var->data.scalar);
 					var->data.scalar = new_value;
 				}

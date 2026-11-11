@@ -1,5 +1,6 @@
 #pragma region "Includes"
 
+	#include "expansion/expansion.h"
 	#include "internal/shell.h"
 	#include "executor/executor.h"
 	#include "executor/function.h"
@@ -383,8 +384,10 @@
 			int unset = attributes(result, 1);
 			int ret = 0;
 
-			for (int i = 0; i < result->argc; ++i)
+			// Un error que descarta la orden (declare -i x=1/0) para también el resto de nombres
+			for (int i = 0; i < result->argc && !shell.discard; ++i)
 				if (declare_name(result->argv[i], set, unset, local, builtin)) ret = 1;
+			if (ret && (shell.exit || shell.discard)) return (arith_status());
 			return (ret);
 		}
 

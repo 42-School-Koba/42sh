@@ -15,7 +15,7 @@ for ((i=0;i<3;i++))
 do :; done
 
 @ sintaxis: for aritmético con las tres expresiones vacías
-for (( ; ; )); do :; done
+for (( ; ; )); do break; done
 
 @ sintaxis: for aritmético con paréntesis en una expresión
 for ((i=0; (i<3); i++)); do :; done
@@ -23,7 +23,7 @@ for ((i=0; (i<3); i++)); do :; done
 @ sintaxis: for aritmético con líneas vacías antes de do
 for ((;;));
 
-do :; done
+do break; done
 
 @ sintaxis: for aritmético con dos expresiones
 for ((i=0;i<3)); do :; done
@@ -364,13 +364,13 @@ arith_for i = 0; i < 3; i++
       word ls
 
 @ ast: for aritmético vacío con { }
-for ((;;)) { ls; }
+for ((;;)) { break; }
 @@
 arith_for ; ; 
   body
     group
       simple
-        word ls
+        word break
 
 @ ast: arrays en asignaciones y en declare
 a=(1 "dos" [k]=v) declare -a x=(1)

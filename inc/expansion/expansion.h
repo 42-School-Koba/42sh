@@ -97,7 +97,16 @@
 	void	value_add(t_value *value, const char *item);
 	char	*value_join(const t_value *value, int star);
 	int		parameter_operator(t_expander *exp, const t_part *part, t_value *value, const char *name, const char *subscript, const char *op);
-	long	parameter_number(const char *text, int *error);
+
+	// Aritmética (arithmetic.c). Devuelven 1 si falla, con el error avisado
+	int			arith_evaluate(const char *expression, const char *command, long *value);
+	int			arith_expand(const char *text, size_t len, const char *command, long *value);
+	int			arith_subscript(const char *subscript, long *value);
+	int			arith_integer(const char *text, long *value);
+	const char	*arith_context(const char *builtin);
+	void		arith_discard(void);
+	void		arith_abandon(void);
+	int			arith_status(void);
 
 	// Transformaciones ${x@Q} y compañía (transform.c)
 	char	*transform_quote(const char *value);

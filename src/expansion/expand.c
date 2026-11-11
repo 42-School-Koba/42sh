@@ -5,6 +5,7 @@
 	#include "internal/shell.h"
 	#include "utils/utils.h"
 
+	#include <stdio.h>
 	#include <stdlib.h>
 	#include <string.h>
 
@@ -266,8 +267,7 @@
 
 	#pragma region "Written"
 
-		// Las sustituciones de comandos, la aritmética y las de procesos quedan escritas hasta sus
-		// etapas (8 y 9)
+		// Las sustituciones de comandos y las de procesos quedan escritas hasta la etapa 9
 		static void append_written(t_expander *exp, const t_part *part) {
 			const char	*open = "";
 			const char	*close = "";
@@ -276,7 +276,6 @@
 			switch (part->type) {
 				case PART_COMMAND:		open = "$(";	close = ")";		break;
 				case PART_BACKTICK:		open = "`";		close = "`";		break;
-				case PART_ARITHMETIC:	open = "$((";	close = "))";		break;
 				case PART_PROCESS_IN:	open = "<(";	close = ")";		break;
 				case PART_PROCESS_OUT:	open = ">(";	close = ")";		break;
 				default:													break;
@@ -286,6 +285,29 @@
 			expander_append(exp, open, strlen(open), mask);
 			expander_append(exp, part->value, part->len, mask);
 			expander_append(exp, close, strlen(close), mask);
+		}
+
+	#pragma endregion
+
+	#pragma region "Arithmetic"
+
+		// $(( )) y $[ ]: el texto se expande como entre comillas dobles y se evalúa. Un error
+		// descarta la orden, y en modo POSIX termina un shell no interactivo, como en bash. El
+		// número se divide en palabras si no va entre comillas, como cualquier expansión
+		static int append_arithmetic(t_expander *exp, const t_part *part) {
+			long	value = 0;
+			int		failed = arith_expand(part->value, part->len, NULL, &value);
+
+			if (failed > 0) {
+				if (shell.options.posix && shell.mode != MD_INTERACTIVE && !shell.exit)	expansion_fatal();
+				else																	arith_discard();
+			}
+			if (failed) return (-1);
+
+			char number[32];
+			snprintf(number, sizeof(number), "%ld", value);
+			expander_append(exp, number, strlen(number), (part->quote != QUOTE_NONE) ? MASK_QUOTED : MASK_EXPANDED);
+			return (0);
 		}
 
 	#pragma endregion
@@ -308,6 +330,9 @@
 					case PART_PARAMETER:
 					case PART_BRACE:
 						if (parameter_expand(exp, part)) return (-1);
+						break;
+					case PART_ARITHMETIC:
+						if (append_arithmetic(exp, part)) return (-1);
 						break;
 					default:
 						append_written(exp, part);

@@ -141,7 +141,7 @@
 			return (free_options(result), ret);
 		}
 
-		for (int i = 0; i < result->argc; ++i) {
+		for (int i = 0; i < result->argc && !shell.discard; ++i) {
 			if (has_option(result, 'f', 0))	ret = funcion_readonly(result, result->argv[i]);
 			else							ret = variable_readonly(result, result->argv[i]);
 		}

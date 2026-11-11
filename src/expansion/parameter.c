@@ -6,6 +6,7 @@
 	#include "utils/utils.h"
 
 	#include <ctype.h>
+	#include <limits.h>
 	#include <stdio.h>
 	#include <stdlib.h>
 	#include <string.h>
@@ -141,19 +142,20 @@
 				return (0);
 			}
 
-			int error = 0;
-			long index = parameter_number(key, &error);
-			if (error) {
-				error_print("%s: syntax error: operand expected (error token is \"%s\")", key, key);
-				free(key);
-				expansion_discard();
+			// El índice puede asignar variables (a[i++]): la variable se busca otra vez después
+			long index = 0;
+			int failed = arith_evaluate(key, NULL, &index);
+			free(key);
+			if (failed) {
+				arith_abandon();
 				return (-1);
 			}
-			free(key);
+			var = variable_get(shell.env, name, 1);
+			shell.error = 0;
 
 			int stack = function_stack_count(name);
 			if (stack >= 0) {
-				const char *item = function_stack_get(name, (int)index);
+				const char *item = (index > INT_MAX) ? NULL : function_stack_get(name, (int)index);
 				if (item) value_add(value, item);
 				return (0);
 			}
@@ -166,13 +168,14 @@
 
 			if (index < 0) {
 				index += array_max_index(var) + 1;
+				// Como bash, avisa y sigue con un valor vacío, y $? queda a 1
 				if (index < 0) {
 					error_print("%s: bad array subscript", name);
-					expansion_discard();
-					return (-1);
+					shell.exit_code = 1;
+					return (0);
 				}
 			}
-			const char *item = variable_array_get(shell.env, name, (int)index);
+			const char *item = variable_array_get(shell.env, name, index);
 			if (item) value_add(value, item);
 			return (0);
 		}

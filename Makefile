@@ -112,6 +112,7 @@ SRCS	=	main.c											\
 			executor/time.c									\
 			executor/words.c									\
 															\
+			expansion/arithmetic.c							\
 			expansion/expand.c								\
 			expansion/operator.c							\
 			expansion/parameter.c							\

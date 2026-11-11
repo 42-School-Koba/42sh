@@ -74,3 +74,14 @@ vivo 1
 --- ficheros
 == ./propio
 . ./propio
+
+@ mejora script gen: aritmética muy anidada da error en vez de agotar la pila
+printf '{ echo $(( '; printf '(%.0s' {1..30000}; printf 1; printf ')%.0s' {1..30000}; printf ' )); } 2>/dev/null\necho sigue $?\n'
+printf '{ echo $(( '; printf -- '-%.0s' {1..300000}; printf '1 )); } 2>/dev/null\necho sigue $?\n'
+@@
+rc: 0
+--- stdout
+sigue 1
+sigue 1
+--- stderr
+--- ficheros

@@ -1,8 +1,11 @@
 #pragma region "Includes"
 
+	#include "expansion/expansion.h"
 	#include "internal/shell.h"
 	#include "utils/utils.h"
 	#include "utils/getopt.h"
+
+	#include <string.h>
 
 #pragma endregion
 
@@ -114,24 +117,23 @@
 
 #pragma region "Let"
 
+	// Cada argumento es una expresión. Devuelve 1 si la última vale 0 o si una falla, que
+	// termina ahí. Como bash, no tiene opciones: solo se salta un -- delante, así let -1 vale
 	int bt_let(int argc, char **argv) {
-		t_long_option long_opts[] = {
-			{"help",	NO_ARGUMENT, 0},
-			{"version",	NO_ARGUMENT, 0},
-			{NULL, 0, 0}
-		};
+		int first = 1;
 
-		t_parse_result *result = parse_options(argc, argv, "", NULL, long_opts, "let arg [arg ...]", IGNORE_OFF);
-		if (!result) return (free_options(result), (shell.error == E_OPT_MAX || shell.error == E_OPT_INVALID || shell.error == E_OPT_NO_ARGUMENT) ? 2 : 1);
+		if (argc > 1 && !strcmp(argv[1], "--help"))		return (bt_let_help(HELP_NORMAL, 0));
+		if (argc > 1 && !strcmp(argv[1], "--version"))	return (version());
+		if (argc > 1 && !strcmp(argv[1], "--")) first = 2;
+		if (first >= argc) {
+			error_print("let: expression expected");
+			return (1);
+		}
 
-		if (find_long_option(result, "help"))		return (free_options(result), bt_let_help(HELP_NORMAL, 0));
-		if (find_long_option(result, "version"))	return (free_options(result), version());
-
-
-		int ret = 0;
-
-
-		return (free_options(result), ret);
+		long value = 0;
+		for (int i = first; i < argc; ++i)
+			if (arith_evaluate(argv[i], "let", &value)) return (arith_status());
+		return (value == 0);
 	}
 
 #pragma endregion

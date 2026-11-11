@@ -70,9 +70,9 @@
 	char	*variable_scalar_get(t_env *env, const char *key);
 	int		variable_scalar_set(t_env *env, const char *key, const char *value, int append, int type, int local);
 	//	---------- ARRAY -----------
-	char	*variable_array_get(t_env *env, const char *key, int index);
-	int		variable_array_set(t_env *env, const char *key, int index, const char *value, int append, int local);
-	int		variable_array_remove(t_env *env, const char *key, int index);
+	char	*variable_array_get(t_env *env, const char *key, long index);
+	int		variable_array_set(t_env *env, const char *key, long index, const char *value, int append, int local);
+	int		variable_array_remove(t_env *env, const char *key, long index);
 	int		variable_array_clear(t_env *env, const char *key);
 	int		variable_array_convert(t_env *env, const char *key, int associative);
 	char	*variable_array_values(t_env *env, const char *key);

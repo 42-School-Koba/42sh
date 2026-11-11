@@ -68,6 +68,8 @@
 	void	execute_if(const t_node *node);
 	void	execute_while(const t_node *node);
 	void	execute_for(const t_node *node);
+	void	execute_arith(const t_node *node);
+	void	execute_arith_for(const t_node *node);
 	void	execute_select(const t_node *node);
 	void	execute_case(const t_node *node);
 	void	execute_function_definition(const t_node *node);

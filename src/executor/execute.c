@@ -225,8 +225,6 @@
 			case NODE_SELECT:		name = "select";		break;
 			case NODE_CASE:			name = "case";			break;
 			case NODE_FUNCTION:		name = "function";		break;
-			case NODE_ARITH:		name = "((";			break;
-			case NODE_ARITH_FOR:	name = "for ((";		break;
 			case NODE_CONDITIONAL:	name = "[[";			break;
 			case NODE_COPROC:		name = "coproc";		break;
 			default:										break;
@@ -272,6 +270,8 @@
 			case NODE_CASE:			execute_case(node);							break;
 			case NODE_FUNCTION:		execute_function_definition(node);			break;
 			case NODE_COPROC:		execute_coproc(node);						break;
+			case NODE_ARITH:		execute_arith(node);	check_failure();	break;
+			case NODE_ARITH_FOR:	execute_arith_for(node);					break;
 			default:				execute_not_implemented(node);				break;
 		}
 	}

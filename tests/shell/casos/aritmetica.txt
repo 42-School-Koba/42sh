@@ -1,0 +1,254 @@
+Expansión aritmética, (( )), for (( )), let, índices y declare -i, comparados con bash. Los
+casos básicos de la hoja están en sustituciones.txt.
+
+@ salida: precedencia y asociatividad
+echo $(( 1 + 2 * 3 - 4 / 2 )) $(( 2 ** 3 ** 2 )) $(( -2 ** 2 )) $(( 7 / -2 )) $(( 7 % -2 )) $(( -7 % 2 ))
+echo $(( 1 << 2 | 1 ^ 3 & 2 )) $(( 5 > 3 == 1 )) $(( 1 < 2 < 3 )) $(( 2 & 3 == 3 ))
+echo $(( 1 && 0 || 1 )) $(( !0 )) $(( ~0 )) $(( !!7 )) $(( ~~3 )) $(( - -1 )) $(( --1 )) $(( ++5 ))
+echo $(( 1--1 )) $(( 1---1 )) $(( 1+++1 )) $(( (1 + 2) * 3 )) $(( ((((7)))) ))
+
+@ salida: condicional y coma
+echo $(( 5 > 3 ? 10 : 20 )) $(( 1 ? 2 : 3 ? 4 : 5 )) $(( 0 ? 2 : 0 ? 4 : 5 )) $(( 1 ? 2, 3 : 4 ))
+echo $(( i = 3, j = i * 2, j + 1 )) $i $j
+echo $(( l = 0 ? 1 : 2 )) $(( m = 1 ? 7 : 8, m ))
+
+@ salida: bases
+echo $(( 0x1F + 0X10 + 2#11 + 017 )) $(( 010 )) $(( 00 )) $(( 0x ))
+echo $(( 36#zz )) $(( 37#a )) $(( 64#A )) $(( 64#_@ )) $(( 2#1111 + 8#17 + 16#ff + 36#Z + 64#@ ))
+
+@ salida: desbordamiento de 64 bits
+echo $(( 9223372036854775807 + 1 )) $(( 2 ** 63 )) $(( 2 ** 64 )) $(( -9223372036854775808 / -1 )) $(( -9223372036854775808 % -1 ))
+echo $(( 0x7fffffffffffffff + 0x7fffffffffffffff )) $(( 18446744073709551617 )) $(( 999999999999999999999 ))
+echo $(( 1 << 64 )) $(( 1 << -1 )) $(( 1 << 63 >> 63 )) $(( -1 >> 1 ))
+
+@ salida: incrementos y asignaciones compuestas
+x=5
+echo $(( x++ + ++x )) $x $(( x-- - --x )) $x
+echo $(( x += 2 )) $(( x -= 1 )) $(( x *= 3 )) $(( x /= 2 )) $(( x %= 4 )) $x
+echo $(( x <<= 3 )) $(( x >>= 1 )) $(( x &= 6 )) $(( x |= 9 )) $(( x ^= 1 )) $x
+echo $(( a = b = c = 4 )) $a $b $c $(( x =+ 3 ))
+y=2; echo $(( x+++y )) $x
+
+@ salida: variables que se evalúan a su vez
+x='1+2'; echo $(( x * 2 )) $(( $x * 2 ))
+x=y; y=z; z=7; echo $(( x ))
+v=' 7 '; echo $(( v + 1 ))
+p='q+1'; q='r*2'; r=3; echo $(( p ))
+s=hello; echo $(( s )); hello=3; echo $(( s ))
+echo $(( u + 1 )) $(( nada ))
+echo $(( RANDOM >= 0 )) $(( LINENO > 0 ))
+
+@ salida: comillas y expansiones dentro
+r=3
+echo $(( "1" + 2 )) $(( "$r" * 2 )) "$(( 2 + 2 ))" '$(( 2 + 2 ))'
+echo $(( $(( 2 + 3 )) * 2 )) $(( 1 ${undefined:-+} 2 )) $(( ${#r} + 1 ))
+echo $[ 1 + 2 ] $[r*2] "$[ 5 % 3 ]"
+echo $(( 1 +
+2 ))
+
+@ salida: el resultado se divide con IFS
+IFS=1; echo $(( 111 )) "$(( 111 ))"
+
+@ salida script: errores de sintaxis
+echo $(( '1' + 2 ))
+echo $(( 1 + ))
+echo $(( 1 2 ))
+echo $(( 1 ? 2 ))
+echo $(( 1 ?: 2 ))
+echo $(( 3 ? : 4 ))
+echo $(( 1 @ 2 ))
+echo $(( 1 +* 2 ))
+echo $(( 4 & & 5 ))
+echo $(( x$ ))
+echo $(( ! ))
+echo $(( 5++ ))
+echo $(( --x++ ))
+echo $(( x++ ++ ))
+echo $? fin
+
+@ salida script: errores de números
+echo $(( 08 ))
+echo $(( 1 + 09 ))
+echo $(( 0x1g ))
+echo $(( 1e ))
+echo $(( 65#1 ))
+echo $(( 1#1 ))
+echo $(( 0#1 ))
+echo $(( 0x0#1 ))
+echo $(( 3# ))
+echo $(( 2#102 ))
+echo $(( 0 && 08 ))
+echo fin
+
+@ salida script: errores de asignación
+x=1
+echo $(( 1 = 2 ))
+echo $(( (1)=2 ))
+echo $(( x++=3 ))
+echo $(( --x=9 ))
+echo $(( x+= ))
+echo $(( 7 %= 0 ))
+echo $(( 1 << 2 = 3 ))
+echo $(( a = b = ))
+echo fin
+
+@ salida script: división por cero y exponente negativo
+echo $(( 1 / 0 ))
+echo $(( 7 % 0 ))
+x=4; echo $(( x /= 0 ))
+echo $(( 2 ** -1 ))
+echo $(( 0 && 1 / 0 )) $(( 1 || 1 / 0 )) $(( 0 ? 1 / 0 : 2 )) $(( 1 ? 2 : 1 / 0 ))
+echo fin
+
+@ salida script: un error descarta el resto de la línea
+echo a $(( 1 / 0 )); echo b
+echo c
+x=$(( 1 / 0 )); echo d
+f() { echo $(( 1 / 0 )); echo dentro; }; f; echo e
+echo f
+
+@ salida script: recursión de variables
+x=x; echo $(( x )); echo no
+a=b; b=c; c=a; echo $(( a )); echo no
+p=q; q=p
+echo $(( 0 ? p : 1 )) $(( 1 ? 1 : p )) $(( 0 && p ))
+echo fin
+
+@ salida script: variable de solo lectura
+readonly r=3
+echo $(( r + 1 ))
+echo $(( r = 4 )); echo no
+(( r = 4 )); echo st=$?
+let r=5; echo let=$?
+echo fin
+
+@ salida: arrays en la aritmética
+a=(1 2); x=2; declare -A h
+echo $(( a[1] = 4, a[1] )) $(( a[x-1] + a[0] )) $(( a[-1] )) $(( b[1] ))
+echo $(( h[k] += 1, h[k] )) $(( a[1]++ )) ${a[1]} $(( ++a[0] )) ${a[*]}
+echo $(( a[-9] )) $(( u[-1] ))
+echo $(( a[@] ))
+echo $(( a[1 ))
+echo $(( 0 && y[ ))
+i=1; (( b[i++] = i )); echo ${b[1]} ${b[2]} $i
+k='a b'; h[$k]=1; echo $(( h[$k] + 1 ))
+echo fin
+
+@ salida: índices aritméticos fuera de la aritmética
+arr=(10 20 30 40); i=1
+echo ${arr[i+1]} ${arr[ $i ]} ${arr[-1]} ${arr[i*2-1]}
+arr[i+5]=60; echo ${!arr[@]}
+unset 'arr[i+5]'; echo ${!arr[@]}
+arr[9223372036854775807]=x; arr[5000000000]=y; echo ${!arr[@]} ${arr[5000000000]}
+c=([1+1]=a [2*2]=b); echo ${!c[@]}
+s=abcdefgh; echo ${s:1+1:2*2} ${s: -3:2} ${s:(-2)} ${s:i} ${arr[@]:1:2}
+
+@ salida script: índices que dan error
+a=(1 2 3); s=abc; y=5
+echo ${a[1/0]}; echo no1
+echo ${s:1/0}; echo no2
+unset 'a[y/0]'; echo no3
+z[1/0]=3; echo no4
+w=([1/0]=4); echo no5
+echo ${a[-9]} sigue $?
+a[-9]=9; echo no6
+echo fin
+
+@ salida: (( ))
+(( z = 2 ** 10 )); echo $? $z
+(( 0 )) || echo cero
+(( 1 / 0 )); echo st=$?
+(( )); echo vacio=$?
+(( '1' + 2 )); echo $?
+(( "1" + 2 )); echo $?
+if (( 3 > 2 )); then echo mayor; fi
+i=0; while (( i++ < 3 )); do echo w$i; done
+x=3; (( x > 2 )) && echo si
+
+@ salida: for (( ))
+for ((k = 0; k < 6; k += 2)); do echo k$k; done; echo fin=$?
+for ((k = 0; k < 0; k++)); do false; done; echo nada=$?
+for ((k = 0; k < 3; k++)); do (( k == 1 )) && continue; echo c$k; done
+for ((k = 0; ; k++)); do (( k == 2 )) && break; echo b$k; done
+for ((m = 0; m < 2; m++)); do for ((n = 0; n < 3; n++)); do (( n == 1 )) && continue 2; echo $m$n; done; done
+n=3; for ((j = n; j > 0; j--)) { echo j$j; }
+for ((k = 0; k < 2; k++)) do echo nodo$k; done
+for ((;;)); do echo una; break; done
+for ((k = 1 / 0; k < 2; k++)); do echo no; done; echo err=$?
+for ((k = 0; k < 2; k += 1 / 0)); do echo una$k; done; echo err2=$?
+for ((k = 0; k < 2 / 0; k++)); do echo no; done; echo err3=$?
+
+@ salida: let
+let a=1+2 'b = a * 3' c=b--; echo $? $a $b $c
+let 0 1; echo $?
+let 1 0; echo $?
+let -- 5; echo $?
+let -1; echo $?
+let 1/0 x=9; echo $? x=$x
+let; echo $?
+
+@ salida: declare -i
+declare -i di=7; di+=3; echo $di; di='di * 2'; echo $di; di=010; echo $di
+declare -i dj=abc; echo $dj
+declare -ia ia=(1+1 2*3); echo ${ia[@]}; ia[2]=5+5; ia+=(9-1); echo ${ia[@]}
+declare -iA ha; ha[x]=2+2; ha[y]+=3; ha[y]+=3; echo ${ha[x]} ${ha[y]}
+f() { local -i t=4*4; echo $t; return $(( t > 10 )); }; f; echo ret=$?
+declare -i x; x='y=1, 5'; echo $x $y
+declare -i q=5; q=1+1 env | grep '^q='; echo $q
+
+@ salida: un índice que falla termina -c y deja a medias eval, como bash
+a=(1); eval 'echo ${a[1/0]}; echo no1'; echo no2
+echo no3
+
+@ salida script: un índice que falla en un eval descarta la línea del script
+a=(1); eval 'echo ${a[1/0]}; echo no1'; echo no2
+echo sigue
+eval 'echo $((1/0)); echo no3'; echo sigue2
+eval 'declare -i n; n=1/0; echo no4'; echo no5
+echo fin
+
+@ salida script: declare -i con errores
+declare -i e; e='1/0'; echo no
+echo e=$e
+declare -i g=3 h='1/0' k=5; echo no2
+echo g=$g k=$k
+declare -i m; m+='1/0'; echo no3
+declare -i n; n=1/0 true; echo sigue $?
+f() { local -i z=1/0; echo no4; }; f; echo fin
+
+@ salida: set -u
+set -u
+echo $(( nada + 1 ))
+echo no
+
+@ salida: set -u en (( ))
+set -u
+(( nada ))
+echo no
+
+@ salida: set -u en let y declare -i
+set -u
+let nada
+echo no
+
+@ salida: set -e y la trampa ERR con (( ))
+trap 'echo err' ERR
+(( 0 ))
+let 0
+trap - ERR
+set -e
+(( 0 )) || echo protegido
+if (( 0 )); then :; fi
+x=1; (( x-- )); echo sigue $x
+echo antes
+(( 0 ))
+echo despues
+
+@ salida: modo POSIX: un error de expansión aritmética termina el shell
+set -o posix
+echo $(( 1 / 0 ))
+echo no
+
+@ salida: referencias y la pila de funciones
+declare -n ref=target; target=4; echo $(( ref * 2 )); (( ref += 1 )); echo $target
+f() { echo $(( ${#FUNCNAME[@]} )) ${FUNCNAME[0]}; g; }; g() { echo $(( FUNCNAME[1] )); }; f

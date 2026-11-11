@@ -8,6 +8,7 @@
 	#include "utils/utils.h"
 
 	#include <ctype.h>
+	#include <limits.h>
 	#include <stdlib.h>
 	#include <string.h>
 	#include <wchar.h>
@@ -16,46 +17,10 @@
 #pragma endregion
 
 // Los operadores de ${...}: lo que va detrás del nombre. Los patrones se comparan con el motor
-// de pattern.c, sobre la cadena pasada una vez a caracteres anchos, y los números con
-// parameter_number hasta la aritmética de la etapa 8
+// de pattern.c, sobre la cadena pasada una vez a caracteres anchos, y los números son
+// expresiones aritméticas
 
 #pragma region "Helpers"
-
-	#pragma region "Number"
-
-		// Un número entero con signo, o el valor de una variable que lo contiene. Provisional hasta
-		// el evaluador aritmético de la etapa 8. Vacío es 0
-		long parameter_number(const char *text, int *error) {
-			*error = 0;
-			for (int depth = 0; depth < 10; ++depth) {
-				while (isspace((unsigned char)*text)) text++;
-
-				size_t len = strlen(text);
-				while (len && isspace((unsigned char)text[len - 1])) len--;
-				if (!len) return (0);
-
-				size_t i = 0;
-				if (text[0] == '-' || text[0] == '+') i = 1;
-				size_t digits = i;
-				while (digits < len && isdigit((unsigned char)text[digits])) digits++;
-				if (digits == len && digits > i) return (strtol(text, NULL, 10));
-
-				if (!isalpha((unsigned char)text[0]) && text[0] != '_') break;
-				for (i = 1; i < len; ++i)
-					if (!isalnum((unsigned char)text[i]) && text[i] != '_') return (*error = 1, 0);
-
-				char *name = strndup(text, len);
-				if (!name) return (*error = 1, 0);
-				text = variable_scalar_get(shell.env, name);
-				free(name);
-				if (!text) return (0);
-			}
-
-			*error = 1;
-			return (0);
-		}
-
-	#pragma endregion
 
 	#pragma region "Boundary"
 
@@ -227,9 +192,12 @@
 				t_var *var = variable_get(shell.env, name, 1);
 				if (var && (var->flags & VAR_ASSOCIATIVE)) failed = variable_assoc_set(shell.env, name, subscript, text, 0, 0);
 				else {
-					int error = 0;
-					long index = parameter_number(subscript, &error);
-					failed = error || variable_array_set(shell.env, name, (int)index, text, 0, 0);
+					long index = 0;
+					if (arith_subscript(subscript, &index)) {
+						free(text);
+						return (-1);
+					}
+					failed = index < 0 || variable_array_set(shell.env, name, index, text, 0, 0);
 				}
 			}
 			else failed = variable_scalar_set(shell.env, name, text, 0, type, 0);
@@ -626,21 +594,13 @@
 			return (strlen(text));
 		}
 
-		// Un número de la subcadena, ya expandido. Devuelve -1 con el error avisado
-		static int substring_number(const char *text, size_t len, long *number) {
-			char *expanded = expand_text(text, len, SEGMENT_WORD, 0);
-			if (!expanded) return (-1);
+		// Un número de la subcadena: una expresión aritmética, con el nombre del parámetro delante
+		// de los errores, como bash. Devuelve -1 con el error avisado
+		static int substring_number(const char *name, const char *text, size_t len, long *number) {
+			int failed = arith_expand(text, len, name, number);
 
-			int error = 0;
-			*number = parameter_number(expanded, &error);
-			if (error) {
-				error_print("%s: syntax error: operand expected (error token is \"%s\")", expanded, expanded);
-				free(expanded);
-				expansion_discard();
-				return (-1);
-			}
-			free(expanded);
-			return (0);
+			if (failed > 0) arith_discard();
+			return ((failed) ? -1 : 0);
 		}
 
 		static int substring_negative(long length) {
@@ -750,8 +710,8 @@
 			long	length = 0;
 			int		has_length = (text[colon] == ':');
 
-			if (substring_number(text, colon, &offset)) return (-1);
-			if (has_length && substring_number(text + colon + 1, strlen(text + colon + 1), &length)) return (-1);
+			if (substring_number(name, text, colon, &offset)) return (-1);
+			if (has_length && substring_number(name, text + colon + 1, strlen(text + colon + 1), &length)) return (-1);
 
 			if (value->list) {
 				if (has_length && length < 0) return (substring_negative(length));

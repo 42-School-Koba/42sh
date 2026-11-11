@@ -110,19 +110,20 @@
 		else if (var && (!strcmp(subscript, "@") || !strcmp(subscript, "*")))	variable_unset(shell.env, name, 1);
 		else if (var && (var->flags & VAR_ASSOCIATIVE))							variable_assoc_remove(shell.env, name, subscript);
 		else if (var && (var->flags & VAR_ARRAY)) {
-			int		error = 0;
-			long	index = parameter_number(subscript, &error);
-			if (!error && index < 0) {
+			long	index = 0;
+			int		failed = arith_subscript(subscript, &index);
+			if (!failed && index < 0) {
 				t_var	**elements = NULL;
 				int		count = variable_elements(var, &elements);
 				if (count > 0) index += atol(elements[count - 1]->key) + 1;
 				free(elements);
 			}
-			if (error || index < 0) {
+			if (failed) ret = 1;
+			else if (index < 0) {
 				error_print("unset: %s: bad array subscript", arg);
 				ret = 1;
 			}
-			else variable_array_remove(shell.env, name, (int)index);
+			else variable_array_remove(shell.env, name, index);
 		}
 		else if (var && !strcmp(subscript, "0")) variable_unset(shell.env, name, 1);
 

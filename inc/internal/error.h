@@ -35,6 +35,7 @@
 			E_POS_PARAM_NUMERIC		= 246,		// 
 			E_POS_PARAM_RANGE		= 247,		// 
 
+			E_VAR_ARITHMETIC		= 249,		// declare -i: la expresión ha fallado (ya avisada)
 			E_VAR_MAX_REFERENCES	= 250,		// Maximum reference depth exceeded
 			E_VAR_CYCLE_REFERENCE	= 251,		// Circular reference
 			E_VAR_INVALID_TYPE		= 252,		// Invalid type

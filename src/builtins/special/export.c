@@ -190,7 +190,7 @@
 
 		print(STDERR_FILENO, NULL, P_RESET);
 
-		for (int i = 0; i < result->argc; ++i) {
+		for (int i = 0; i < result->argc && !shell.discard; ++i) {
 			int failed = 0;
 			int functions = has_option(result, 'f', 0);
 

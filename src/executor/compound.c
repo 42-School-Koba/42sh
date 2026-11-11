@@ -203,6 +203,84 @@
 
 #pragma endregion
 
+#pragma region "Arithmetic"
+
+	#pragma region "Expression"
+
+		// Una expresión de (( )) o de for (( )): la trampa DEBUG, como en bash, y después se expande
+		// como entre comillas dobles y se evalúa; sin expresión vale empty. Devuelve 0, 1 si la expresión
+		// falla y -1 si falla la expansión o se ha parado la orden
+		static int arith_command(const char *expression, int line, long empty, long *value) {
+			if (line > 0) shell.lineno = line;
+			trap_run_debug();
+			if (executor_stopped()) return (-1);
+
+			*value = empty;
+			if (!expression) return (0);
+			int failed = arith_expand(expression, strlen(expression), "((", value);
+			if (failed < 0) shell.exit_code = expansion_status();
+			return (failed);
+		}
+
+	#pragma endregion
+
+	#pragma region "Command"
+
+		// (( expresión )): 0 si vale algo distinto de 0, y 1 si vale 0 o falla
+		void execute_arith(const t_node *node) {
+			long	value = 0;
+			int		failed = arith_command(node->arith.expression, node->line, 0, &value);
+
+			if (failed < 0) return;
+			if (failed)	shell.exit_code = arith_status();
+			else		shell.exit_code = (value == 0);
+		}
+
+	#pragma endregion
+
+	#pragma region "For"
+
+		// for (( inicio; condición; paso )): una expresión vacía vale 1, como en bash, así sin
+		// condición el bucle no termina solo. Si una falla, el bucle termina con 1. El código es
+		// el de la última vuelta del cuerpo, o 0 si no se ha ejecutado
+		void execute_arith_for(const t_node *node) {
+			long	value = 0;
+			int		exit_code = 0;
+			int		line = node->line;
+
+			int failed = arith_command(node->arith_for.init, line, 1, &value);
+			if (failed || executor_stopped()) {
+				if (failed > 0) shell.exit_code = arith_status();
+				return;
+			}
+
+			shell.loop_level++;
+			while (1) {
+				failed = arith_command(node->arith_for.condition, line, 1, &value);
+				if (failed) {
+					if (failed > 0) exit_code = arith_status();
+					break;
+				}
+				if (executor_stopped() || !value) break;
+
+				execute(node->arith_for.body);
+				exit_code = shell.exit_code;
+				if (loop_iteration_end()) break;
+
+				failed = arith_command(node->arith_for.step, line, 1, &value);
+				if (failed) {
+					if (failed > 0) exit_code = arith_status();
+					break;
+				}
+			}
+			shell.loop_level--;
+			if (!executor_stopped() || failed > 0) shell.exit_code = exit_code;
+		}
+
+	#pragma endregion
+
+#pragma endregion
+
 #pragma region "Select"
 
 	#define SELECT_TAB_SIZE	8
