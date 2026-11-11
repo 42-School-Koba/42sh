@@ -22,7 +22,10 @@
 			VAR_INTEGER			= 1 << 2,	// 0x04
 			VAR_ARRAY			= 1 << 3,	// 0x08
 			VAR_ASSOCIATIVE		= 1 << 4, 	// 0x10
-			VAR_REFERENCE		= 1 << 5 	// 0x20
+			VAR_REFERENCE		= 1 << 5,	// 0x20
+			VAR_LOWER			= 1 << 6,	// declare -l: minúsculas al asignar
+			VAR_UPPER			= 1 << 7,	// declare -u: mayúsculas al asignar
+			VAR_TRACE			= 1 << 8	// declare -t
 		} t_var_type;
 
 		// Set:					var->flags |= VAR_EXPORTED
@@ -46,6 +49,7 @@
 					t_var	**array;	// For numerics and associative arrays (hash table)
 				} data;
 			t_var_type		flags;		// Type of the variable (exported, readonly, etc.)
+			unsigned int	order;		// Llegada de un elemento de un asociativo, para recorrerlo como bash
 			t_var			*next;		// Pointer to the next variable in the slot of the hash table
 		} t_var;
 
@@ -59,6 +63,7 @@
 	t_var	*variable_get(t_env *env, const char *key, int reference);
 	t_env	*variable_global_env(t_env *env);
 	int		variable_validate(const char *key);
+	int		variable_elements(const t_var *var, t_var ***elements);
 	void	specials_set(t_env *env, const char *key, const char *value);
 		//	---------- SCALAR -----------
 	char	*variable_scalar_get(t_env *env, const char *key);
@@ -67,6 +72,8 @@
 	char	*variable_array_get(t_env *env, const char *key, int index);
 	int		variable_array_set(t_env *env, const char *key, int index, const char *value, int append, int local);
 	int		variable_array_remove(t_env *env, const char *key, int index);
+	int		variable_array_clear(t_env *env, const char *key);
+	int		variable_array_convert(t_env *env, const char *key, int associative);
 	char	*variable_array_values(t_env *env, const char *key);
 	//	-------- ASSOCIATIVE -------
 	char	*variable_assoc_get(t_env *env, const char *key, const char *assoc_key);
@@ -84,6 +91,7 @@
 	//	---------- EXPORT ----------
 	char	**variable_to_array(t_env *env);
 	void	variable_print(t_env *env, unsigned int type, int sort, int local, int reuse);
+	char	*variable_declaration(const t_var *var);
 	//	-------- INITIALIZE --------
 	int		variable_initialize(t_env *env, const char **envp);
 

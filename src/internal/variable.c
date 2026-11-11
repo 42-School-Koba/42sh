@@ -4,6 +4,7 @@
 	#include "terminal/readinput/history.h"
 	#include "internal/shell.h"
 	#include "executor/function.h"
+	#include "expansion/expansion.h"
 	#include "utils/utils.h"
 
 	#include <stdio.h>
@@ -182,7 +183,7 @@
 			t_var *var = variable_find(env, key);
 			if (reference && var && var->flags & VAR_REFERENCE) {
 				t_var*visited[HASH_SIZE] = {NULL};
-				t_var *visited_var = malloc(sizeof(t_var));
+				t_var *visited_var = calloc(1, sizeof(t_var));
 				char *key_copy = ft_strdup(key);
 				if (!key_copy || !visited_var) {
 					free(key_copy);
@@ -218,7 +219,7 @@
 					}
 
 					// Add target to visited
-					visited_var = malloc(sizeof(t_var));
+					visited_var = calloc(1, sizeof(t_var));
 					char *target_copy = ft_strdup(target);
 					if (!target_copy || !visited_var) {
 						free(target_copy);
@@ -242,6 +243,102 @@
 			}
 
 			return (var);
+		}
+
+	#pragma endregion
+
+#pragma endregion
+
+#pragma region "Stored Value"
+
+	// El valor que se guarda según los atributos: -i lo evalúa como un número (y += suma), y -l y
+	// -u lo pasan a minúsculas o mayúsculas. Los números son provisionales hasta la aritmética
+	// de la etapa 8. Devuelve NULL sin memoria
+	static char *stored_value(int flags, const char *old, const char *value, int append) {
+		if (flags & VAR_INTEGER) {
+			char	number[32];
+			int		error = 0;
+			long	result = parameter_number(value, &error);
+
+			if (append && old) result += parameter_number(old, &error);
+			snprintf(number, sizeof(number), "%ld", result);
+			return (ft_strdup(number));
+		}
+
+		char *joined = NULL;
+		if (append && old)	joined = ft_strjoin(old, value, J_FREE_NONE);
+		else				joined = ft_strdup(value);
+		if (!joined || !(flags & (VAR_LOWER | VAR_UPPER))) return (joined);
+
+		char *converted = transform_case(joined, (flags & VAR_UPPER) ? 'U' : 'L');
+		free(joined);
+		return (converted);
+	}
+
+#pragma endregion
+
+#pragma region "Elements"
+
+	// Llegada de cada elemento de un asociativo, para desempatar como bash
+	static unsigned int g_assoc_order;
+
+	#pragma region "Compare"
+
+		// FNV-1 de 32 bits, el hash de bash
+		static unsigned int bash_hash(const char *key) {
+			unsigned int hash = 2166136261u;
+
+			for (size_t i = 0; key[i]; ++i) {
+				hash *= 16777619u;
+				hash ^= (unsigned char)key[i];
+			}
+			return (hash);
+		}
+
+		// Un asociativo de bash tiene 1024 cubos que se recorren en orden, y en cada uno el último
+		// en llegar va primero: así ${!h[@]} y declare -p salen en el mismo orden que en bash
+		static int compare_assoc(const void *a, const void *b) {
+			const t_var		*first = *(t_var *const *)a;
+			const t_var		*second = *(t_var *const *)b;
+			unsigned int	first_bucket = bash_hash(first->key) & 1023;
+			unsigned int	second_bucket = bash_hash(second->key) & 1023;
+
+			if (first_bucket != second_bucket) return ((first_bucket > second_bucket) - (first_bucket < second_bucket));
+			return ((second->order > first->order) - (second->order < first->order));
+		}
+
+		static int compare_indexes(const void *a, const void *b) {
+			long first = atol((*(t_var *const *)a)->key);
+			long second = atol((*(t_var *const *)b)->key);
+
+			return ((first > second) - (first < second));
+		}
+
+	#pragma endregion
+
+	#pragma region "Elements"
+
+		// Los elementos de un array en el orden en que bash los recorre: los indexados por índice y
+		// los asociativos como su tabla hash. Devuelve cuántos hay, o -1 sin memoria
+		int variable_elements(const t_var *var, t_var ***elements) {
+			int count = 0;
+
+			*elements = NULL;
+			if (!var || !(var->flags & (VAR_ARRAY | VAR_ASSOCIATIVE)) || !var->data.array) return (0);
+			for (int i = 0; i < HASH_SIZE; ++i)
+				for (t_var *elem = var->data.array[i]; elem; elem = elem->next) count++;
+
+			*elements = malloc((count + 1) * sizeof(t_var *));
+			if (!*elements) return (-1);
+
+			int index = 0;
+			for (int i = 0; i < HASH_SIZE; ++i)
+				for (t_var *elem = var->data.array[i]; elem; elem = elem->next) (*elements)[index++] = elem;
+			(*elements)[count] = NULL;
+
+			if (var->flags & VAR_ASSOCIATIVE)	qsort(*elements, count, sizeof(t_var *), compare_assoc);
+			else								qsort(*elements, count, sizeof(t_var *), compare_indexes);
+			return (count);
 		}
 
 	#pragma endregion
@@ -272,7 +369,7 @@
 			int variable_scalar_set(t_env *env, const char *key, const char *value, int append, int type, int local) {
 				if (!env || !key) return (0);
 
-				type &= (VAR_EXPORTED | VAR_READONLY | VAR_INTEGER);
+				type &= (VAR_EXPORTED | VAR_READONLY | VAR_INTEGER | VAR_LOWER | VAR_UPPER | VAR_TRACE);
 
 				shell.error = 0;
 				t_var *var = (local) ? NULL : variable_get(env, key, 1);
@@ -306,7 +403,7 @@
 					}
 
 					if (value) {
-						var->data.scalar = ft_strdup(value);
+						var->data.scalar = stored_value(type, NULL, value, 0);
 						if (!var->data.scalar) {
 							free(var->key);
 							free(var);
@@ -326,12 +423,12 @@
 
 				// Variable exists, update value
 				if (append) {
-					char *new_value = ft_strjoin(var->data.scalar, value, J_FREE_NONE);
+					char *new_value = stored_value(var->flags | type, var->data.scalar, value, 1);
 					if (!new_value) return (shell.error = E_NO_MEMORY, 1);
 					free(var->data.scalar);
 					var->data.scalar = new_value;
 				} else {
-					char *new_value = ft_strdup(value);
+					char *new_value = stored_value(var->flags | type, NULL, value, 0);
 					if (!new_value) return (shell.error = E_NO_MEMORY, 1);
 					free(var->data.scalar);
 					var->data.scalar = new_value;
@@ -471,12 +568,12 @@
 				while (elem) {
 					if (!strcmp(elem->key, idx_str)) {
 						if (append) {
-							char *new_value = ft_strjoin(elem->data.scalar, value, J_FREE_NONE);
+							char *new_value = stored_value(var->flags, elem->data.scalar, value, 1);
 							if (!new_value) return (shell.error = E_NO_MEMORY, E_NO_MEMORY);
 							free(elem->data.scalar);
 							elem->data.scalar = new_value;
 						} else {
-							char *new_value = ft_strdup(value);
+							char *new_value = stored_value(var->flags, NULL, value, 0);
 							if (!new_value) return (shell.error = E_NO_MEMORY, E_NO_MEMORY);
 							free(elem->data.scalar);
 							elem->data.scalar = new_value;
@@ -496,7 +593,7 @@
 					return (shell.error = E_NO_MEMORY, E_NO_MEMORY);
 				}
 				elem->key = new_elem_key;
-				char *new_elem_value = ft_strdup(value);
+				char *new_elem_value = stored_value(var->flags, NULL, value, 0);
 				if (!new_elem_value) {
 					free(elem->key);
 					free(elem);
@@ -551,78 +648,47 @@
 
 		#pragma region "Values"
 
-			// Format array values for display: ([0]="val1" [3]="val2")
-			static char *format_array_values(t_var *var) {
-				if (!var)								return (NULL);
-				if (!(var->flags & VAR_ASSOCIATIVE))	return (shell.error = E_VAR_INVALID_TYPE, NULL);
+			// Los elementos de un array como ([0]="a" [3]="b") o ([clave]="valor" ), como declare -p
+			// de bash: en el orden de variable_elements y con un espacio al final en los asociativos
 
-				// First pass: count elements
+			// Una clave de un asociativo, entre comillas si lleva algo que el lexer separaría
+			static char *format_key(const char *key) {
+				if (*key && !strpbrk(key, " \t\n\"'\\$`;&|<>()*?[]#~=%!{}")) return (ft_strdup(key));
+				return (format_for_shell(key));
+			}
+
+			static char *format_elements(t_var *var) {
 				int count = 0;
-				for (int i = 0; i < HASH_SIZE; ++i) {
-					t_var *elem = var->data.array[i];
-					while (elem) {
-						count++;
-						elem = elem->next;
-					}
-				}
 
-				if (!count) {
-					char *result = ft_strdup("()");
-					if (!result) return (shell.error = E_NO_MEMORY, result);
-				}
+				t_var **elements = NULL;
+				count = variable_elements(var, &elements);
+				if (count < 0) return (shell.error = E_NO_MEMORY, NULL);
 
-				// Allocate exact space needed
-				t_var **elements = malloc(count * sizeof(t_var *));
-				if (!elements) return (shell.error = E_NO_MEMORY, NULL);
-
-				// Second pass: collect elements
-				int index = 0;
-				for (int i = 0; i < HASH_SIZE; ++i) {
-					t_var *elem = var->data.array[i];
-					while (elem) {
-						elements[index++] = elem;
-						elem = elem->next;
-					}
-				}
-
-				// Sort by numeric index
-				for (int i = 0; i < count - 1; ++i) {
-					for (int j = 0; j < count - i - 1; ++j) {
-						if (atoi(elements[j]->key) > atoi(elements[j + 1]->key)) {
-							t_var *temp = elements[j];
-							elements[j] = elements[j + 1];
-							elements[j + 1] = temp;
-						}
-					}
-				}
-
-				// Build result string: ([0]="val1" [3]="val2")
 				char *result = ft_strdup("(");
-				if (!result) {
-					free(elements);
-					return (shell.error = E_NO_MEMORY, NULL);
+				for (int i = 0; i < count && result; ++i) {
+					char *key = NULL;
+					if (var->flags & VAR_ASSOCIATIVE)	key = format_key(elements[i]->key);
+					else								key = ft_strdup(elements[i]->key);
+					char *value = format_for_shell(elements[i]->data.scalar);
+
+					if (i && !(var->flags & VAR_ASSOCIATIVE)) result = ft_strjoin(result, " ", J_FREE_VAL_1);
+					if (result) result = ft_strjoin_sep(result, "[", key, J_FREE_VAL_1);
+					if (result) result = ft_strjoin_sep(result, "]=", value, J_FREE_VAL_1);
+					if (result && (var->flags & VAR_ASSOCIATIVE)) result = ft_strjoin(result, " ", J_FREE_VAL_1);
+					free(key);
+					free(value);
 				}
-
-				for (int i = 0; i < count; ++i) {
-					char buffer[4096];
-					char *formatted = format_for_shell(elements[i]->data.scalar);
-					snprintf(buffer, sizeof(buffer), "%s[%s]=\"%s\"", (i > 0) ? " " : "", elements[i]->key, formatted);
-					free(formatted);
-
-					// Concatenate to result
-					result = ft_strjoin(result, buffer, J_FREE_VAL_1);
-					if (!result) {
-						free(elements);
-						return (shell.error = E_NO_MEMORY, NULL);
-					}
-				}
-
-				// Add closing parenthesis
-				result = ft_strjoin(result, ")", J_FREE_VAL_1);
-				if (!result) shell.error = E_NO_MEMORY;
+				if (result) result = ft_strjoin(result, ")", J_FREE_VAL_1);
 				free(elements);
 
+				if (!result) shell.error = E_NO_MEMORY;
 				return (result);
+			}
+
+			static char *format_array_values(t_var *var) {
+				if (!var)						return (NULL);
+				if (!(var->flags & VAR_ARRAY))	return (shell.error = E_VAR_INVALID_TYPE, NULL);
+				return (format_elements(var));
 			}
 
 			char *variable_array_values(t_env *env, const char *key) {
@@ -722,12 +788,12 @@
 				while (elem) {
 					if (!strcmp(elem->key, assoc_key)) {
 						if (append) {
-							char *new_value = ft_strjoin(elem->data.scalar, value, J_FREE_NONE);
+							char *new_value = stored_value(var->flags, elem->data.scalar, value, 1);
 							if (!new_value) return (shell.error = E_NO_MEMORY, E_NO_MEMORY);
 							free(elem->data.scalar);
 							elem->data.scalar = new_value;
 						} else {
-							char *new_value = ft_strdup(value);
+							char *new_value = stored_value(var->flags, NULL, value, 0);
 							if (!new_value) return (shell.error = E_NO_MEMORY, E_NO_MEMORY);
 							free(elem->data.scalar);
 							elem->data.scalar = new_value;
@@ -747,14 +813,14 @@
 					return (shell.error = E_NO_MEMORY, E_NO_MEMORY);
 				}
 				elem->key = new_elem_key;
-				char *new_elem_value = ft_strdup(value);
+				char *new_elem_value = stored_value(var->flags, NULL, value, 0);
 				if (!new_elem_value) {
 					free(elem->key);
 					free(elem);
 					return (shell.error = E_NO_MEMORY, E_NO_MEMORY);
 				}
 				elem->data.scalar = new_elem_value;
-				elem->flags = 0;
+				elem->order = ++g_assoc_order;
 				elem->next = var->data.array[hash];
 				var->data.array[hash] = elem;
 
@@ -799,79 +865,10 @@
 
 		#pragma region "Values"
 
-			// Format associative array values for display: ([key1]="val1" [key2]="val2")
 			static char *format_assoc_values(t_var *var) {
 				if (!var)								return (NULL);
 				if (!(var->flags & VAR_ASSOCIATIVE))	return (shell.error = E_VAR_INVALID_TYPE, NULL);
-
-				// First pass: count elements
-				int count = 0;
-				for (int i = 0; i < HASH_SIZE; ++i) {
-					t_var *elem = var->data.array[i];
-					while (elem) {
-						count++;
-						elem = elem->next;
-					}
-				}
-
-				if (!count) {
-					char *result = ft_strdup("()");
-					if (result) shell.error = E_NO_MEMORY;
-					return (result);
-				}
-
-				// Allocate exact space needed
-				t_var **elements = malloc(count * sizeof(t_var *));
-				if (!elements) return (shell.error = E_NO_MEMORY, NULL);
-
-				// Second pass: collect elements
-				int idx = 0;
-				for (int i = 0; i < HASH_SIZE; ++i) {
-					t_var *elem = var->data.array[i];
-					while (elem) {
-						elements[idx++] = elem;
-						elem = elem->next;
-					}
-				}
-
-				// Sort alphabetically by key
-				for (int i = 0; i < count - 1; ++i) {
-					for (int j = 0; j < count - i - 1; ++j) {
-						if (strcmp(elements[j]->key, elements[j + 1]->key) > 0) {
-							t_var *temp = elements[j];
-							elements[j] = elements[j + 1];
-							elements[j + 1] = temp;
-						}
-					}
-				}
-
-				// Build result string: ([key1]="val1" [key2]="val2")
-				char *result = ft_strdup("(");
-				if (!result) {
-					free(elements);
-					return (shell.error = E_NO_MEMORY, NULL);
-				}
-
-				for (int i = 0; i < count; ++i) {
-					char buffer[4096];
-					char *formatted = format_for_shell(elements[i]->data.scalar);
-					snprintf(buffer, sizeof(buffer), "%s[%s]=\"%s\"", (i > 0) ? " " : "", elements[i]->key, formatted);
-					free(formatted);
-					
-					// Concatenate to result
-					result = ft_strjoin(result, buffer, J_FREE_VAL_1);
-					if (!result) {
-						free(elements);
-						return (shell.error = E_NO_MEMORY, NULL);
-					}
-				}
-
-				// Add closing parenthesis
-				result = ft_strjoin(result, ")", J_FREE_VAL_1);
-				if (!result) shell.error = E_NO_MEMORY;
-				free(elements);
-				
-				return (result);
+				return (format_elements(var));
 			}
 
 			char *variable_assoc_values(t_env *env, const char *key) {
@@ -1037,7 +1034,7 @@
 
 							// If not seen, add it to the hash
 							if (!already_seen) {
-								t_var *entry = malloc(sizeof(t_var));
+								t_var *entry = calloc(1, sizeof(t_var));
 								if (!entry) {
 									variable_clear_table(seen);
 									return (shell.error = E_NO_MEMORY, NULL);
@@ -1097,42 +1094,64 @@
 		#pragma region "Array Value"
 
 			// Format a variable into a string
-			static int array_value(unsigned int type, char **array, size_t i, t_var *var, int reuse) {
-				if (type && (var->flags & type) != type) return (0);
+			// El valor como lo escribe set: tal cual si no lleva nada especial, entre comillas
+			// simples o, con caracteres de control, como $'...'
+			static char *format_for_set(const char *value) {
+				int plain = !strpbrk(value, " \t\n'\"\\|&;()<>!{}*[]?^$`~#");
 
-				int j = 0;
-				char var_type[7]; 
+				for (size_t i = 0; plain && value[i]; ++i)
+					if ((unsigned char)value[i] < 32 || value[i] == 127) plain = 0;
+				if (plain) return (ft_strdup(value));
+				return (transform_quote(value));
+			}
+
+			// declare -FLAGS nombre=valor (con reuse, como declare -p) o nombre=valor, como set
+			static char *declaration_text(const t_var *var, int reuse) {
+				const char	*letters = "aAilnrtux";
+				const int	flags[] = {VAR_ARRAY, VAR_ASSOCIATIVE, VAR_INTEGER, VAR_LOWER, VAR_REFERENCE, VAR_READONLY, VAR_TRACE, VAR_UPPER, VAR_EXPORTED};
+				char		var_type[16];
+				int			j = 0;
+
 				var_type[j++] = '-';
-				if		(var->flags & VAR_ARRAY)		var_type[j++] = 'a';
-				else if (var->flags & VAR_ASSOCIATIVE)	var_type[j++] = 'A';
-				if (var->flags & VAR_INTEGER)			var_type[j++] = 'i';
-				if (var->flags & VAR_READONLY)			var_type[j++] = 'r';
-				if (var->flags & VAR_EXPORTED)			var_type[j++] = 'x';
-				if (j == 1)								var_type[j++] = '-';
+				for (int k = 0; letters[k]; ++k)
+					if (var->flags & flags[k]) var_type[j++] = letters[k];
+				if (j == 1) var_type[j++] = '-';
 				var_type[j++] = ' ';
 				var_type[j] = '\0';
 
-				if (reuse) {
-					array[i] = ft_strjoin_sep("declare ", var_type, var->key, J_FREE_NONE);
-					if (!array[i]) return (shell.error = E_NO_MEMORY, 0);
-				} else {
-					array[i] = ft_strdup(var->key);
-					if (!array[i]) return (shell.error = E_NO_MEMORY, 0);
-				}
+				char *text = NULL;
+				if (reuse)	text = ft_strjoin_sep("declare ", var_type, var->key, J_FREE_NONE);
+				else		text = ft_strdup(var->key);
+				if (!text) return (shell.error = E_NO_MEMORY, NULL);
 
-				// Add value based on type
-				if (var->flags & VAR_ARRAY) {
-					char *values = format_array_values(var);
-					if (values) array[i] = ft_strjoin_sep(array[i], "=", values, J_FREE_VAL_3);
-				} else if (var->flags & VAR_ASSOCIATIVE) {
-					char *values = format_assoc_values(var);
-					if (values) array[i] = ft_strjoin_sep(array[i], "=", values, J_FREE_VAL_3);
-				} else if (var->data.scalar) {
-					char *value = format_for_shell(var->data.scalar);
-					array[i] = ft_strjoin_sep(array[i], "=", value, J_FREE_VAL_1_3);
-				}
+				char *value = NULL;
+				if (var->flags & VAR_ARRAY)				value = format_array_values((t_var *)var);
+				else if (var->flags & VAR_ASSOCIATIVE)	value = format_assoc_values((t_var *)var);
+				else if (var->data.scalar && reuse)		value = format_for_shell(var->data.scalar);
+				else if (var->data.scalar)				value = format_for_set(var->data.scalar);
 
-				return (1);
+				// Un array sin elementos sale como declarado, sin =(), como en bash tras declare -a
+				if (value && !strcmp(value, "()")) {
+					free(value);
+					value = NULL;
+				}
+				if (value) text = ft_strjoin_sep(text, "=", value, J_FREE_VAL_1_3);
+
+				if (!text) shell.error = E_NO_MEMORY;
+				return (text);
+			}
+
+			// La línea de declare -p de una variable
+			char *variable_declaration(const t_var *var) {
+				if (!var) return (NULL);
+				return (declaration_text(var, 1));
+			}
+
+			static int array_value(unsigned int type, char **array, size_t i, t_var *var, int reuse) {
+				if (type && (var->flags & type) != type) return (0);
+
+				array[i] = declaration_text(var, reuse);
+				return (array[i] != NULL);
 			}
 
 		#pragma endregion
@@ -1283,6 +1302,83 @@
 			}
 
 			free(var);
+		}
+
+	#pragma endregion
+
+	#pragma region "Array Clear"
+
+		// Deja un array sin elementos, o convierte en uno vacío una escalar, sin perder los
+		// atributos: a=(...) sustituye los elementos y conserva -A, -i o la exportación
+		int variable_array_clear(t_env *env, const char *key) {
+			t_var *var = variable_get(env, key, 1);
+			if (!var) return (0);
+			if (var->flags & VAR_READONLY) return (shell.error = E_VAR_READONLY, 1);
+
+			if (var->flags & (VAR_ARRAY | VAR_ASSOCIATIVE)) {
+				if (var->data.array) {
+					for (int i = 0; i < HASH_SIZE; ++i) {
+						t_var *elem = var->data.array[i];
+						while (elem) {
+							t_var *next = elem->next;
+							variable_free(elem);
+							elem = next;
+						}
+						var->data.array[i] = NULL;
+					}
+				}
+				else var->data.array = calloc(HASH_SIZE, sizeof(t_var *));
+			} else {
+				free(var->data.scalar);
+				var->data.array = calloc(HASH_SIZE, sizeof(t_var *));
+				var->flags |= VAR_ARRAY;
+			}
+
+			if (!var->data.array) return (shell.error = E_NO_MEMORY, 1);
+			return (0);
+		}
+
+	#pragma endregion
+
+	#pragma region "Array Convert"
+
+		// declare -a y -A sobre una variable: una escalar pasa a ser el elemento 0. Un array del
+		// otro tipo no se puede convertir, como en bash
+		int variable_array_convert(t_env *env, const char *key, int associative) {
+			t_var *var = variable_get(env, key, 1);
+			if (!var) return (0);
+
+			int wanted = VAR_ARRAY;
+			int other = VAR_ASSOCIATIVE;
+			if (associative) {
+				wanted = VAR_ASSOCIATIVE;
+				other = VAR_ARRAY;
+			}
+			if (var->flags & wanted) return (0);
+			if (var->flags & other) return (shell.error = E_VAR_INVALID_TYPE, 1);
+
+			t_var **array = calloc(HASH_SIZE, sizeof(t_var *));
+			if (!array) return (shell.error = E_NO_MEMORY, 1);
+
+			char *old_value = var->data.scalar;
+			if (old_value) {
+				t_var *elem = calloc(1, sizeof(t_var));
+				char *elem_key = ft_strdup("0");
+				if (!elem || !elem_key) {
+					free(elem);
+					free(elem_key);
+					free(array);
+					return (shell.error = E_NO_MEMORY, 1);
+				}
+				elem->key = elem_key;
+				elem->data.scalar = old_value;
+				if (associative) elem->order = ++g_assoc_order;
+				array[hash_index("0")] = elem;
+			}
+
+			var->data.array = array;
+			var->flags |= wanted;
+			return (0);
 		}
 
 	#pragma endregion

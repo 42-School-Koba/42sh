@@ -1,6 +1,7 @@
 #pragma region "Includes"
 
 	#include "internal/shell.h"
+	#include "expansion/expansion.h"
 	#include "executor/function.h"
 	#include "utils/utils.h"
 	#include "utils/getopt.h"
@@ -90,8 +91,52 @@
 #pragma region "Delete"
 
 	// Sin -v ni -f, si no hay ninguna variable con ese nombre se borra la función, como en bash
+	// unset a[i] y unset 'h[clave]': solo el elemento. a[@] y a[*] borran el array entero
+	static int delete_element(char *arg) {
+		char *bracket = strchr(arg, '[');
+		size_t len = strlen(arg);
+		if (!bracket || arg[len - 1] != ']') return (-1);
+
+		char *name = ft_strndup(arg, bracket - arg);
+		char *subscript = ft_strndup(bracket + 1, len - (bracket - arg) - 2);
+		t_var *var = (name && subscript) ? variable_get(shell.env, name, 1) : NULL;
+		shell.error = 0;
+
+		int ret = 0;
+		if (var && (var->flags & VAR_READONLY)) {
+			error_print("unset: %s: cannot unset: readonly variable", name);
+			ret = 1;
+		}
+		else if (var && (!strcmp(subscript, "@") || !strcmp(subscript, "*")))	variable_unset(shell.env, name, 1);
+		else if (var && (var->flags & VAR_ASSOCIATIVE))							variable_assoc_remove(shell.env, name, subscript);
+		else if (var && (var->flags & VAR_ARRAY)) {
+			int		error = 0;
+			long	index = parameter_number(subscript, &error);
+			if (!error && index < 0) {
+				t_var	**elements = NULL;
+				int		count = variable_elements(var, &elements);
+				if (count > 0) index += atol(elements[count - 1]->key) + 1;
+				free(elements);
+			}
+			if (error || index < 0) {
+				error_print("unset: %s: bad array subscript", arg);
+				ret = 1;
+			}
+			else variable_array_remove(shell.env, name, (int)index);
+		}
+		else if (var && !strcmp(subscript, "0")) variable_unset(shell.env, name, 1);
+
+		shell.error = 0;
+		free(name);
+		free(subscript);
+		return (ret);
+	}
+
 	static int delete_variable(char *arg, int only_variable) {
 		if (!arg) return (0);
+
+		int element = delete_element(arg);
+		if (element >= 0) return (element);
 
 		t_var *var = variable_get(shell.env, arg, 1);
 		if (var && var->flags & VAR_READONLY) {

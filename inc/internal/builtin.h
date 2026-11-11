@@ -50,6 +50,8 @@
 
 #pragma region "Methods"
 
+	typedef struct s_parse_result t_parse_result;
+
 	//	======= BUILTIN_HASH =======
 	t_builtin	*builtin_find(const char *name);
 	int			builtin_isactive(const char *name);
@@ -68,6 +70,9 @@
 	int			bt_builtin(int argc, char **argv);
 	int			bt_builtin_help(int format, int no_print);
 	int			bt_declare(int argc, char **argv);
+	int			declare_names(t_parse_result *result, const char *builtin, int local);
+	int			declare_name(const char *arg, int set, int unset, int local, const char *builtin);
+	int			declare_print(t_parse_result *result, const char *builtin, int local);
 	int			bt_declare_help(int format, int no_print);
 	int			bt_typeset_help(int format, int no_print);
 	int			bt_dirs(int argc, char **argv);

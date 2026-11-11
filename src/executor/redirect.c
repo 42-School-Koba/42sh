@@ -3,6 +3,7 @@
 	#define _GNU_SOURCE				// F_GETPIPE_SZ
 
 	#include "executor/executor.h"
+	#include "expansion/expansion.h"
 	#include "internal/shell.h"
 	#include "utils/utils.h"
 
@@ -311,12 +312,9 @@
 		// La palabra de la redirección ya expandida, o NULL con el error avisado
 		static char *target_name(const t_redir *redir) {
 			int		ambiguous = 0;
-			char	*name = word_to_target(redir->target, &ambiguous);
+			char	*name = expand_target(redir->target, &ambiguous);
 
-			if (!name) {
-				error_print("%s: %s", redir->target->text, strerror(ENOMEM));
-				return (NULL);
-			}
+			if (!name) return (NULL);
 			if (ambiguous) {
 				error_print("%s: ambiguous redirect", redir->target->text);
 				free(name);
@@ -342,18 +340,24 @@
 
 	#pragma region "Heredoc"
 
-		// El cuerpo, sin expandir hasta la etapa 6
+		// El cuerpo, expandido si el delimitador no llevaba comillas
 		static int heredoc_source(const t_redir *redir) {
 			const char *body = "";
 
 			if (redir->heredoc && redir->heredoc->body) body = redir->heredoc->body;
-			return (content_fd(body, strlen(body)));
+			if (!redir->heredoc || !redir->heredoc->expand) return (content_fd(body, strlen(body)));
+
+			char *expanded = expand_heredoc(body);
+			if (!expanded) return (-1);
+
+			int fd = content_fd(expanded, strlen(expanded));
+			free(expanded);
+			return (fd);
 		}
 
-		// <<< palabra: la palabra expandida y un salto de línea
+		// <<< palabra: la palabra expandida sin dividir, como en bash desde 4.4, y un salto de línea
 		static int herestring_source(const t_redir *redir) {
-			int		ambiguous = 0;
-			char	*text = word_to_target(redir->target, &ambiguous);
+			char *text = expand_string(redir->target);
 			if (!text) return (-1);
 
 			text = ft_strjoin(text, "\n", J_FREE_VAL_1);
@@ -387,7 +391,7 @@
 		// fichero, 0 si es un descriptor y -1 si hay error
 		static int resolve_dup_word(const t_redir *redir, t_dup_kind *kind, int *fd, char **name) {
 			int		ambiguous = 0;
-			char	*text = word_to_target(redir->target, &ambiguous);
+			char	*text = expand_target(redir->target, &ambiguous);
 			if (!text) return (-1);
 
 			size_t len = strlen(text);

@@ -91,6 +91,13 @@
 			QUOTE_SINGLE				// '...', $'...' o escapado con \.
 		} t_quote;
 
+		// Contexto de lex_segments: cómo se leen el texto de ${x:-palabra}, los patrones y los heredocs
+		typedef enum e_segment_mode {
+			SEGMENT_WORD,				// como una palabra, pero los blancos y los operadores son texto
+			SEGMENT_DOUBLE,				// dentro de comillas dobles: ' es texto y " no hace nada
+			SEGMENT_HEREDOC				// cuerpo de un heredoc: solo $, ` y la barra delante de $, ` o barra
+		} t_segment_mode;
+
 		enum e_token_flag {
 			TOKEN_FLAG_QUOTED		= 1 << 0,	// la palabra lleva comillas o \ en algún punto
 			TOKEN_FLAG_ASSIGNMENT	= 1 << 1,	// nombre=valor en posición de asignación
@@ -293,6 +300,7 @@
 	// Word
 	t_token		*lex_word(t_lexer *lexer);
 	void		part_free(t_part *part);
+	t_part		*lex_segments(const char *text, size_t len, t_segment_mode mode, int *error);
 
 	// Heredoc
 	void		lex_expect_heredoc(t_lexer *lexer, t_heredoc *heredoc, const char *word, int strip_tabs, int expand);

@@ -34,7 +34,10 @@
 
 #pragma region "Methods"
 
+	// Devuelven 0, 1 si una asignación falla o ASSIGN_EXPANSION si falla una expansión
+	#define ASSIGN_EXPANSION	2
 	int		assign_permanent(const t_word *assigns);
+	int		assign_text(const char *text, const char *builtin, int flags, int local, int compound);
 	int		assign_temporary(const t_word *assigns, t_saved_var **saved_list);
 	void	restore_temporary(t_saved_var **saved_list);
 	void	saved_free(t_saved_var *saved);

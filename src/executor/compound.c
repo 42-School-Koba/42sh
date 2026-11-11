@@ -3,6 +3,7 @@
 #pragma region "Includes"
 
 	#include "executor/executor.h"
+	#include "expansion/expansion.h"
 	#include "executor/function.h"
 	#include "internal/cleanup.h"
 	#include "internal/shell.h"
@@ -163,7 +164,11 @@
 		t_cleanup	cleanup;
 
 		if (node->for_loop.has_in) {
-			values = words_to_argv(node->for_loop.words, &count);
+			values = expand_argv(node->for_loop.words, &count);
+			if (!values) {
+				shell.exit_code = expansion_status();
+				return;
+			}
 		} else {
 			count = shell.env->argc;
 			values = array_clone(count, (const char **)shell.env->argv);
@@ -391,7 +396,11 @@
 		t_cleanup	cleanup;
 
 		if (node->for_loop.has_in) {
-			values = words_to_argv(node->for_loop.words, &count);
+			values = expand_argv(node->for_loop.words, &count);
+			if (!values) {
+				shell.exit_code = expansion_status();
+				return;
+			}
 		} else {
 			count = shell.env->argc;
 			values = array_clone(count, (const char **)shell.env->argv);
@@ -441,7 +450,8 @@
 
 	#pragma region "Match"
 
-		// fnmatch hasta el motor de patrones de la etapa 7. nocasematch y extglob, como en bash
+		// fnmatch hasta el motor de patrones de la etapa 7. nocasematch y extglob, como en bash.
+		// Devuelve -1 si la expansión de un patrón falla
 		static int case_matches(const t_case_item *item, const char *subject) {
 			int flags = 0;
 
@@ -449,8 +459,8 @@
 			if (shell.options.nocasematch)	flags |= FNM_CASEFOLD;
 
 			for (const t_word *word = item->patterns; word; word = word->next) {
-				char *pattern = word_to_pattern(word);
-				if (!pattern) continue;
+				char *pattern = expand_pattern(word);
+				if (!pattern) return (-1);
 				int matched = (fnmatch(pattern, subject, flags) == 0);
 				free(pattern);
 				if (matched) return (1);
@@ -477,9 +487,9 @@
 		trap_run_debug();
 		if (executor_stopped()) return;
 
-		char *subject = word_to_string(node->case_command.subject);
+		char *subject = expand_string(node->case_command.subject);
 		if (!subject) {
-			shell.exit_code = 1;
+			shell.exit_code = expansion_status();
 			return;
 		}
 		cleanup_push(&cleanup, release_subject, &subject);
@@ -487,7 +497,13 @@
 		const t_case_item *item = node->case_command.items;
 		int fall_through = 0;
 		while (item && !executor_stopped()) {
-			if (!fall_through && !case_matches(item, subject)) {
+			int matches = 1;
+			if (!fall_through) matches = case_matches(item, subject);
+			if (matches < 0) {
+				exit_code = expansion_status();
+				break;
+			}
+			if (!matches) {
 				item = item->next;
 				continue;
 			}

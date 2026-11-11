@@ -55,7 +55,7 @@ while true; do
 until false; do :; done; until
 
 @ sintaxis: compuestos en pipelines, listas y con !
-while :; do :; done | cat & ! if :; then :; fi && until :; do :; done
+while false; do :; done | cat & ! if :; then :; fi && until :; do :; done
 
 @ sintaxis: for con in y sin in, con ; y sin él
 for i in a b; do :; done; for i; do :; done; for i do :; done; for i in; do :; done

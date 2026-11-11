@@ -90,60 +90,10 @@
 
 	#pragma region "Variable"
 
+		// Como declare -x en el entorno global: con valor se asigna, y también nombre=(...)
 		static int add_export(char *arg) {
 			if (!arg) return (0);
-
-			if (!strchr(arg, '=')) {
-				if (variable_validate(arg)) {
-					print(STDERR_FILENO, ft_strjoin(error_prefix(), ": export: `",          J_FREE_NONE), P_FREE_JOIN);
-					print(STDERR_FILENO, ft_strjoin(arg, "': not a valid identifier\n", J_FREE_NONE), P_FREE_JOIN);
-					return (1);
-				}
-				t_var *var = variable_get(shell.env, arg, 1);
-				if (var) {
-					var->flags |= VAR_EXPORTED;
-					return (0);
-				}
-			}
-
-			char *key = NULL, *value = NULL;
-			get_key_value(arg, &key, &value, '=');
-			int len = ft_strlen(key);
-
-			int append = 0;
-			if (key && len > 0 && key[len - 1] == '+') {
-				key[len - 1] = '\0'; append = 1;
-			}
-
-			if (variable_validate(key)) {
-				if (append) key[len - 1] = '+';
-				print(STDERR_FILENO, ft_strjoin_sep(error_prefix(), ": export: `", key,            J_FREE_VAL_3), P_FREE_JOIN);
-				print(STDERR_FILENO, ft_strjoin_sep("=", value, "': not a valid identifier\n", J_FREE_VAL_2), P_FREE_JOIN);
-				return (1);
-			}
-
-			t_var *var = variable_get(shell.env, key, 1);
-			if (var && var->flags & VAR_READONLY) {
-				// Como bash, sin el nombre del builtin. En modo POSIX es un error de asignación
-				print(STDERR_FILENO, NULL, P_PRINT);
-				error_print("%s: readonly variable", key);
-				free(key);
-				free(value);
-				shell.builtin_failed = 1;
-				return (1);
-			}
-
-			int ret = 0;
-
-			// if		((var && var->flags & VAR_ASSOCIATIVE))	ret = variable_assoc_set(shell.env, key, value, append, VAR_EXPORTED, 0);
-			// else if ((var && var->flags & VAR_ARRAY))		ret = variable_array_set(shell.env, key, value, append, VAR_EXPORTED, 0);
-			// else											ret = variable_scalar_set(shell.env, key, value, append, VAR_EXPORTED, 0);
-			ret = variable_scalar_set(shell.env, key, value, append, VAR_EXPORTED, 0);
-
-			free(key);
-			free(value);
-
-			return (ret);
+			return (declare_name(arg, VAR_EXPORTED, 0, 0, "export"));
 		}
 
 	#pragma endregion
@@ -170,57 +120,10 @@
 
 	#pragma region "Variable"
 
+		// export -n: como declare +x
 		static int delete_export(char *arg) {
 			if (!arg) return (0);
-
-			if (!strchr(arg, '=')) {
-				if (variable_validate(arg)) {
-					print(STDERR_FILENO, ft_strjoin(error_prefix(), ": export: `",          J_FREE_NONE), P_FREE_JOIN);
-					print(STDERR_FILENO, ft_strjoin(arg, "': not a valid identifier\n", J_FREE_NONE), P_FREE_JOIN);
-					return (1);
-				}
-				t_var *var = variable_get(shell.env, arg, 1);
-				if (var) var->flags &= ~VAR_EXPORTED;
-				return (0);
-			}
-
-			char *key = NULL, *value = NULL;
-			get_key_value(arg, &key, &value, '=');
-			int len = ft_strlen(key);
-
-			int	append = 0;
-			if (key && len > 0 && key[len - 1] == '+') {
-				key[len - 1] = '\0'; append = 1;
-			}
-
-			if (variable_validate(key)) {
-				if (append) key[len - 1] = '+';
-				print(STDERR_FILENO, ft_strjoin_sep(error_prefix(), ": export: `", key,            J_FREE_VAL_3), P_FREE_JOIN);
-				print(STDERR_FILENO, ft_strjoin_sep("=", value, "': not a valid identifier\n", J_FREE_VAL_2), P_FREE_JOIN);
-				return (1);
-			}
-
-			t_var *var = variable_get(shell.env, key, 1);
-			if (var && var->flags & VAR_READONLY) {
-				// Como bash, sin el nombre del builtin. En modo POSIX es un error de asignación
-				print(STDERR_FILENO, NULL, P_PRINT);
-				error_print("%s: readonly variable", key);
-				free(key);
-				free(value);
-				shell.builtin_failed = 1;
-				return (1);
-			}
-
-			int ret = 0;
-
-			// Esto depende del tipo de variable (se pueden crear de tipo scalar, array o associativa si ya existia de antes... creo)
-			ret = variable_scalar_set(shell.env, key, value, append, VAR_NONE, 0);
-
-
-			free(key);
-			free(value);
-
-			return (ret);
+			return (declare_name(arg, 0, VAR_EXPORTED, 0, "export"));
 		}
 
 	#pragma endregion

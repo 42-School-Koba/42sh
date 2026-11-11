@@ -1,0 +1,78 @@
+Arrays, asignaciones y declare con sus atributos.
+
+@ salida: asignaciones de arrays
+a[2]=x; a+=(y); a[2]+=z; echo ${!a[@]} ${a[@]}
+x=a; x+=b; echo $x; b=(1); b+=2; echo ${b[@]}
+c=(x); c+=(y [5]=z); c[1]+=Q; echo ${!c[@]} ${c[@]}; d="q"; d+=(r); echo ${d[@]}
+
+@ salida: elementos divididos en palabras
+HOME=/casa; v="1 2"; a=($v "$v" [7]=$v "[1]=lit" ~); echo ${#a[@]}; printf "<%s>" "${a[@]}"; echo; echo ${!a[@]}
+a=(1 2 3); a=(); echo ${#a[@]}; a=(x); a[-1]=y; echo ${a[@]}
+a=( $'t\tb' "q\"x" 's'"'"'b' ); printf "<%s>" "${a[@]}"; echo
+
+@ salida: array de solo lectura
+readonly r=(1); r=(2); echo no
+
+@ salida: declare -p con atributos
+declare x; declare -p x; x=1; declare -p x
+declare -i n=2; declare -p n; n+=4; echo $n
+declare -l l=ABC; declare -u u=abc; declare -p l u; l+=XY; echo $l
+declare -t t=1; declare -ixr z=3; declare -p t z
+declare -a a=(1 "2 3" [5]=x); declare -p a
+declare -x ex=$'a\nb'; declare -p ex; declare +x ex; declare -p ex
+
+@ salida: asociativos en el orden de bash
+declare -A h=([k]=v ["a b"]="c\"d"); declare -p h; declare -A he; declare -p he
+declare -A g; g[z]=1; g[a]=2; g[m]=3; g[b]=4; g[zz]=5; g[c]=6
+echo "${!g[@]}" "${g[@]}"; g[q]=7; echo ${!g[@]}; echo ${g[@]@K}; declare -p g
+declare -A H; H=(k1 v1 k2 v2); declare -p H; H+=([k3]=v3); H[k1]+=X; echo ${H[k1]}
+
+@ salida: errores de declare
+declare -p nada; echo $?
+declare 1x=3; echo $?
+declare -A h; declare -a h; echo $?
+declare -r ro=1; declare +r ro; echo $?
+declare -n bad=1x; echo $?
+
+@ salida: conversiones de tipo
+declare -a s=scalar; declare -p s; t=v; declare -a t; declare -p t
+declare d=(1 2); declare -p d
+declare -i i; i=abc; echo $i; abc=7; i=abc; echo $i
+declare -u u; u=hola; echo $u; declare -l u; u=HOLA; echo $u; declare -p u
+
+@ salida: referencias con declare -n
+n=1; declare -n r=n; r=5; echo $n ${!r} $r; declare -p r n
+declare -n s=x; s=3; echo $x
+declare -n q=a; q=(1 2); declare -p a; q[1]=x; echo ${a[@]} ${q[1]}; q+=(z); echo ${a[@]}
+f(){ local -n ref=$1; ref=val; }; f out; echo $out
+
+@ salida: declare y local en funciones
+f(){ declare y=loc; declare -g gl=g; declare -p y; }; f; declare -p gl; declare -p y
+f(){ local -i n=5; local -a la=(1 2); declare -p n la; local; }; f
+x=g; f(){ local x; echo "[$x]"; x=l; declare -p x; }; f; echo $x
+export E=1; f(){ local E=2; env | grep ^E=; }; f
+readonly ro=1; f(){ local ro=2; }; f; echo $?
+
+@ salida: readonly y export con arrays
+readonly a=(1 2); declare -p a; a[0]=3; echo no
+readonly -A h=([k]=v); declare -p h
+export x=1; export x+=2; echo $x; export -n x; declare -p x
+declare -i n=1; export n+=4; echo $n
+
+@ salida: errores de readonly y export
+readonly r=1
+readonly r=2; echo $?
+export r=2; echo $?
+declare r=2; echo $?
+readonly 1x=2; echo $?
+
+@ salida: unset de elementos
+a=(1 2 3); unset a[1]; echo ${!a[@]}; unset "a[0]"; declare -p a
+declare -A h=([x]=1 [y]=2); unset h[x]; declare -p h; unset h; declare -p h
+
+@ salida: set y declare sin argumentos
+x="a b"; y=plain; z=$'t\tb'; w="it's"; e=; a=(1 "2 3"); declare -A h=([k]=v); declare -i n=3
+f(){ echo hola; }
+set | grep -E "^(x|y|z|w|e|a|h|n)=|^f "
+declare | grep -E "^(x|y|z|w|e|a|h|n)="
+set | sed -n "/^f ()/,/^}/p"

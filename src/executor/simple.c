@@ -1,6 +1,7 @@
 #pragma region "Includes"
 
 	#include "executor/executor.h"
+	#include "expansion/expansion.h"
 	#include "executor/assign.h"
 	#include "executor/function.h"
 	#include "internal/cleanup.h"
@@ -96,6 +97,28 @@
 		exec_file(command->path, argv, command->envp);
 	}
 
+	// Como bash, el hijo recibe en _ la ruta del comando, aunque _ no esté exportada
+	static char **environment_underscore(char **envp, const char *path) {
+		int count = 0;
+
+		for (int i = 0; envp[i]; ++i) {
+			if (!strncmp(envp[i], "_=", 2))	free(envp[i]);
+			else							envp[count++] = envp[i];
+		}
+		envp[count] = NULL;
+
+		char *entry = ft_strjoin("_=", path, J_FREE_NONE);
+		char **grown = realloc(envp, (count + 2) * sizeof(char *));
+		if (!entry || !grown) {
+			free(entry);
+			array_free((grown) ? grown : envp);
+			return (NULL);
+		}
+		grown[count++] = entry;
+		grown[count] = NULL;
+		return (grown);
+	}
+
 	// Busca el fichero en el padre, para la tabla hash, crea el hijo y espera a que termine.
 	// command->text tiene que estar relleno para los mensajes de una muerte por señal. Sin
 	// redirecciones, un comando que no existe no necesita hijo
@@ -107,6 +130,7 @@
 		}
 
 		command->envp = variable_to_array(shell.env);
+		if (command->envp) command->envp = environment_underscore(command->envp, (command->path) ? command->path : argv[0]);
 		if (!command->envp) {
 			error_print("%s: cannot export the environment", argv[0]);
 			return (1);
@@ -176,6 +200,12 @@
 		int failed = 0;
 		if (special && shell.options.posix)	failed = assign_permanent(assigns);
 		else								failed = assign_temporary(assigns, &command->saved);
+
+		// Una expansión que falla nunca ejecuta el comando
+		if (failed == ASSIGN_EXPANSION) {
+			*exit_code = expansion_status();
+			return (1);
+		}
 
 		if (!failed || !shell.options.posix) return (0);
 		if (special)	*exit_code = assignment_fatal();
@@ -261,8 +291,12 @@
 			int				exit_code = 0;
 
 			redirect_begin(&undo, REDIRECT_NULL_COMMAND);
-			if (redirect_apply(node->redirs, &undo))			exit_code = 1;
-			else if (assign_permanent(node->simple.assigns))	exit_code = assignment_fatal();
+			int failed = 0;
+			if (redirect_apply(node->redirs, &undo))	exit_code = 1;
+			else failed = assign_permanent(node->simple.assigns);
+
+			if (failed == ASSIGN_EXPANSION)	exit_code = expansion_status();
+			else if (failed)				exit_code = assignment_fatal();
 			redirect_restore(&undo);
 			return (exit_code);
 		}
@@ -287,10 +321,18 @@
 		command.in_place = g_in_place;
 		g_in_place = 0;
 		if (!command.in_place) trap_run_debug();
-		command.argv = words_to_argv(node->simple.words, &command.argc);
+		command.argv = expand_argv(node->simple.words, &command.argc);
 
-		if (command.argc)	exit_code = run_command(&command, node);
-		else				exit_code = run_null_command(node);
+		if (!command.argv)		exit_code = expansion_status();
+		else if (command.argc)	exit_code = run_command(&command, node);
+		else					exit_code = run_null_command(node);
+
+		// $_: el último argumento de la orden, cuando ya ha terminado
+		if (command.argv) {
+			const char *last = "";
+			if (command.argc) last = command.argv[command.argc - 1];
+			variable_scalar_set(shell.env, "_", last, 0, 0, 0);
+		}
 
 		command_end(&command);
 		return (exit_code);

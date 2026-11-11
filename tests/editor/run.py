@@ -5,11 +5,13 @@ Uso:	tests/editor/venv/bin/python tests/editor/run.py [-v] [nombre...]
 
 Variables:
 		SH42	binario a probar (por defecto, ./42sh en la raíz del repositorio)
+		JOBS	tests a la vez, cada uno en su terminal y su HOME (por defecto, los núcleos)
 
 Necesita pyte: python3 -m venv tests/editor/venv && tests/editor/venv/bin/pip install pyte wcwidth
 Los tests de escrituras necesitan strace.
 """
 
+import concurrent.futures
 import os
 import random
 import re
@@ -686,11 +688,12 @@ VI_OPERATORS = [
 ]
 
 
-def test_operadores_vi(home):
-	"""c, d e y con movimientos y contadores en vi dejan la misma línea que bash."""
+def check_vi_operators(home, part, parts=4):
+	"""Una parte de VI_OPERATORS en su propio terminal: así las partes van en paralelo."""
+	cases = [(index, case) for index, case in enumerate(VI_OPERATORS) if index % parts == part]
 	term = start(120, 10, home)
 	term.action("set -o vi\r", quiet=0.3)
-	for index, (text, keys, _) in enumerate(VI_OPERATORS):
+	for index, (text, keys, _) in cases:
 		term.action("echo " + text, quiet=0.1)
 		term.action("\x1b", quiet=0.1)
 		for key in keys:
@@ -707,18 +710,51 @@ def test_operadores_vi(home):
 		if match:
 			entries[int(match.group(1))] = match.group(2)
 	failures = []
-	for index, (text, keys, expected) in enumerate(VI_OPERATORS):
+	for index, (text, keys, expected) in cases:
 		got = entries.get(index)
 		if got != expected:
 			failures.append(f"echo {text!r} + {keys!r}: esperado {expected!r}, obtenido {got!r}")
 	if failures:
-		return False, f"{len(failures)} de {len(VI_OPERATORS)}: " + "; ".join(failures[:6])
-	return True, f"{len(VI_OPERATORS)} casos"
+		return False, f"{len(failures)} de {len(cases)}: " + "; ".join(failures[:6])
+	return True, f"{len(cases)} casos"
+
+
+def test_operadores_vi_1(home):
+	"""c, d e y con movimientos y contadores en vi dejan la misma línea que bash (1 de 4)."""
+	return check_vi_operators(home, 0)
+
+
+def test_operadores_vi_2(home):
+	"""c, d e y con movimientos y contadores en vi dejan la misma línea que bash (2 de 4)."""
+	return check_vi_operators(home, 1)
+
+
+def test_operadores_vi_3(home):
+	"""c, d e y con movimientos y contadores en vi dejan la misma línea que bash (3 de 4)."""
+	return check_vi_operators(home, 2)
+
+
+def test_operadores_vi_4(home):
+	"""c, d e y con movimientos y contadores en vi dejan la misma línea que bash (4 de 4)."""
+	return check_vi_operators(home, 3)
 
 
 #pragma endregion
 
 #pragma region "Main"
+
+
+def run_one(name):
+	"""Ejecuta un test en su propio HOME. Devuelve (nombre, correcto, detalle)."""
+	func = globals()["test_" + name]
+	home = tempfile.mkdtemp(prefix="42sh-editor-")
+	try:
+		ok, detail = func(home)
+	except Exception as error:  # Un test que revienta cuenta como fallo, no detiene el resto.
+		ok, detail = False, f"excepción: {error!r}"
+	finally:
+		shutil.rmtree(home, ignore_errors=True)
+	return name, ok, detail
 
 
 def main():
@@ -728,28 +764,27 @@ def main():
 		print(f"run.py: no se encuentra {SH42}; compila con make o define SH42", file=sys.stderr)
 		return 2
 
-	tests = [(name[5:], func) for name, func in globals().items() if name.startswith("test_") and callable(func)]
+	names = [name[5:] for name, func in globals().items() if name.startswith("test_") and callable(func)]
 	if args:
-		tests = [(name, func) for name, func in tests if name in args]
+		names = [name for name in names if name in args]
+
+	# Cada test va en su proceso, con su terminal y su HOME: hasta JOBS a la vez (por defecto,
+	# los núcleos). Los resultados salen en el orden de los tests
+	workers = int(os.environ.get("JOBS", os.cpu_count() or 4))
+	with concurrent.futures.ProcessPoolExecutor(max_workers=max(1, workers)) as pool:
+		results = list(pool.map(run_one, names))
 
 	passed = 0
-	for name, func in tests:
-		home = tempfile.mkdtemp(prefix="42sh-editor-")
-		try:
-			ok, detail = func(home)
-		except Exception as error:  # Un test que revienta cuenta como fallo, no detiene el resto.
-			ok, detail = False, f"excepción: {error!r}"
-		finally:
-			shutil.rmtree(home, ignore_errors=True)
+	for name, ok, detail in results:
 		if ok:
 			passed += 1
 			if verbose:
 				print(f"ok    {name}" + (f" ({detail})" if detail else ""))
 		else:
-			print(f"FALLO {name}: {func.__doc__}\n      {detail}")
+			print(f"FALLO {name}: {globals()['test_' + name].__doc__}\n      {detail}")
 
-	print(f"\n{passed}/{len(tests)} tests correctos")
-	return 0 if passed == len(tests) else 1
+	print(f"\n{passed}/{len(names)} tests correctos")
+	return 0 if passed == len(names) else 1
 
 
 if __name__ == "__main__":

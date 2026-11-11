@@ -91,12 +91,8 @@
 	void	time_report(const struct timespec *start, const struct rusage *self, const struct rusage *children, int posix);
 	void	time_start(struct timespec *start, struct rusage *self, struct rusage *children);
 
-	// Palabras (provisional hasta las expansiones de la etapa 6)
-	char	*word_to_string(const t_word *word);
-	char	**words_to_argv(const t_word *words, int *argc);
+	// Texto de un comando simple para los mensajes
 	char	*command_text(const t_node *simple);
-	char	*word_to_target(const t_word *word, int *ambiguous);
-	char	*word_to_pattern(const t_word *word);
 
 	// Texto de las órdenes, como print_cmd.c de bash
 	char	*node_text(const t_node *node);

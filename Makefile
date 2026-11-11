@@ -112,13 +112,11 @@ SRCS	=	main.c											\
 			executor/time.c									\
 			executor/words.c									\
 															\
-			expansion/arithmetic.c							\
-			expansion/brace.c								\
-			expansion/group.c								\
+			expansion/expand.c								\
+			expansion/operator.c							\
 			expansion/parameter.c							\
-			expansion/process.c								\
 			expansion/tilde.c								\
-			expansion/word_split.c							\
+			expansion/transform.c							\
 			expansion/globbing/brackets.c					\
 			expansion/globbing/globbing.c					\
 			expansion/globbing/match.c						\

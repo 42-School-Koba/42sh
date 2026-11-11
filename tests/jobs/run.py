@@ -6,6 +6,7 @@ Uso:	tests/editor/venv/bin/python tests/jobs/run.py [-v] [nombre...]
 Variables:
 		SH42		binario a probar (por defecto, ./42sh en la raíz del repositorio)
 		SH42_SLOW	multiplica las esperas, para un binario lento como bajo valgrind (por defecto, 1)
+		JOBS		tests a la vez, cada uno en su terminal y su HOME (por defecto, los núcleos)
 
 Usa el emulador de terminal de los tests del editor (tests/editor/term.py), con su entorno
 virtual. No compara con bash, porque la pantalla tiene PID y tiempos: cada test busca los
@@ -15,6 +16,7 @@ Los procesos de los tests llevan duraciones únicas (sleep 4242...) para poder c
 final que no queda ninguno vivo.
 """
 
+import concurrent.futures
 import os
 import re
 import shutil
@@ -69,14 +71,32 @@ def alive_and_responds(term):
 	return term.poll() is None and "responde" in screen(term)
 
 
-def leftover_processes():
-	"""Procesos de los tests que siguen vivos."""
+def processes_of(home):
+	"""PIDs de los procesos con el HOME de un test: los tests corren a la vez y cada uno solo
+	mira los suyos."""
+	mine = []
+	for entry in os.listdir("/proc"):
+		if not entry.isdigit():
+			continue
+		try:
+			with open(f"/proc/{entry}/environ", "rb") as environ:
+				if f"HOME={home}".encode() in environ.read().split(b"\0"):
+					mine.append(int(entry))
+		except OSError:
+			pass
+	return mine
+
+
+def leftover_processes(home):
+	"""Procesos de este test que siguen vivos."""
+	mine = set(processes_of(home))
 	result = subprocess.run(["ps", "-eo", "pid,args"], capture_output=True, text=True)
-	return [line.strip() for line in result.stdout.splitlines() if any(f"sleep {mark}" in line for mark in MARKS)]
+	return [line.strip() for line in result.stdout.splitlines()
+		if any(f"sleep {mark}" in line for mark in MARKS) and int(line.split()[0]) in mine]
 
 
-def kill_leftovers():
-	for line in leftover_processes():
+def kill_leftovers(home):
+	for line in leftover_processes(home):
 		try:
 			os.kill(int(line.split()[0]), signal.SIGKILL)
 		except (ProcessLookupError, ValueError):
@@ -181,8 +201,8 @@ def test_sighup_al_shell(home):
 	term.action("\x1a", quiet=0.6)
 	term.kill(signal.SIGHUP, quiet=0.8)
 	status = term.poll()
-	ok = status == -signal.SIGHUP and not leftover_processes()
-	return finish(term, ok, "" if ok else f"estado={status} quedan={leftover_processes()}")
+	ok = status == -signal.SIGHUP and not leftover_processes(home)
+	return finish(term, ok, "" if ok else f"estado={status} quedan={leftover_processes(home)}")
 
 
 #pragma endregion
@@ -291,6 +311,23 @@ def test_salir_con_trabajos_detenidos(home):
 #pragma region "Main"
 
 
+def run_one(name):
+	"""Ejecuta un test en su propio HOME. Devuelve (nombre, correcto, detalle)."""
+	func = globals()["test_" + name]
+	home = tempfile.mkdtemp(prefix="42sh-jobs-")
+	try:
+		ok, detail = func(home)
+	except Exception as error:  # Un test que revienta cuenta como fallo, no detiene el resto.
+		ok, detail = False, f"excepción: {error!r}"
+	finally:
+		leftovers = leftover_processes(home)
+		if leftovers:
+			ok, detail = False, f"quedan procesos: {leftovers}"
+			kill_leftovers(home)
+		shutil.rmtree(home, ignore_errors=True)
+	return name, ok, detail
+
+
 def main():
 	args = [arg for arg in sys.argv[1:] if arg != "-v"]
 	verbose = "-v" in sys.argv[1:]
@@ -298,32 +335,27 @@ def main():
 		print(f"run.py: no se encuentra {SH42}; compila con make o define SH42", file=sys.stderr)
 		return 2
 
-	tests = [(name[5:], func) for name, func in globals().items() if name.startswith("test_") and callable(func)]
+	names = [name[5:] for name, func in globals().items() if name.startswith("test_") and callable(func)]
 	if args:
-		tests = [(name, func) for name, func in tests if name in args]
+		names = [name for name in names if name in args]
+
+	# Cada test va en su proceso, con su terminal y su HOME: hasta JOBS a la vez (por defecto,
+	# los núcleos). Los resultados salen en el orden de los tests
+	workers = int(os.environ.get("JOBS", os.cpu_count() or 4))
+	with concurrent.futures.ProcessPoolExecutor(max_workers=max(1, workers)) as pool:
+		results = list(pool.map(run_one, names))
 
 	passed = 0
-	for name, func in tests:
-		home = tempfile.mkdtemp(prefix="42sh-jobs-")
-		try:
-			ok, detail = func(home)
-		except Exception as error:  # Un test que revienta cuenta como fallo, no detiene el resto.
-			ok, detail = False, f"excepción: {error!r}"
-		finally:
-			shutil.rmtree(home, ignore_errors=True)
-		leftovers = leftover_processes()
-		if leftovers:
-			ok, detail = False, f"quedan procesos: {leftovers}"
-			kill_leftovers()
+	for name, ok, detail in results:
 		if ok:
 			passed += 1
 			if verbose:
 				print(f"ok    {name}" + (f" ({detail})" if detail else ""))
 		else:
-			print(f"FALLO {name}: {func.__doc__}\n      {detail}")
+			print(f"FALLO {name}: {globals()['test_' + name].__doc__}\n      {detail}")
 
-	print(f"\n{passed}/{len(tests)} tests correctos")
-	return 0 if passed == len(tests) else 1
+	print(f"\n{passed}/{len(names)} tests correctos")
+	return 0 if passed == len(names) else 1
 
 
 if __name__ == "__main__":

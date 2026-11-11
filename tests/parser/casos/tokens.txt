@@ -6,7 +6,7 @@ echo a"b$x"'c' "$x" ""$y x\ y
 1 WORD echo
 1 WORD a"b$x"'c' = lit{a} "lit{b} "param{x} 'lit{c}
 1 WORD "$x" = "param{x}
-1 WORD ""$y = param{y}
+1 WORD ""$y = "lit{} param{y}
 1 WORD x\\ y = lit{x} 'lit{ } lit{y}
 1 NEWLINE \n
 2 EOF

@@ -68,3 +68,99 @@ echo ${x^} ${x^^} ${x,,}
 @ salida: subcadenas
 x=abcdef
 echo ${x:2} ${x:1:3} ${x: -2}
+
+@ salida: IFS con blancos y no blancos
+IFS=" :"; a=" :x"; set -- $a; echo $#; printf "<%s>" "$@"; echo
+a="x : y::z :"; set -- $a; printf "<%s>" "$@"; echo
+IFS=","; x="a,b,,c,"; set -- $x; echo $#; printf "<%s>" "$@"; echo
+unset IFS; x="  a   b  "; set -- $x; echo $#; IFS=; set -- $x; echo $#
+
+@ salida: comillas vacías pegadas a una expansión
+a=; set -- ""$a "$a" $a; echo $#
+b="x "; set -- $b""; echo $#
+set --; set -- "$@"""; echo $#
+
+@ salida: $@ y $* con y sin comillas
+set -- "a b" c ""
+for i in "$@"; do echo "[$i]"; done
+for i in $@; do echo "<$i>"; done
+for i in "$*"; do echo "{$i}"; done
+IFS=:; x=$*; y=$@; z="$*"; echo "$x|$y|$z"
+IFS=; for i in $*; do echo "($i)"; done
+
+@ salida: palabra de :- dividida o entre comillas
+a="a b"
+echo "${a:-"x y"}" ${u:-"x y"} ${u:-x   y} "${u:-'q'}" "${a#'a'}"
+u=; echo "${u:-a\"b}" "${u:-a\$b}" ${u:-a\"b} "${u:-\x}" ${u:-\x}
+HOME=/casa; set -- ${u-"a b"} ${u:-~}; echo $# "$1" "$2"
+
+@ salida: errores de expansión
+echo ${a b}
+echo después
+f(){ echo ${a b}; echo dentro; }; f; echo no
+echo sigue
+x=abc; echo ${x:1:-5}; echo no
+echo ${1:=x}
+readonly r; echo ${r:=x}
+
+@ salida: :? termina el shell
+f(){ echo ${x:?vacía}; echo dentro; }; f; echo después
+
+@ salida: set -u
+set -u; x=
+echo "[$x]" ${x:-} ${x+set} ${#x} ${u:-ok} "$@" $*
+a=(1); echo ${a[0]} ${a[1]-unset}
+echo $u; echo no
+
+@ salida: reemplazos con & y anclas
+x=hello
+echo ${x//l/&&} "${x//l/<&>}" ${x//l/"<&>"} "${x/l/\&}" "${x/l/\\&}" "${x/l/'L'}"
+x=aXbXc; echo ${x/X/-} ${x//X/-} ${x/#a/A} ${x/%c/C} ${x/#X/-} ${x//[ab]/.} ${x//?/_} ${x/*/z} ${x//}
+p=X; x=aXb; echo ${x/$p/-} "${x/"$p"/-}"; a="x*y"; echo "${a#*\*}" ${a%"*"*} "${a/"*"/S}"
+
+@ salida: mayúsculas, minúsculas y caracteres multibyte
+x=ABC; echo ${x,} ${x,,} ${x,,[AB]}; y=abC; echo ${y^} ${y^^[ac]} ${y~} ${y~~}
+x=héllo; echo ${x^^} ${x:1:1} ${#x} ${x^^[lh]} ${x^} ${x@U} ${x@u} ${x@L}
+
+@ salida: transformaciones con @
+x=$'a\x01b\e'; echo ${x@Q}; y=""; echo ${y@Q}; z="a\tb\\"; echo ${z@E}
+x="a'b c"; echo ${x@Q} ${x@A}; declare -rx w=1; echo ${w@a} ${w@A}
+a=(x "y\"z"); echo ${a[@]@A}; echo ${a[@]@K}; echo ${a[@]@a} ${a[@]@Q}
+
+@ salida: indirección y prefijos
+abc=1 abd=2; echo ${!ab*} "${!ab@}"; r=abc; echo ${!r} ${#r}
+n=1; declare -n ref=n; echo ${!ref} $ref
+r="a b"; echo ${!r}
+echo después
+
+@ salida: subcadenas de posicionales y arrays
+set -- a b c d; echo ${@:2} ${@:1:2} ${@: -2:1} ${#@} ${#1}
+a=(1 2 3); a[5]=6; echo ${#a[@]} ${!a[@]} ${a[-1]} ${a[@]:1:2} ${a[*]: -2} ${a[@]:3} ${a[@]: -10}
+
+@ salida: tilde en asignaciones y argumentos
+HOME=/casa
+echo a=~ a=~:~ --x=~ ~:~ b=~/y ~"/x" ~$HOME
+x=~:~/c; echo $x; c="~"; echo $c
+export X=~; echo $X
+
+@ salida: heredoc expandido y sin expandir
+x=1
+cat <<FIN
+a $x ${x}b \$x \\ \` "q" 's' ${x:-d}
+l\
+c
+FIN
+cat <<"E"
+$x \$
+E
+y="a  b"; cat <<< $y
+
+@ salida: redirección ambigua
+a="1 2"; echo hola > $a
+echo hola > $nada; echo $?
+echo hola > "$nada"; echo $?
+
+@ salida: $_
+echo a b; echo $_; x=1; echo "[$_]"; true "c d"; echo "$_"
+f(){ echo "in:$1"; }; f e; echo "out:$_"
+env | grep "^_="

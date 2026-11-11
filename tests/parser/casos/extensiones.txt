@@ -220,7 +220,7 @@ coproc name ( cat )
 coproc name if true; then :; fi
 
 @ sintaxis: coproc con while
-coproc while true; do :; done
+coproc while false; do :; done
 
 @ sintaxis: coproc con asignación o redirección delante
 coproc a=1 cat

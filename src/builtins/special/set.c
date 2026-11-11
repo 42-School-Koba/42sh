@@ -1,6 +1,8 @@
 #pragma region "Includes"
 
 	#include "internal/shell.h"
+	#include "executor/executor.h"
+	#include "executor/function.h"
 	#include "utils/utils.h"
 	#include "utils/getopt.h"
 
@@ -150,6 +152,25 @@
 
 #pragma endregion
 
+#pragma region "Functions"
+
+	// Las definiciones de las funciones por orden de nombre, como las escribe set
+	static void functions_print(void) {
+		int			count = 0;
+		t_function	**functions = functions_sorted(&count);
+
+		print(STDOUT_FILENO, NULL, P_RESET);
+		for (int i = 0; i < count; ++i) {
+			char *text = function_text(functions[i]->name, functions[i]->body);
+			if (text) print(STDOUT_FILENO, text, P_FREE_JOIN);
+			print(STDOUT_FILENO, "\n", P_JOIN);
+		}
+		print(STDOUT_FILENO, NULL, P_PRINT);
+		free(functions);
+	}
+
+#pragma endregion
+
 #pragma region "Set"
 
 	int bt_set(int argc, char **argv) {
@@ -165,6 +186,13 @@
 		if (find_long_option(result, "help"))		return (free_options(result), bt_set_help(HELP_NORMAL, 0));
 		if (find_long_option(result, "version"))	return (free_options(result), version());
 
+
+		// Sin argumentos, las variables y después las funciones, como bash
+		if (argc == 1) {
+			variable_print(shell.env, VAR_NONE, SORT_NORMAL, 0, 0);
+			functions_print();
+			return (free_options(result), 0);
+		}
 
 		int ret = 0;
 		int positional	= has_option(result, 'S', 0);

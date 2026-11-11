@@ -2,9 +2,12 @@
 
 	#include "executor/executor.h"
 	#include "executor/assign.h"
+	#include "expansion/expansion.h"
 	#include "internal/shell.h"
 	#include "utils/utils.h"
 
+	#include <ctype.h>
+	#include <limits.h>
 	#include <stdlib.h>
 	#include <string.h>
 
@@ -12,27 +15,39 @@
 
 #pragma region "Parse"
 
-	// Separa nombre=valor, nombre+=valor y nombre[índice]=valor. Devuelve 1 si no es una asignación
+	// Separa nombre=valor, nombre+=valor y nombre[índice]=valor, cortando el texto. El índice
+	// puede llevar = y corchetes dentro: a[x=1]=v. Devuelve 1 si no es una asignación
 	static int assignment_parse(char *text, t_assignment *assignment) {
-		char *equal = strchr(text, '=');
-		if (!equal || equal == text) return (1);
+		size_t len = 0;
 
 		memset(assignment, 0, sizeof(t_assignment));
-		*equal = '\0';
-		assignment->name = text;
-		assignment->value = equal + 1;
-		if (equal[-1] == '+') {
-			equal[-1] = '\0';
-			assignment->append = 1;
-		}
+		while (text[len] && text[len] != '=' && text[len] != '[' && text[len] != '+') len++;
+		if (!len) return (1);
 
-		char *bracket = strchr(text, '[');
-		if (bracket) {
-			*bracket = '\0';
-			assignment->subscript = bracket + 1;
-			char *close = strrchr(assignment->subscript, ']');
-			if (close) *close = '\0';
+		char *end = text + len;
+		if (*end == '[') {
+			int depth = 0;
+			char *close = end;
+			while (*close) {
+				if (*close == '[') depth++;
+				if (*close == ']' && --depth == 0) break;
+				close++;
+			}
+			if (!*close) return (1);
+			*close = '\0';
+			assignment->subscript = end + 1;
+			end = close + 1;
 		}
+		if (end[0] == '+' && end[1] == '=') {
+			assignment->append = 1;
+			*end++ = '\0';
+		}
+		if (*end != '=') return (1);
+
+		*end = '\0';
+		text[len] = '\0';
+		assignment->name = text;
+		assignment->value = end + 1;
 		return (0);
 	}
 
@@ -40,69 +55,345 @@
 
 #pragma region "Error"
 
-	// Como bash: el error de una variable de solo lectura se avisa con el nombre
-	static int assignment_error(const char *name) {
-		if (shell.error == E_VAR_READONLY)	error_print("%s: readonly variable", name);
-		else if (shell.error == E_VAR_INVALID_TYPE) error_print("%s: cannot assign to an array", name);
-		else if (shell.error == E_NO_MEMORY)	error_print("%s: memory allocation failed", name);
+	// Los errores de una asignación, con el nombre del builtin delante si viene de declare o
+	// local, como en bash. El de solo lectura va solo con el nombre, también desde readonly y
+	// export, y en modo POSIX es un error de asignación de un builtin especial
+	static int assignment_error(const char *builtin, const char *name, const char *subscript) {
+		if (shell.error == E_VAR_READONLY) {
+			subscript = NULL;
+			if (builtin && (!strcmp(builtin, "readonly") || !strcmp(builtin, "export"))) {
+				builtin = NULL;
+				shell.builtin_failed = 1;
+			}
+		}
+
+		char *shown = ft_strdup(name);
+		if (subscript) shown = ft_strjoin_sep(shown, "[", subscript, J_FREE_VAL_1);
+		if (subscript) shown = ft_strjoin(shown, "]", J_FREE_VAL_1);
+		if (!shown) return (1);
+
+		const char *message = "cannot assign";
+		if (shell.error == E_VAR_READONLY)				message = "readonly variable";
+		else if (shell.error == E_VAR_INVALID_INDEX)	message = "bad array subscript";
+		else if (shell.error == E_VAR_INVALID_TYPE)		message = "cannot assign to an array";
+		else if (shell.error == E_NO_MEMORY)			message = "memory allocation failed";
+
+		if (builtin)	error_print("%s: %s: %s", builtin, shown, message);
+		else			error_print("%s: %s", shown, message);
+		free(shown);
 		return (1);
 	}
 
 #pragma endregion
 
-#pragma region "Permanent"
+#pragma region "Value"
 
-	#pragma region "Array"
+	#pragma region "Index"
 
-		// nombre=(a b c) y nombre=([2]=b): cada elemento en su índice, sin aritmética todavía
-		static int assign_array(const t_word *word, const char *name, int append) {
+		// El índice de un array indexado: un número, y negativo cuenta desde el mayor más uno.
+		// Devuelve -1 si no vale, con shell.error
+		static long array_index(const char *name, const char *subscript) {
+			int		error = 0;
+			long	index = parameter_number(subscript, &error);
+
+			if (!error && index < 0) {
+				t_var	**elements = NULL;
+				int		count = variable_elements(variable_get(shell.env, name, 1), &elements);
+				if (count > 0) index += atol(elements[count - 1]->key) + 1;
+				free(elements);
+			}
+			if (error || index < 0 || index > INT_MAX) return (shell.error = E_VAR_INVALID_INDEX, -1);
+			return (index);
+		}
+
+	#pragma endregion
+
+	#pragma region "Element"
+
+		// nombre[índice]=valor: en un asociativo el índice es la clave, ya expandida
+		static int assign_element(const char *name, const char *subscript, const char *value, int append, int local) {
 			t_var *var = variable_get(shell.env, name, 1);
-			if (var && (var->flags & VAR_READONLY)) return (shell.error = E_VAR_READONLY, 1);
 
-			int index = 0;
-			if (!append) variable_unset(shell.env, name, 1);
-			else if (var && (var->flags & VAR_ARRAY)) {
-				for (int i = 0; i < HASH_SIZE; ++i)
-					for (t_var *element = var->data.array[i]; element; element = element->next)
-						if (atoi(element->key) >= index) index = atoi(element->key) + 1;
+			shell.error = 0;
+			if (var && (var->flags & VAR_ASSOCIATIVE)) {
+				if (!*subscript) return (shell.error = E_VAR_INVALID_INDEX, 1);
+				return (variable_assoc_set(shell.env, name, subscript, value, append, local) != 0);
 			}
 
-			for (const t_word *element = word->array; element; element = element->next) {
-				char *text = word_to_string(element);
-				char *value = text;
+			long index = array_index(name, subscript);
+			if (index < 0) return (1);
+			return (variable_array_set(shell.env, name, (int)index, value, append, local) != 0);
+		}
 
-				if (text[0] == '[' && strstr(text, "]=")) {
-					index = atoi(text + 1);
-					value = strstr(text, "]=") + 2;
+	#pragma endregion
+
+	#pragma region "Reference"
+
+		// El nombre al que lleva una cadena de referencias (declare -n), aunque el último no
+		// exista todavía: asignar a la referencia lo crea. Devuelve una copia
+		static char *reference_target(const char *name) {
+			char *target = ft_strdup(name);
+
+			for (int depth = 0; target && depth < 100; ++depth) {
+				t_var *var = variable_get(shell.env, target, 0);
+				shell.error = 0;
+				if (!var || !(var->flags & VAR_REFERENCE) || !var->data.scalar) break;
+				free(target);
+				target = ft_strdup(var->data.scalar);
+			}
+			return (target);
+		}
+
+	#pragma endregion
+
+	#pragma region "Value"
+
+		// nombre=valor y nombre+=valor. En un array es el elemento 0, como en bash
+		static int assign_value(const char *name, const char *subscript, const char *value, int append, int flags, int local) {
+			if (subscript) return (assign_element(name, subscript, value, append, local));
+
+			t_var *var = variable_get(shell.env, name, 1);
+			shell.error = 0;
+			if (var && (var->flags & VAR_ASSOCIATIVE))	return (variable_assoc_set(shell.env, name, "0", value, append, local) != 0);
+			if (var && (var->flags & VAR_ARRAY))		return (variable_array_set(shell.env, name, 0, value, append, local) != 0);
+			return (variable_scalar_set(shell.env, name, value, append, flags, local) != 0);
+		}
+
+	#pragma endregion
+
+#pragma endregion
+
+#pragma region "Compound"
+
+	// Un elemento de (...): con clave si se escribió [clave]=valor
+	typedef struct s_element {
+		char	*key;
+		char	*value;
+		int		append;					// [clave]+=valor
+	} t_element;
+
+	#pragma region "Unquote"
+
+		// Quita las comillas que puso expand_compound, o las que lleve un texto como el de
+		// declare a='(1 "2 3")': '...', "...", $'...' y la barra invertida
+		static size_t unquote(const char *text, t_text *out, int stop_at_bracket) {
+			size_t i = 0;
+
+			while (text[i] && !isspace((unsigned char)text[i]) && !(stop_at_bracket && text[i] == ']')) {
+				if (text[i] == '\\' && text[i + 1]) {
+					text_append_char(out, text[i + 1]);
+					i += 2;
+				} else if (text[i] == '\'') {
+					size_t end = i + 1;
+					while (text[end] && text[end] != '\'') end++;
+					text_append(out, text + i + 1, end - i - 1);
+					i = end + (text[end] != '\0');
+				} else if (text[i] == '$' && text[i + 1] == '\'') {
+					size_t end = i + 2;
+					while (text[end] && text[end] != '\'') end += 1 + (text[end] == '\\' && text[end + 1]);
+					char *raw = ft_strndup(text + i + 2, end - i - 2);
+					char *decoded = (raw) ? transform_escapes(raw) : NULL;
+					if (decoded) text_append(out, decoded, strlen(decoded));
+					free(raw);
+					free(decoded);
+					i = end + (text[end] != '\0');
+				} else if (text[i] == '"') {
+					i++;
+					while (text[i] && text[i] != '"') {
+						if (text[i] == '\\' && text[i + 1] && strchr("$`\"\\", text[i + 1])) i++;
+						text_append_char(out, text[i++]);
+					}
+					i += (text[i] != '\0');
 				}
-				int failed = variable_array_set(shell.env, name, index++, value, 0, 0);
-				free(text);
-				if (failed) return (1);
+				else text_append_char(out, text[i++]);
+			}
+			return (i);
+		}
+
+	#pragma endregion
+
+	#pragma region "Parse"
+
+		static void elements_free(t_element *elements, int count) {
+			for (int i = 0; i < count; ++i) {
+				free(elements[i].key);
+				free(elements[i].value);
+			}
+			free(elements);
+		}
+
+		// Los elementos de una lista (...) sin los paréntesis, separados por blancos
+		static t_element *compound_parse(const char *list, int *count) {
+			t_element	*elements = NULL;
+			size_t		i = 0;
+
+			*count = 0;
+			while (list[i]) {
+				if (isspace((unsigned char)list[i])) {
+					i++;
+					continue;
+				}
+
+				t_element *grown = realloc(elements, (*count + 1) * sizeof(t_element));
+				if (!grown) return (elements_free(elements, *count), NULL);
+				elements = grown;
+				t_element *element = &elements[(*count)++];
+				memset(element, 0, sizeof(t_element));
+
+				t_text text = {0};
+				if (list[i] == '[') {
+					size_t used = unquote(list + i + 1, &text, 1);
+					if (list[i + 1 + used] == ']' && (list[i + 2 + used] == '=' || (list[i + 2 + used] == '+' && list[i + 3 + used] == '='))) {
+						element->key = text_take(&text);
+						i += 2 + used;
+						if (list[i] == '+') {
+							element->append = 1;
+							i++;
+						}
+						i++;
+					}
+					else text_free(&text);
+				}
+				i += unquote(list + i, &text, 0);
+				element->value = text_take(&text);
+			}
+
+			return (elements);
+		}
+
+	#pragma endregion
+
+	#pragma region "Associative"
+
+		// En un asociativo, [clave]=valor, o desde bash 5.1 una lista de claves y valores
+		static int compound_associative(const char *name, t_element *elements, int count, int local) {
+			for (int i = 0; i < count; ++i) {
+				const char	*key = elements[i].key;
+				const char	*value = elements[i].value;
+
+				if (!key) {
+					key = elements[i].value;
+					value = "";
+					if (i + 1 < count) value = elements[++i].value;
+				}
+				if (!*key) return (shell.error = E_VAR_INVALID_INDEX, 1);
+				if (variable_assoc_set(shell.env, name, key, value, elements[i].append, local)) return (1);
 			}
 			return (0);
 		}
 
 	#pragma endregion
 
+	#pragma region "Indexed"
+
+		// En un indexado, cada elemento va al índice siguiente, o al de su clave
+		static int compound_indexed(const char *name, t_element *elements, int count, int append, int local) {
+			long next = 0;
+
+			if (append) {
+				t_var	**sorted = NULL;
+				int		total = variable_elements(variable_get(shell.env, name, 1), &sorted);
+				if (total > 0) next = atol(sorted[total - 1]->key) + 1;
+				free(sorted);
+			}
+
+			for (int i = 0; i < count; ++i) {
+				if (elements[i].key) {
+					next = array_index(name, elements[i].key);
+					if (next < 0) return (1);
+				}
+				if (variable_array_set(shell.env, name, (int)next++, elements[i].value, elements[i].append, local)) return (1);
+			}
+			return (0);
+		}
+
+	#pragma endregion
+
+	#pragma region "Assign"
+
+		// nombre=(...) y nombre+=(...). Sin +=, los elementos anteriores desaparecen pero los
+		// atributos se quedan; una escalar pasa a ser un array con su valor en el 0
+		static int assign_compound(const char *name, const char *list, int append, int flags, int local) {
+			t_var *var = variable_get(shell.env, name, 1);
+			shell.error = 0;
+
+			if (var && (var->flags & VAR_READONLY)) return (shell.error = E_VAR_READONLY, 1);
+			if (!var) {
+				if (variable_scalar_set(shell.env, name, NULL, 0, flags & ~VAR_READONLY, local)) return (1);
+				if (variable_array_convert(shell.env, name, (flags & VAR_ASSOCIATIVE) != 0)) return (1);
+			}
+			else if (!append && variable_array_clear(shell.env, name)) return (1);
+			else if (append && variable_array_convert(shell.env, name, (var->flags & VAR_ASSOCIATIVE) != 0)) return (1);
+
+			int			count = 0;
+			t_element	*elements = compound_parse(list, &count);
+			if (!elements && count) return (shell.error = E_NO_MEMORY, 1);
+
+			var = variable_get(shell.env, name, 1);
+			int failed = 0;
+			if (var && (var->flags & VAR_ASSOCIATIVE))	failed = compound_associative(name, elements, count, local);
+			else										failed = compound_indexed(name, elements, count, append, local);
+			elements_free(elements, count);
+			return (failed);
+		}
+
+	#pragma endregion
+
+#pragma endregion
+
+#pragma region "Text"
+
+	// Una asignación ya expandida: nombre=valor, nombre+=valor, nombre[i]=valor o, con compound,
+	// nombre=(...). builtin es el nombre que va delante de los errores (declare, local...), o
+	// NULL. flags son los atributos de una variable nueva. Devuelve 1 si falla, con el error
+	// avisado, y -1 si el texto no es una asignación
+	int assign_text(const char *text, const char *builtin, int flags, int local, int compound) {
+		char			*copy = ft_strdup(text);
+		t_assignment	assignment;
+
+		if (!copy) return (1);
+		if (assignment_parse(copy, &assignment) || variable_validate(assignment.name)) return (free(copy), -1);
+
+		// A través de una referencia se asigna a la variable a la que apunta
+		char *target = reference_target(assignment.name);
+		if (!target) return (free(copy), 1);
+		if (strcmp(target, assignment.name)) local = 0;
+
+		size_t	len = strlen(assignment.value);
+		int		failed = 0;
+		shell.error = 0;
+		if (compound && !assignment.subscript && len >= 2 && assignment.value[0] == '(' && assignment.value[len - 1] == ')') {
+			assignment.value[len - 1] = '\0';
+			failed = assign_compound(target, assignment.value + 1, assignment.append, flags, local);
+		}
+		else failed = assign_value(target, assignment.subscript, assignment.value, assignment.append, flags, local);
+		free(target);
+
+		if (failed) assignment_error(builtin, assignment.name, assignment.subscript);
+		free(copy);
+		return (failed);
+	}
+
+#pragma endregion
+
+#pragma region "Permanent"
+
 	#pragma region "Word"
 
 		static int assign_word(const t_word *word) {
-			char			*text = word_to_string(word);
-			t_assignment	assignment;
-			int				failed = 0;
-			int				type = 0;
+			int compound = (word->flags & TOKEN_FLAG_ARRAY) != 0;
+			char *text = NULL;
 
-			if (shell.options.allexport) type = VAR_EXPORTED;
-			if (assignment_parse(text, &assignment)) return (free(text), 0);
+			if (compound)	text = expand_compound(word);
+			else			text = expand_assignment(word);
+			if (!text) return (ASSIGN_EXPANSION);
 
-			shell.error = 0;
-			if (word->flags & TOKEN_FLAG_ARRAY)	failed = assign_array(word, assignment.name, assignment.append);
-			else if (assignment.subscript)		failed = variable_array_set(shell.env, assignment.name, atoi(assignment.subscript), assignment.value, assignment.append, 0);
-			else								failed = variable_scalar_set(shell.env, assignment.name, assignment.value, assignment.append, type, 0);
+			int flags = 0;
+			if (shell.options.allexport) flags = VAR_EXPORTED;
 
-			if (failed) assignment_error(assignment.name);
+			int failed = assign_text(text, NULL, flags, 0, compound);
 			free(text);
-			return (failed);
+			return (failed > 0);
 		}
 
 	#pragma endregion
@@ -112,8 +403,10 @@
 		// Una orden sin comando, o un builtin especial en modo POSIX: las variables se quedan en
 		// el shell. Se para en la primera que falla. Devuelve 1 si alguna ha fallado
 		int assign_permanent(const t_word *assigns) {
-			for (const t_word *word = assigns; word; word = word->next)
-				if (assign_word(word)) return (1);
+			for (const t_word *word = assigns; word; word = word->next) {
+				int failed = assign_word(word);
+				if (failed) return (failed);
+			}
 			return (0);
 		}
 
@@ -162,16 +455,17 @@
 
 		// Las variables de un array o con índice no se tocan: no hay entorno temporal para ellas
 		static int assign_temporary_word(const t_word *word, t_saved_var **saved_list) {
-			char			*text = word_to_string(word);
+			char			*text = expand_assignment(word);
 			t_assignment	assignment;
 
+			if (!text) return (ASSIGN_EXPANSION);
 			if ((word->flags & TOKEN_FLAG_ARRAY) || assignment_parse(text, &assignment) || assignment.subscript) return (free(text), 0);
 
 			shell.error = 0;
 			t_var *var = variable_get(shell.env, assignment.name, 0);
 			if (var && (var->flags & VAR_READONLY)) {
 				shell.error = E_VAR_READONLY;
-				assignment_error(assignment.name);
+				assignment_error(NULL, assignment.name, NULL);
 				return (free(text), 1);
 			}
 			if (var && (var->flags & (VAR_ARRAY | VAR_ASSOCIATIVE | VAR_REFERENCE))) return (free(text), 0);
@@ -179,14 +473,14 @@
 			t_saved_var *saved = saved_new(assignment.name, var);
 			if (!saved) {
 				shell.error = E_NO_MEMORY;
-				assignment_error(assignment.name);
+				assignment_error(NULL, assignment.name, NULL);
 				return (free(text), 1);
 			}
 			saved->next = *saved_list;
 			*saved_list = saved;
 
 			int failed = variable_scalar_set(shell.env, assignment.name, assignment.value, assignment.append, VAR_EXPORTED, 0);
-			if (failed) assignment_error(assignment.name);
+			if (failed) assignment_error(NULL, assignment.name, NULL);
 			free(text);
 			return (failed);
 		}
@@ -201,8 +495,11 @@
 		int assign_temporary(const t_word *assigns, t_saved_var **saved_list) {
 			int failed = 0;
 
-			for (const t_word *word = assigns; word; word = word->next)
-				if (assign_temporary_word(word, saved_list)) failed = 1;
+			for (const t_word *word = assigns; word; word = word->next) {
+				int result = assign_temporary_word(word, saved_list);
+				if (result == ASSIGN_EXPANSION) return (result);
+				if (result) failed = 1;
+			}
 			return (failed);
 		}
 

@@ -1,0 +1,669 @@
+#pragma region "Includes"
+
+	#include "expansion/expansion.h"
+	#include "internal/shell.h"
+	#include "utils/utils.h"
+
+	#include <stdlib.h>
+	#include <string.h>
+
+#pragma endregion
+
+// Motor de las expansiones. Una palabra se expande a una lista de campos, cada uno con una
+// máscara que dice de dónde sale cada byte (t_mask). La división en palabras se hace a la vez
+// que se añade el texto expandido sin comillas, y las comillas ya no están en el texto: el
+// lexer las quitó y su efecto queda en la máscara
+
+#pragma region "Errors"
+
+	// Código de la última expansión que ha fallado
+	static int g_status;
+
+	int expansion_status(void) {
+		return (g_status);
+	}
+
+	// Un error que descarta la orden, como ${a b}: bad substitution. eval, . y -c siguen con la
+	// orden siguiente, como en bash
+	void expansion_discard(void) {
+		g_status = 1;
+		shell.discard = DISCARD_COMMAND;
+	}
+
+	// ${x?} y set -u: un shell no interactivo termina, con 1, salvo bash -c, que sale con 127.
+	// El interactivo abandona la línea
+	void expansion_fatal(void) {
+		g_status = 1;
+		if (shell.mode == MD_INTERACTIVE && !shell.is_child) {
+			shell.discard = DISCARD_TOP;
+			return;
+		}
+
+		shell.exit = 1;
+		if (shell.mode == MD_ARGUMENT && !shell.is_child) g_status = 127;
+	}
+
+#pragma endregion
+
+#pragma region "Fields"
+
+	#pragma region "Free"
+
+		void field_free(t_field *field) {
+			while (field) {
+				t_field *next = field->next;
+				free(field->value);
+				free(field->mask);
+				free(field);
+				field = next;
+			}
+		}
+
+	#pragma endregion
+
+	#pragma region "Pattern"
+
+		// El campo como patrón de fnmatch: lo que va entre comillas se escapa para que sea literal
+		char *field_pattern(const t_field *field) {
+			t_text out = {0};
+
+			for (size_t i = 0; field && i < field->len; ++i) {
+				char c = field->value[i];
+				if (field->mask[i] == MASK_QUOTED && strchr("*?[]\\!@+()|^", c)) text_append_char(&out, '\\');
+				text_append_char(&out, c);
+			}
+
+			return (text_take(&out));
+		}
+
+	#pragma endregion
+
+#pragma endregion
+
+#pragma region "Expander"
+
+	#pragma region "Init"
+
+		void expander_init(t_expander *exp, int flags) {
+			memset(exp, 0, sizeof(t_expander));
+			exp->tail = &exp->head;
+			exp->flags = flags;
+		}
+
+		void expander_free(t_expander *exp) {
+			field_free(exp->head);
+			text_free(&exp->value);
+			text_free(&exp->mask);
+			expander_init(exp, 0);
+		}
+
+	#pragma endregion
+
+	#pragma region "Close"
+
+		// Termina el campo en curso, aunque esté vacío
+		void expander_close(t_expander *exp) {
+			t_field *field = lex_alloc(sizeof(t_field));
+
+			field->len = exp->value.len;
+			field->value = text_take(&exp->value);
+			field->mask = text_take(&exp->mask);
+			field->next = NULL;
+			*exp->tail = field;
+			exp->tail = &field->next;
+
+			exp->have = 0;
+			exp->after_white = 0;
+		}
+
+	#pragma endregion
+
+	#pragma region "Finish"
+
+		// Devuelve los campos y deja el expansor vacío
+		t_field *expander_finish(t_expander *exp) {
+			if (exp->have || exp->value.len) expander_close(exp);
+
+			t_field *fields = exp->head;
+			exp->head = NULL;
+			expander_free(exp);
+			return (fields);
+		}
+
+	#pragma endregion
+
+	#pragma region "Append Byte"
+
+		static void append_byte(t_expander *exp, char c, t_mask mask) {
+			text_append_char(&exp->value, c);
+			text_append_char(&exp->mask, (char)mask);
+			exp->have = 1;
+			exp->after_white = 0;
+		}
+
+	#pragma endregion
+
+	#pragma region "Split"
+
+		// IFS sin definir es espacio, tabulador y salto de línea; vacío, no divide
+		static const char *ifs_value(void) {
+			const char *ifs = variable_scalar_get(shell.env, "IFS");
+
+			if (!ifs) return (" \t\n");
+			return (ifs);
+		}
+
+		// División en palabras de POSIX mientras se añade: los blancos de IFS seguidos son un solo
+		// separador y no crean campos vacíos al principio ni al final; cualquier otro carácter de IFS
+		// separa siempre, también un campo vacío, y se une a los blancos que lo rodean
+		static void append_split(t_expander *exp, const char *value, size_t len) {
+			const char *ifs = ifs_value();
+
+			for (size_t i = 0; i < len; ++i) {
+				char c = value[i];
+
+				if (!c || !strchr(ifs, c)) {
+					append_byte(exp, c, MASK_EXPANDED);
+					continue;
+				}
+
+				if (c == ' ' || c == '\t' || c == '\n') {
+					if (exp->have) {
+						expander_close(exp);
+						exp->after_white = 1;
+					}
+					continue;
+				}
+
+				if (exp->after_white)	exp->after_white = 0;
+				else					expander_close(exp);
+			}
+		}
+
+	#pragma endregion
+
+	#pragma region "Append"
+
+		// Añade texto al campo en curso. Lo entrecomillado cuenta aunque esté vacío: "" es un campo
+		void expander_append(t_expander *exp, const char *value, size_t len, t_mask mask) {
+			if (mask == MASK_EXPANDED && (exp->flags & EXPAND_SPLIT)) {
+				append_split(exp, value, len);
+				return;
+			}
+
+			if (mask == MASK_QUOTED) {
+				exp->have = 1;
+				exp->after_white = 0;
+			}
+			for (size_t i = 0; i < len; ++i) append_byte(exp, value[i], mask);
+		}
+
+	#pragma endregion
+
+#pragma endregion
+
+#pragma region "Tilde"
+
+	#pragma region "Prefix"
+
+		// Una tilde en start: el prefijo llega hasta la primera / o :, como en bash. Si llega al
+		// final del literal y la palabra sigue, el prefijo tiene algo entrecomillado o una
+		// expansión y no se expande, como ~"user" o ~$USER. Devuelve los bytes usados, o 0
+		static size_t tilde_try(t_expander *exp, const t_part *part, size_t start) {
+			size_t end = start + 1;
+
+			while (end < part->len && part->value[end] != '/' && part->value[end] != ':') end++;
+			if (end == part->len && part->next) return (0);
+
+			char *value = tilde_value(part->value + start + 1, end - start - 1);
+			if (!value) return (0);
+
+			expander_append(exp, value, strlen(value), MASK_QUOTED);
+			free(value);
+			return (end - start);
+		}
+
+	#pragma endregion
+
+	#pragma region "Literal"
+
+		// Un literal sin comillas, con la tilde al principio de la palabra y, en una asignación,
+		// detrás del primer = y de cada :
+		static void append_literal(t_expander *exp, const t_part *part, int word_start, int *equal_seen) {
+			int assign = (exp->flags & EXPAND_ASSIGN) != 0;
+			int tilde = (exp->flags & (EXPAND_TILDE | EXPAND_ASSIGN)) != 0;
+
+			for (size_t i = 0; i < part->len; ++i) {
+				char	c = part->value[i];
+				int		position = (i == 0 && word_start);
+
+				if (assign && i > 0 && part->value[i - 1] == ':' && *equal_seen) position = 1;
+				if (assign && i > 0 && part->value[i - 1] == '=' && !*equal_seen) {
+					position = 1;
+					*equal_seen = 1;
+				}
+
+				if (tilde && position && c == '~') {
+					size_t used = tilde_try(exp, part, i);
+					if (used) {
+						i += used - 1;
+						continue;
+					}
+				}
+				if (exp->literal == MASK_EXPANDED)	expander_append(exp, &c, 1, MASK_EXPANDED);
+				else								append_byte(exp, c, MASK_LITERAL);
+			}
+			if (assign && memchr(part->value, '=', part->len)) *equal_seen = 1;
+		}
+
+	#pragma endregion
+
+#pragma endregion
+
+#pragma region "Parts"
+
+	#pragma region "Written"
+
+		// Las sustituciones de comandos, la aritmética y las de procesos quedan escritas hasta sus
+		// etapas (8 y 9)
+		static void append_written(t_expander *exp, const t_part *part) {
+			const char	*open = "";
+			const char	*close = "";
+			t_mask		mask = MASK_LITERAL;
+
+			switch (part->type) {
+				case PART_COMMAND:		open = "$(";	close = ")";		break;
+				case PART_BACKTICK:		open = "`";		close = "`";		break;
+				case PART_ARITHMETIC:	open = "$((";	close = "))";		break;
+				case PART_PROCESS_IN:	open = "<(";	close = ")";		break;
+				case PART_PROCESS_OUT:	open = ">(";	close = ")";		break;
+				default:													break;
+			}
+			if (part->quote != QUOTE_NONE) mask = MASK_QUOTED;
+
+			expander_append(exp, open, strlen(open), mask);
+			expander_append(exp, part->value, part->len, mask);
+			expander_append(exp, close, strlen(close), mask);
+		}
+
+	#pragma endregion
+
+	#pragma region "Expand"
+
+		// Expande los segmentos en el expansor. word_start: el primero es el principio de una
+		// palabra, para la tilde. Devuelve -1 si una expansión falla (ya avisada)
+		int expand_parts(t_expander *exp, const t_part *parts, int word_start) {
+			int equal_seen = 0;
+
+			for (const t_part *part = parts; part; part = part->next) {
+				int first = (part == parts && word_start);
+
+				switch (part->type) {
+					case PART_LITERAL:
+						if (part->quote != QUOTE_NONE)	expander_append(exp, part->value, part->len, MASK_QUOTED);
+						else							append_literal(exp, part, first, &equal_seen);
+						break;
+					case PART_PARAMETER:
+					case PART_BRACE:
+						if (parameter_expand(exp, part)) return (-1);
+						break;
+					default:
+						append_written(exp, part);
+						break;
+				}
+			}
+
+			return (0);
+		}
+
+	#pragma endregion
+
+	#pragma region "Word"
+
+		// Expande una palabra. Devuelve -1 si falla
+		static int expand_word(const t_word *word, int flags, t_field **fields) {
+			t_expander exp;
+
+			*fields = NULL;
+			expander_init(&exp, flags);
+			if (expand_parts(&exp, word->parts, 1)) {
+				expander_free(&exp);
+				return (-1);
+			}
+
+			*fields = expander_finish(&exp);
+			return (0);
+		}
+
+	#pragma endregion
+
+	#pragma region "Join"
+
+		// Los campos unidos con un espacio, para los contextos de un solo campo
+		static char *fields_join(t_field *fields) {
+			t_text out = {0};
+
+			for (t_field *field = fields; field; field = field->next) {
+				if (field != fields) text_append_char(&out, ' ');
+				text_append(&out, field->value, field->len);
+			}
+
+			return (text_take(&out));
+		}
+
+	#pragma endregion
+
+#pragma endregion
+
+#pragma region "Text"
+
+	#pragma region "Segments"
+
+		// Devuelve -1 si el texto no se puede analizar, con el error avisado
+		static int text_segments(const char *text, size_t len, t_segment_mode mode, t_part **parts) {
+			int error = 0;
+
+			*parts = lex_segments(text, len, mode, &error);
+			if (!error) return (0);
+
+			error_print("%.*s: bad substitution", (int)len, text);
+			expansion_discard();
+			return (-1);
+		}
+
+	#pragma endregion
+
+	#pragma region "Field"
+
+		// Un texto analizado como palabra y expandido a un solo campo, con su máscara: el patrón
+		// de ${x#p} y el reemplazo de ${x/p/r}, donde & sin comillas es lo encontrado
+		t_field *expand_text_field(const char *text, size_t len) {
+			t_expander exp;
+
+			t_part *parts = NULL;
+			if (text_segments(text, len, SEGMENT_WORD, &parts)) return (NULL);
+
+			expander_init(&exp, EXPAND_SINGLE);
+			int failed = expand_parts(&exp, parts, 0);
+			part_free(parts);
+			if (failed) {
+				expander_free(&exp);
+				return (NULL);
+			}
+
+			expander_append(&exp, "", 0, MASK_QUOTED);
+			return (expander_finish(&exp));
+		}
+
+	#pragma endregion
+
+	#pragma region "String"
+
+		// Un texto analizado en un contexto y expandido a una cadena, sin división en palabras
+		char *expand_text(const char *text, size_t len, t_segment_mode mode, int tilde) {
+			t_expander exp;
+
+			t_part *parts = NULL;
+			if (text_segments(text, len, mode, &parts)) return (NULL);
+
+			int flags = EXPAND_SINGLE;
+			if (tilde) flags |= EXPAND_TILDE;
+			expander_init(&exp, flags);
+			int failed = expand_parts(&exp, parts, 1);
+			part_free(parts);
+			if (failed) {
+				expander_free(&exp);
+				return (NULL);
+			}
+
+			t_field *fields = expander_finish(&exp);
+			char *value = fields_join(fields);
+			field_free(fields);
+			return (value);
+		}
+
+	#pragma endregion
+
+	#pragma region "Pattern"
+
+		// El patrón de ${x#patrón} y compañía, para fnmatch: con comillas o sin ellas fuera, lo
+		// entrecomillado dentro es literal ("${x#'*'}" quita un asterisco)
+		char *expand_text_pattern(const char *text, size_t len) {
+			t_field *field = expand_text_field(text, len);
+			if (!field) return (NULL);
+
+			char *pattern = field_pattern(field);
+			field_free(field);
+			return (pattern);
+		}
+
+	#pragma endregion
+
+#pragma endregion
+
+#pragma region "Contexts"
+
+	#pragma region "Compound Field"
+
+		// nombre=(...) como argumento de declare y compañía: un solo campo con su texto.
+		// Devuelve -1 si falla
+		static int compound_field(const t_word *word, t_field **fields) {
+			char *text = expand_compound(word);
+			if (!text) return (-1);
+
+			t_field *field = lex_alloc(sizeof(t_field));
+			field->len = strlen(text);
+			field->value = text;
+			field->mask = lex_alloc(field->len + 1);
+			memset(field->mask, MASK_QUOTED, field->len);
+			field->mask[field->len] = '\0';
+			field->next = NULL;
+			*fields = field;
+			return (0);
+		}
+
+	#pragma endregion
+
+	#pragma region "Argv"
+
+		// Las palabras de un comando: tilde, parámetros y división en palabras. Fuera del modo
+		// POSIX, una palabra con forma de asignación lleva la tilde detrás de = y de :, como
+		// en bash: echo a=~ escribe el directorio personal
+		char **expand_argv(const t_word *words, int *argc) {
+			t_field	*all = NULL;
+			t_field	**tail = &all;
+			int		count = 0;
+
+			*argc = 0;
+			for (const t_word *word = words; word; word = word->next) {
+				int flags = EXPAND_SPLIT | EXPAND_TILDE;
+				if (!shell.options.posix && lex_assignment_end(word->text) > 0) flags |= EXPAND_ASSIGN;
+
+				t_field	*fields = NULL;
+				int		failed = 0;
+				if (word->flags & TOKEN_FLAG_ARRAY)	failed = compound_field(word, &fields);
+				else								failed = expand_word(word, flags, &fields);
+				if (failed) {
+					field_free(all);
+					return (NULL);
+				}
+				*tail = fields;
+				while (*tail) {
+					tail = &(*tail)->next;
+					count++;
+				}
+			}
+
+			char **argv = lex_alloc((count + 1) * sizeof(char *));
+			int i = 0;
+			for (t_field *field = all; field; field = field->next) {
+				argv[i++] = field->value;
+				field->value = NULL;
+			}
+			argv[i] = NULL;
+			field_free(all);
+
+			*argc = count;
+			return (argv);
+		}
+
+	#pragma endregion
+
+	#pragma region "String"
+
+		// Un solo campo sin división en palabras, como la palabra de case
+		char *expand_string(const t_word *word) {
+			t_field *fields = NULL;
+
+			if (expand_word(word, EXPAND_SINGLE | EXPAND_TILDE, &fields)) return (NULL);
+
+			char *value = fields_join(fields);
+			field_free(fields);
+			return (value);
+		}
+
+	#pragma endregion
+
+	#pragma region "Assignment"
+
+		// nombre=valor entero, con la tilde detrás del = y de cada :
+		char *expand_assignment(const t_word *word) {
+			t_field *fields = NULL;
+
+			if (expand_word(word, EXPAND_SINGLE | EXPAND_ASSIGN, &fields)) return (NULL);
+
+			char *value = fields_join(fields);
+			field_free(fields);
+			return (value);
+		}
+
+	#pragma endregion
+
+	#pragma region "Compound"
+
+		// Un elemento [clave]=valor o [clave]+=valor: la clave y el valor entre comillas, y los
+		// corchetes sin ellas para distinguirlo de un valor que solo lo parece, como "[1]=x"
+		static int compound_keyed(t_text *out, const t_word *element) {
+			char *text = expand_assignment(element);
+			if (!text) return (-1);
+
+			char		*close = strstr(text, "]=");
+			char		*append = strstr(text, "]+=");
+			const char	*operator = "]=";
+			if (!close || (append && append < close)) {
+				close = append;
+				operator = "]+=";
+			}
+			*close = '\0';
+
+			char *key = transform_quote(text + 1);
+			char *value = transform_quote(close + strlen(operator));
+			text_append_char(out, '[');
+			text_append(out, key, strlen(key));
+			text_append(out, operator, strlen(operator));
+			text_append(out, value, strlen(value));
+			free(key);
+			free(value);
+			free(text);
+			return (0);
+		}
+
+		// nombre=(...) como texto, para las asignaciones y para declare: cada elemento expandido,
+		// dividido en palabras y entrecomillado otra vez, en una sola cadena
+		char *expand_compound(const t_word *word) {
+			t_field *prefix = NULL;
+			if (expand_word(word, EXPAND_SINGLE, &prefix)) return (NULL);
+
+			t_text out = {0};
+			char *name = fields_join(prefix);
+			field_free(prefix);
+			text_append(&out, name, strlen(name));
+			free(name);
+			text_append_char(&out, '(');
+
+			for (const t_word *element = word->array; element; element = element->next) {
+				t_word single = *element;
+				single.next = NULL;
+
+				if (out.value[out.len - 1] != '(') text_append_char(&out, ' ');
+				const char *text = element->text;
+				if (text[0] == '[' && (strstr(text, "]=") || strstr(text, "]+="))) {
+					if (compound_keyed(&out, &single)) return (text_free(&out), NULL);
+					continue;
+				}
+
+				int		count = 0;
+				char	**fields = expand_argv(&single, &count);
+				if (!fields) return (text_free(&out), NULL);
+				for (int i = 0; i < count; ++i) {
+					char *quoted = transform_quote(fields[i]);
+					if (i) text_append_char(&out, ' ');
+					text_append(&out, quoted, strlen(quoted));
+					free(quoted);
+				}
+				array_free(fields);
+				if (!count && out.value[out.len - 1] == ' ') out.len--;
+			}
+
+			text_append_char(&out, ')');
+			return (text_take(&out));
+		}
+
+	#pragma endregion
+
+	#pragma region "Target"
+
+		// La palabra de una redirección: tiene que quedar en un solo campo. Con cero o varios es
+		// una redirección ambigua, como en bash
+		char *expand_target(const t_word *word, int *ambiguous) {
+			t_field *fields = NULL;
+
+			*ambiguous = 0;
+			if (expand_word(word, EXPAND_SPLIT | EXPAND_TILDE, &fields)) return (NULL);
+			if (!fields || fields->next) {
+				*ambiguous = 1;
+				field_free(fields);
+				return (lex_strdup(""));
+			}
+
+			char *value = fields->value;
+			fields->value = NULL;
+			field_free(fields);
+			return (value);
+		}
+
+	#pragma endregion
+
+	#pragma region "Pattern"
+
+		// Un patrón de case para fnmatch: lo entrecomillado es literal y lo demás, también lo que
+		// sale de un parámetro, conserva *, ? y [...]
+		char *expand_pattern(const t_word *word) {
+			t_expander exp;
+
+			expander_init(&exp, EXPAND_SINGLE | EXPAND_TILDE);
+			if (expand_parts(&exp, word->parts, 1)) {
+				expander_free(&exp);
+				return (NULL);
+			}
+			expander_append(&exp, "", 0, MASK_QUOTED);
+
+			t_field *field = expander_finish(&exp);
+			char *pattern = field_pattern(field);
+			field_free(field);
+			return (pattern);
+		}
+
+	#pragma endregion
+
+	#pragma region "Heredoc"
+
+		// El cuerpo de un heredoc con el delimitador sin comillas: $, ` y la barra delante de $, `,
+		// la barra y el salto de línea. Ni división en palabras ni tilde
+		char *expand_heredoc(const char *body) {
+			return (expand_text(body, strlen(body), SEGMENT_HEREDOC, 0));
+		}
+
+	#pragma endregion
+
+#pragma endregion

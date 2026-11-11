@@ -22,6 +22,7 @@
 		int			pending_active;
 		int			has_empty;			// hubo "" o '' sin texto
 		t_quote		empty_quote;
+		int			keep_empty;			// el literal en curso es "" o '': se guarda aunque esté vacío
 	} t_word_builder;
 
 	#pragma region "Add Part"
@@ -45,12 +46,14 @@
 
 	#pragma region "Flush"
 
-		// Un literal vacío no se guarda: solo hace falta si la palabra entera queda vacía
+		// Un literal vacío no se guarda, salvo unas comillas vacías: con a vacía, $a seguido de
+		// comillas vacías es un campo, y también "$@" seguido de ellas sin parámetros
 		static void word_flush(t_word_builder *word) {
 			if (!word->pending_active) return;
 
 			word->pending_active = 0;
-			if (word->pending.len) word_add_part(word, PART_LITERAL, word->pending_quote, &word->pending);
+			if (word->pending.len || word->keep_empty) word_add_part(word, PART_LITERAL, word->pending_quote, &word->pending);
+			word->keep_empty = 0;
 		}
 
 	#pragma endregion
@@ -59,6 +62,7 @@
 
 		static void word_add_char(t_word_builder *word, t_quote quote, char c) {
 			if (word->pending_active && word->pending_quote != quote) word_flush(word);
+			word->keep_empty = 0;
 
 			word->pending_active = 1;
 			word->pending_quote = quote;
@@ -83,6 +87,15 @@
 			word_flush(word);
 			word->pending_active = 1;
 			word->pending_quote = quote;
+		}
+
+	#pragma endregion
+
+	#pragma region "Close Quote"
+
+		// Al cerrar unas comillas: si no se ha añadido nada desde que se abrieron, eran vacías
+		static void word_close_quote(t_word_builder *word, const t_part *tail, size_t pending_len) {
+			if (word->tail == tail && word->pending_active && !word->pending.len && !pending_len) word->keep_empty = 1;
 		}
 
 	#pragma endregion
@@ -130,12 +143,14 @@
 			word->flags |= TOKEN_FLAG_QUOTED;
 			word_add_empty(word, QUOTE_SINGLE);
 
+			const t_part	*tail = word->tail;
+			size_t			pending_len = word->pending.len;
 			while (1) {
 				int c = lex_peek_raw(lexer);
 				if (c == LEX_END)	return (lex_set_error(lexer, "unexpected EOF while looking for matching `''", line));
 
 				lex_advance(lexer);
-				if (c == '\'') return (0);
+				if (c == '\'') return (word_close_quote(word, tail, pending_len), 0);
 				word_add_char(word, QUOTE_SINGLE, c);
 			}
 		}
@@ -153,6 +168,8 @@
 			word->flags |= TOKEN_FLAG_QUOTED;
 			word_add_empty(word, QUOTE_DOUBLE);
 
+			const t_part	*tail = word->tail;
+			size_t			pending_len = word->pending.len;
 			while (1) {
 				int c = lex_peek(lexer);
 				int error = 0;
@@ -161,6 +178,7 @@
 				if (c == '"') {
 					lex_advance(lexer);
 					word_add_empty(word, QUOTE_DOUBLE);
+					word_close_quote(word, tail, pending_len);
 					return (0);
 				}
 
@@ -535,5 +553,80 @@
 		token->elements = elements;
 		return (token);
 	}
+
+#pragma endregion
+
+#pragma region "Segments"
+
+	#pragma region "Escape"
+
+		// La barra invertida en cada contexto. En una palabra escapa cualquier carácter; dentro de
+		// comillas dobles solo $, `, " y la propia barra, y en un heredoc ni siquiera "
+		static void segment_escape(t_lexer *lexer, t_word_builder *word, t_segment_mode mode, t_quote base) {
+			lex_advance(lexer);
+			int next = lex_peek_raw(lexer);
+
+			if (next == LEX_END) {
+				word_add_char(word, base, '\\');
+				return;
+			}
+			int escapes = (mode == SEGMENT_WORD || next == '$' || next == '`' || next == '\\' || (next == '"' && mode == SEGMENT_DOUBLE));
+			if (!escapes) {
+				word_add_char(word, base, '\\');
+				return;
+			}
+			word->flags |= TOKEN_FLAG_QUOTED;
+			word_add_char(word, QUOTE_SINGLE, lex_advance(lexer));
+		}
+
+	#pragma endregion
+
+	#pragma region "Segments"
+
+		// Trocea un texto en segmentos como lo haría el lexer dentro de una palabra, pero sin que
+		// los blancos ni los operadores la terminen. Es el texto de ${x:-palabra}, de los patrones
+		// de ${x#patrón} y de los heredocs, que se analizan al expandirlos. Con error a 1 si el
+		// texto no se puede analizar, como una comilla sin cerrar
+		t_part *lex_segments(const char *text, size_t len, t_segment_mode mode, int *error) {
+			t_lexer			lexer;
+			t_word_builder	word = {0};
+			t_quote			base = QUOTE_NONE;
+
+			if (mode != SEGMENT_WORD) base = QUOTE_DOUBLE;
+			*error = 0;
+			lexer_init(&lexer, strndup(text, len), NULL, NULL, 0);
+
+			int failed = 0;
+			while (!failed) {
+				int c = lex_peek(&lexer);
+
+				if (c == LEX_END) break;
+				if (c == '\\')									segment_escape(&lexer, &word, mode, base);
+				else if (c == '\'' && mode == SEGMENT_WORD)		failed = scan_single(&lexer, &word);
+				else if (c == '"' && mode == SEGMENT_WORD)		failed = scan_double(&lexer, &word);
+				else if (c == '"' && mode == SEGMENT_DOUBLE) {
+					lex_advance(&lexer);
+					word_add_empty(&word, QUOTE_DOUBLE);
+				}
+				else if (c == '$')								failed = scan_dollar(&lexer, &word, base);
+				else if (c == '`')								failed = scan_backtick(&lexer, &word, base);
+				else											word_add_char(&word, base, lex_advance(&lexer));
+			}
+
+			if (failed || lexer.error) {
+				builder_free(&word);
+				lexer_free(&lexer);
+				*error = 1;
+				return (NULL);
+			}
+
+			word_flush(&word);
+			if (!word.head && word.has_empty) word_add_part(&word, PART_LITERAL, word.empty_quote, &word.pending);
+			text_free(&word.pending);
+			lexer_free(&lexer);
+			return (word.head);
+		}
+
+	#pragma endregion
 
 #pragma endregion

@@ -12,6 +12,9 @@
 #		SH42		binario a probar (por defecto, ./42sh en la raíz del repositorio)
 #		BASH_REF	bash de referencia (por defecto, bash del PATH)
 #		TIMEOUT		segundos por ejecución (por defecto, 5)
+#		JOBS		casos a la vez (por defecto, los núcleos de la máquina). Cada caso
+#					trabaja en su propio directorio y los resultados se escriben al final
+#					en el orden de los ficheros, como con JOBS=1
 #
 # Formato de los ficheros de casos. Cada caso empieza con una cabecera y sigue
 # con su cuerpo hasta la siguiente cabecera. Las líneas vacías del final del
@@ -57,6 +60,7 @@
 	SH42="${SH42:-$ROOT/42sh}"
 	BASH_REF="${BASH_REF:-bash}"
 	TIMEOUT="${TIMEOUT:-5}"
+	JOBS="${JOBS:-$(nproc 2>/dev/null || echo 4)}"
 	VERBOSE=0
 	KEEP=0
 
@@ -108,25 +112,31 @@
 	# run_shell <dir> <modo> <tipo_ejecución> <shell...>
 	# Ejecuta el caso dentro de <dir> y deja stdout, stderr y rc en <dir>/.out, .err y .rc.
 	# <tipo_ejecución> es "run" para ejecutar o "check" para bash -n.
+	# Cada shell va en su propia sesión, y al terminar se mata el grupo entero: lo que un caso
+	# deje en segundo plano (un bucle con &, un coproc) no sobrevive al timeout
 	run_shell() {
 		local dir="$1" mode="$2" how="$3"
 		shift 3
 		local -a check=()
 		[[ "$how" == "check" ]] && check=(-n)
+		local group="$dir/../$(basename "$dir").pgid"
 
 		(
 			cd "$dir" || exit 99
 			local -a envv=(env -i PATH="$PATH" HOME="$dir" TERM=dumb LANG=C.UTF-8 LC_ALL=C.UTF-8 ${EXTRA_ENV:+"$EXTRA_ENV"})
+			local -a guard=(setsid -w bash -c 'echo $$ > "$0"; exec "$@"' "$group" timeout -s KILL "$TIMEOUT")
 			case "$mode" in
-				c)		timeout -s KILL "$TIMEOUT" "${envv[@]}" "$@" "${check[@]}" -c "$(cat ../caso.sh)" < /dev/null ;;
-				script)	cp ../caso.sh caso.sh && timeout -s KILL "$TIMEOUT" "${envv[@]}" "$@" "${check[@]}" caso.sh < /dev/null
+				c)		"${guard[@]}" "${envv[@]}" "$@" "${check[@]}" -c "$(cat ../caso.sh)" < /dev/null ;;
+				script)	cp ../caso.sh caso.sh && "${guard[@]}" "${envv[@]}" "$@" "${check[@]}" caso.sh < /dev/null
 						local rc=$?
 						rm -f caso.sh
 						exit "$rc" ;;
-				stdin)	timeout -s KILL "$TIMEOUT" "${envv[@]}" "$@" "${check[@]}" < ../caso.sh ;;
+				stdin)	"${guard[@]}" "${envv[@]}" "$@" "${check[@]}" < ../caso.sh ;;
 			esac
 		) > "$dir/../$(basename "$dir").out" 2> "$dir/../$(basename "$dir").err"
 		echo $? > "$dir/../$(basename "$dir").rc"
+		[[ -s "$group" ]] && kill -KILL -- "-$(cat "$group")" 2> /dev/null
+		rm -f "$group"
 	}
 
 	# Mensajes de error de sintaxis, con el prefijo de bash normalizado.
@@ -156,18 +166,21 @@
 
 #pragma region "Casos"
 
+	# Deja el resultado del caso en su directorio: "ok", o las líneas del fallo. Main los
+	# cuenta y los escribe en orden cuando han terminado todos
 	report() {
 		local status="$1" file="$2" desc="$3" reason="$4" case_dir="$5"
 		if [[ "$status" == "ok" ]]; then
-			((passed++))
+			echo ok > "$case_dir/result"
 			return
 		fi
-		((failed++))
-		printf '%sFALLO%s %s%s:%s %s %s(%s)%s\n' "$C_FAIL" "$C_NC" "$C_DIM" "$(basename "$file")" "$C_NC" "$desc" "$C_DIM" "$reason" "$C_NC"
-		if ((VERBOSE)); then
-			awk '{ print "\t| " $0 }' "$case_dir/caso.sh"
-			[[ -s "$case_dir/diff" ]] && sed 's/^/\t/' "$case_dir/diff"
-		fi
+		{
+			printf '%sFALLO%s %s%s:%s %s %s(%s)%s\n' "$C_FAIL" "$C_NC" "$C_DIM" "$(basename "$file")" "$C_NC" "$desc" "$C_DIM" "$reason" "$C_NC"
+			if ((VERBOSE)); then
+				awk '{ print "\t| " $0 }' "$case_dir/caso.sh"
+				[[ -s "$case_dir/diff" ]] && sed 's/^/\t/' "$case_dir/diff"
+			fi
+		} > "$case_dir/result"
 		if ((KEEP)); then
 			local keep_dir="$ROOT/tests/parser/fallos/$(basename "$case_dir")"
 			mkdir -p "$(dirname "$keep_dir")" && rm -rf "$keep_dir" && cp -r "$case_dir" "$keep_dir"
@@ -213,7 +226,7 @@
 				report fail "$file" "$desc" "volcado distinto" "$case_dir"
 				return
 			fi
-			report ok
+			report ok "" "" "" "$case_dir"
 			return
 		fi
 
@@ -237,7 +250,7 @@
 					return
 				fi
 			fi
-			report ok
+			report ok "" "" "" "$case_dir"
 			return
 		fi
 
@@ -273,7 +286,7 @@
 			report fail "$file" "$desc" "salida distinta" "$case_dir"
 			return
 		fi
-		report ok
+		report ok "" "" "" "$case_dir"
 	}
 
 	# Lee un fichero de casos y ejecuta cada uno.
@@ -302,7 +315,10 @@
 						esac
 					done
 					if [[ -z "$kind" ]]; then echo "$file: falta el tipo en: $header" >&2; exit 2; fi
-					run_case "$file" "$kind" "$mode" "$gen" "$desc" "$body" "$index"
+					# Hasta JOBS casos a la vez, cada uno en su directorio
+					while (($(jobs -rp | wc -l) >= JOBS)); do wait -n; done
+					CASES+=("$TMP_ROOT/$(basename "$file" .txt)-$index")
+					run_case "$file" "$kind" "$mode" "$gen" "$desc" "$body" "$index" &
 				fi
 				header="$line"
 				body=""
@@ -318,8 +334,20 @@
 
 #pragma region "Main"
 
+	CASES=()
 	for file in "$@"; do
 		run_file "$file"
+	done
+	wait
+
+	for case_dir in "${CASES[@]}"; do
+		if [[ "$(head -1 "$case_dir/result" 2>/dev/null)" == "ok" ]]; then
+			((passed++))
+			continue
+		fi
+		((failed++))
+		if [[ -s "$case_dir/result" ]]; then cat "$case_dir/result"
+		else printf '%sFALLO%s %s (sin resultado)\n' "$C_FAIL" "$C_NC" "$(basename "$case_dir")"; fi
 	done
 
 	total=$((passed + failed))

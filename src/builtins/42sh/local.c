@@ -84,57 +84,6 @@
 
 #pragma endregion
 
-#pragma region "Add"
-
-	// nombre[=valor] o nombre+=valor en el entorno de la función. Como bash: la variable nueva
-	// hereda la exportación de la que tapa, sin valor queda declarada y vacía, y si ya es local
-	// y no lleva valor no cambia. Una de solo lectura no se puede tapar
-	static int add_local(const char *arg) {
-		// local -: las opciones de set se restauran al volver
-		if (!strcmp(arg, "-")) return (function_save_options());
-
-		const char	*equal = strchr(arg, '=');
-		size_t		len = (equal) ? (size_t)(equal - arg) : strlen(arg);
-		int			append = (equal && len && arg[len - 1] == '+');
-		char		*key = ft_strndup(arg, (append) ? len - 1 : len);
-
-		if (!key) return (1);
-		if (variable_validate(key)) {
-			error_print("local: `%s': not a valid identifier", arg);
-			free(key);
-			return (1);
-		}
-
-		t_var *visible = variable_get(shell.env, key, 0);
-		t_var *outer = variable_get(shell.env->parent, key, 0);
-		int is_local = (visible && visible != outer);
-		shell.error = 0;
-
-		if (visible && (visible->flags & VAR_READONLY)) {
-			error_print("local: %s: readonly variable", key);
-			free(key);
-			return (1);
-		}
-		if (is_local && !equal) {
-			free(key);
-			return (0);
-		}
-
-		int type = VAR_NONE;
-		if (!is_local && outer && (outer->flags & VAR_EXPORTED)) type = VAR_EXPORTED;
-
-		int ret = 0;
-		if (variable_scalar_set(shell.env, key, (equal) ? equal + 1 : NULL, append, type, 1)) {
-			if (shell.error == E_VAR_INVALID_TYPE)	error_print("local: %s: cannot assign to an array", key);
-			else									error_print("local: %s: cannot assign", key);
-			ret = 1;
-		}
-		free(key);
-		return (ret);
-	}
-
-#pragma endregion
-
 #pragma region "Local"
 
 	int bt_local(int argc, char **argv) {
@@ -144,7 +93,7 @@
 			{NULL, 0, 0}
 		};
 
-		t_parse_result *result = parse_options(argc, argv, "", NULL, long_opts, "local [option] name[=value] ...", IGNORE_OFF);
+		t_parse_result *result = parse_options(argc, argv, "paAilnrtux", "aAilnrtux", long_opts, "local [option] name[=value] ...", IGNORE_OFF);
 		if (!result) return (free_options(result), (shell.error == E_OPT_MAX || shell.error == E_OPT_INVALID || shell.error == E_OPT_NO_ARGUMENT) ? 2 : 1);
 
 		if (find_long_option(result, "help"))		return (free_options(result), bt_local_help(HELP_NORMAL, 0));
@@ -155,16 +104,14 @@
 			return (free_options(result), 1);
 		}
 
-		// Sin nombres, las variables locales de la función
-		if (!result->argc) {
-			variable_print(shell.env, VAR_NONE, SORT_NORMAL, 1, 1);
-			return (free_options(result), 0);
+		// Sin nombres, o con -p, las variables locales de la función
+		if (!result->argc || has_option(result, 'p', 0)) {
+			int ret = declare_print(result, "local", 1);
+			return (free_options(result), ret);
 		}
 
-		int ret = 0;
-		for (int i = 0; i < result->argc; ++i)
-			if (add_local(result->argv[i])) ret = 1;
-
+		// Las mismas opciones y reglas que declare dentro de una función
+		int ret = declare_names(result, "local", 1);
 		return (free_options(result), ret);
 	}
 

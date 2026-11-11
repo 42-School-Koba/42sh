@@ -5,6 +5,8 @@
 #
 # Uso:	tests/valgrind/run.sh [parser] [shell] [editor] [jobs]
 #		Sin argumentos, ejecuta las cuatro.
+#		Las baterías van en paralelo (JOBS, ver los runners). El editor, que espera tiempos fijos
+#		y bajo valgrind va lento, usa 6 tests a la vez salvo que se defina JOBS.
 #
 # Variables:
 #		SH42	binario a probar (por defecto, ./42sh en la raíz del repositorio)
@@ -14,8 +16,10 @@
 # bloques sin liberar, aunque sigan alcanzables, o descriptores abiertos al salir.
 # Los informes que fallan se copian a tests/valgrind/fallos/.
 #
-# Un informe vacío es de un proceso que terminó con SIGKILL, como hacen algunos
-# tests del editor: valgrind no llega a escribir nada y no cuenta como fallo.
+# Un informe sin resumen del heap es de un proceso que terminó con SIGKILL, como hacen algunos
+# tests del editor: valgrind no llega a escribirlo y no cuenta como fallo. Un proceso que muere
+# por otra señal (un hijo al que llega kill antes del exec, uno que escribe en una tubería
+# cerrada) tampoco puede liberar nada, como en bash: de él solo cuentan los errores de memoria.
 #
 # En la batería jobs fallan los tests de Ctrl+Z: un proceso bajo valgrind no se detiene con
 # SIGTSTP, tampoco lanzado desde bash. Cuentan sus informes, no esos resultados.
@@ -65,7 +69,7 @@
 		local wrapper="$1" logs="$2"
 		cat > "$wrapper" <<-EOF
 			#!/bin/bash
-			exec valgrind --suppressions="$SUPP" --leak-check=full --show-leak-kinds=all --track-fds=yes --trace-children=yes -q --log-file="$logs/%p.log" "$SH42" "\$@"
+			exec valgrind --suppressions="$SUPP" --leak-check=full --show-leak-kinds=all --track-fds=yes --trace-children=yes --log-file="$logs/%p.log" "$SH42" "\$@"
 		EOF
 		chmod +x "$wrapper"
 	}
@@ -96,10 +100,12 @@
 	}
 
 	# Motivo por el que un informe falla, o nada si está limpio. El descriptor del propio
-	# informe aparece abierto en todos, heredado del envoltorio, y no cuenta
+	# informe aparece abierto en todos, heredado del envoltorio, y no cuenta. Un proceso muerto
+	# por una señal solo falla por errores de memoria
 	log_problem() {
 		local log="$1" logs="$2"
 		if grep -qE 'Invalid (read|write|free)|uninitialised|Conditional jump|Syscall param|Mismatched free|overlap' "$log"; then echo "errores de memoria"; return; fi
+		grep -q 'Process terminating with default action of signal' "$log" && return
 		if grep -q 'loss record' "$log"; then echo "memoria sin liberar"; return; fi
 		if open_fds "$log" "$logs"; then echo "descriptores abiertos"; return; fi
 	}
@@ -107,14 +113,15 @@
 	# Revisa los informes de una batería y copia los que fallan
 	check_logs() {
 		local name="$1" logs="$2" log problem
-		local total=0 killed=0 failed=0
+		local total=0 killed=0 signaled=0 failed=0
 		for log in "$logs"/*.log; do
 			[[ -e "$log" ]] || continue
 			((total++))
-			if [[ ! -s "$log" ]]; then
+			if ! grep -q 'HEAP SUMMARY' "$log"; then
 				((killed++))
 				continue
 			fi
+			grep -q 'Process terminating with default action of signal' "$log" && ((signaled++))
 			problem="$(log_problem "$log" "$logs")"
 			[[ -z "$problem" ]] && continue
 			((failed++))
@@ -129,6 +136,7 @@
 			status=1
 		fi
 		((killed)) && printf ' %s(%d terminados con SIGKILL, sin informe)%s' "$C_DIM" "$killed" "$C_NC"
+		((signaled)) && printf ' %s(%d muertos por otra señal: solo cuentan sus errores de memoria)%s' "$C_DIM" "$signaled" "$C_NC"
 		printf '\n'
 	}
 
@@ -144,7 +152,7 @@
 		case "$name" in
 			parser)	SH42="$TMP_ROOT/42sh-$name" TIMEOUT=60 "$ROOT/tests/parser/run.sh" ;;
 			shell)	SH42="$TMP_ROOT/42sh-$name" TIMEOUT=60 "$ROOT/tests/shell/run.sh" ;;
-			editor)	SH42="$TMP_ROOT/42sh-$name" "$ROOT/tests/editor/venv/bin/python" "$ROOT/tests/editor/run.py" ;;
+			editor)	SH42="$TMP_ROOT/42sh-$name" JOBS="${JOBS:-6}" "$ROOT/tests/editor/venv/bin/python" "$ROOT/tests/editor/run.py" ;;
 			jobs)	SH42="$TMP_ROOT/42sh-$name" SH42_SLOW=4 "$ROOT/tests/editor/venv/bin/python" "$ROOT/tests/jobs/run.py" ;;
 			*)		echo "run.sh: batería desconocida: $name" >&2; exit 2 ;;
 		esac

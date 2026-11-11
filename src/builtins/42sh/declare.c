@@ -3,6 +3,7 @@
 	#include "internal/shell.h"
 	#include "executor/executor.h"
 	#include "executor/function.h"
+	#include "executor/assign.h"
 	#include "utils/utils.h"
 	#include "utils/getopt.h"
 
@@ -183,27 +184,211 @@
 
 #pragma endregion
 
-#pragma region "Add"
+#pragma region "Attributes"
 
-	static int add_declare(char *arg) {
-		if (!arg) return (0);
+	// Las opciones de atributo, en el orden en que bash las escribe
+	static const char	*g_letters = "aAilnrtux";
+	static const int	g_flags[] = {VAR_ARRAY, VAR_ASSOCIATIVE, VAR_INTEGER, VAR_LOWER, VAR_REFERENCE, VAR_READONLY, VAR_TRACE, VAR_UPPER, VAR_EXPORTED};
+
+	static int attributes(t_parse_result *result, int plus) {
+		int flags = 0;
+
+		for (int i = 0; g_letters[i]; ++i)
+			if (has_option(result, g_letters[i], plus)) flags |= g_flags[i];
+		return (flags);
+	}
+
+#pragma endregion
+
+#pragma region "Print"
+
+	// La variable con ese nombre en el entorno actual, sin buscar en los de fuera
+	static t_var *find_here(const char *name) {
+		for (int i = 0; i < HASH_SIZE; ++i)
+			for (t_var *var = shell.env->variable[i]; var; var = var->next)
+				if (!strcmp(var->key, name)) return (var);
+		return (NULL);
+	}
+
+	// declare -p: sin nombres, todas las variables con los atributos pedidos; con nombres, cada una,
+	// y la que no existe avisa y devuelve 1
+	int declare_print(t_parse_result *result, const char *builtin, int local) {
+		int filter = attributes(result, 0);
+
+		if (!result->argc) {
+			variable_print(shell.env, filter, SORT_NORMAL, local, 1);
+			return (0);
+		}
 
 		int ret = 0;
+		print(STDOUT_FILENO, NULL, P_RESET);
+		for (int i = 0; i < result->argc; ++i) {
+			const char	*name = result->argv[i];
+			t_var		*var = NULL;
 
+			if (local)							var = find_here(name);
+			else if (!variable_validate(name))	var = variable_get(shell.env, name, 0);
+			char *text = variable_declaration(var);
+			if (!text) {
+				print(STDOUT_FILENO, NULL, P_PRINT);
+				print(STDOUT_FILENO, NULL, P_RESET);
+				error_print("%s: %s: not found", builtin, name);
+				ret = 1;
+				continue;
+			}
+			print(STDOUT_FILENO, text, P_FREE_JOIN);
+			print(STDOUT_FILENO, "\n", P_JOIN);
+		}
+		print(STDOUT_FILENO, NULL, P_PRINT);
 		return (ret);
 	}
 
 #pragma endregion
 
-#pragma region "Delete"
+#pragma region "Name"
 
-	static int delete_declare(char *arg) {
-		if (!arg) return (0);
+	#pragma region "Parse"
 
-		int ret = 0;
+		// El nombre de nombre, nombre=valor, nombre+=valor o nombre[i]=valor. Devuelve NULL si
+		// no es un identificador válido
+		static char *declare_name_of(const char *arg, int *has_value) {
+			size_t len = 0;
 
-		return (ret);
-	}
+			while (arg[len] && arg[len] != '=' && arg[len] != '[' && !(arg[len] == '+' && arg[len + 1] == '=')) len++;
+			char *name = ft_strndup(arg, len);
+			if (!name) return (NULL);
+			if (!len || variable_validate(name)) return (free(name), NULL);
+
+			*has_value = (strchr(arg + len, '=') != NULL);
+			if (arg[len] == '[' && !strchr(arg + len, ']')) return (free(name), NULL);
+			return (name);
+		}
+
+	#pragma endregion
+
+	#pragma region "Error"
+
+		static int declare_error(const char *builtin, const char *name, const char *message) {
+			error_print("%s: %s: %s", builtin, name, message);
+			return (1);
+		}
+
+	#pragma endregion
+
+	#pragma region "Create"
+
+		// Crea la variable sin valor si no existe donde toca: en el entorno de la función con local,
+		// heredando la exportación de la que tapa, o en el global. Una de solo lectura no se tapa
+		static int declare_create(const char *name, const char *builtin, int local) {
+			t_var *visible = variable_get(shell.env, name, 0);
+			shell.error = 0;
+
+			if (local && find_here(name)) return (0);
+			if (!local && visible) return (0);
+			if (local && visible && (visible->flags & VAR_READONLY)) return (declare_error(builtin, name, "readonly variable"));
+
+			int type = VAR_NONE;
+			if (local && visible && (visible->flags & VAR_EXPORTED)) type = VAR_EXPORTED;
+			if (variable_scalar_set(shell.env, name, NULL, 0, type, local)) return (declare_error(builtin, name, "cannot assign"));
+			return (0);
+		}
+
+	#pragma endregion
+
+	#pragma region "Reference"
+
+		// declare -n nombre=destino: el valor es el nombre al que apunta, sin seguir la referencia
+		static int declare_reference(const char *name, const char *arg, int has_value, const char *builtin) {
+			t_var *var = variable_get(shell.env, name, 0);
+			shell.error = 0;
+			if (!var) return (1);
+
+			if (has_value) {
+				const char *target = strchr(arg, '=') + 1;
+				if (variable_validate(target) || !strcmp(target, name)) {
+					error_print("%s: `%s': invalid variable name for name reference", builtin, target);
+					return (1);
+				}
+				char *copy = ft_strdup(target);
+				if (!copy) return (1);
+				free(var->data.scalar);
+				var->data.scalar = copy;
+			}
+			var->flags |= VAR_REFERENCE;
+			return (0);
+		}
+
+	#pragma endregion
+
+	#pragma region "Flags"
+
+		// Pone y quita los atributos que no son de tipo. -l y -u se excluyen, como en bash
+		static int declare_flags(t_var *var, const char *name, int set, int unset, const char *builtin) {
+			const int simple = VAR_INTEGER | VAR_LOWER | VAR_UPPER | VAR_TRACE | VAR_EXPORTED;
+
+			if ((unset & VAR_READONLY) && (var->flags & VAR_READONLY)) return (declare_error(builtin, name, "readonly variable"));
+			if (unset & (VAR_ARRAY | VAR_ASSOCIATIVE)) return (declare_error(builtin, name, "cannot destroy array variables in this way"));
+
+			if (set & VAR_LOWER) var->flags &= ~VAR_UPPER;
+			if (set & VAR_UPPER) var->flags &= ~VAR_LOWER;
+			var->flags |= (set & simple);
+			var->flags &= ~(unset & (simple | VAR_REFERENCE));
+			return (0);
+		}
+
+	#pragma endregion
+
+	#pragma region "Declare"
+
+		// Un nombre: se crea si hace falta, cambia de tipo con -a y -A, toma los atributos, se
+		// asigna y, al final, queda de solo lectura con -r, como en bash
+		int declare_name(const char *arg, int set, int unset, int local, const char *builtin) {
+			// local -: las opciones de set se restauran al volver de la función
+			if (!strcmp(arg, "-") && !strcmp(builtin, "local")) return (function_save_options());
+
+			int		has_value = 0;
+			char	*name = declare_name_of(arg, &has_value);
+
+			if (!name) {
+				error_print("%s: `%s': not a valid identifier", builtin, arg);
+				return (1);
+			}
+
+			int failed = declare_create(name, builtin, local);
+			if (!failed && (set & (VAR_ARRAY | VAR_ASSOCIATIVE))) {
+				failed = variable_array_convert(shell.env, name, (set & VAR_ASSOCIATIVE) != 0);
+				if (failed && (set & VAR_ASSOCIATIVE))	declare_error(builtin, name, "cannot convert indexed to associative array");
+				else if (failed)						declare_error(builtin, name, "cannot convert associative to indexed array");
+			}
+
+			t_var *var = variable_get(shell.env, name, 0);
+			shell.error = 0;
+			if (!failed && !var) failed = 1;
+			if (!failed && (set & VAR_REFERENCE)) failed = declare_reference(name, arg, has_value, builtin);
+			else if (!failed) {
+				failed = declare_flags(var, name, set, unset, builtin);
+				if (!failed && has_value) failed = (assign_text(arg, builtin, 0, local, 1) != 0);
+			}
+
+			var = variable_get(shell.env, name, 0);
+			if (!failed && var && (set & VAR_READONLY)) var->flags |= VAR_READONLY;
+			shell.error = 0;
+			free(name);
+			return (failed);
+		}
+
+		// Los nombres de declare, typeset y local. local: las variables van al entorno actual
+		int declare_names(t_parse_result *result, const char *builtin, int local) {
+			int set = attributes(result, 0);
+			int unset = attributes(result, 1);
+			int ret = 0;
+
+			for (int i = 0; i < result->argc; ++i)
+				if (declare_name(result->argv[i], set, unset, local, builtin)) ret = 1;
+			return (ret);
+		}
+
+	#pragma endregion
 
 #pragma endregion
 
@@ -262,7 +447,7 @@
 		char *syntax = "declare [-aAfFgiIlnrtux] [name[=value] ...] or declare -p [-aAfFilnrtux] [name ...]";
 		if (argc && !strcmp(argv[0], "typeset")) syntax = "typeset [-aAfFgiIlnrtux] name[=value] ... or typeset -p [-aAfFilnrtux] [name ...]";
 
-		t_parse_result *result = parse_options(argc, argv, "fFgIpaAilrux", "aAilrux", long_opts, syntax, IGNORE_OFF);
+		t_parse_result *result = parse_options(argc, argv, "fFgIpaAilnrtux", "aAilnrtux", long_opts, syntax, IGNORE_OFF);
 		if (!result) return (free_options(result), (shell.error == E_OPT_MAX || shell.error == E_OPT_INVALID || shell.error == E_OPT_NO_ARGUMENT) ? 2 : 1);
 
 		if (find_long_option(result, "help") && !strcmp(argv[0], "typeset"))	return (free_options(result), bt_typeset_help(HELP_NORMAL, 0));
@@ -275,30 +460,22 @@
 			return (free_options(result), ret);
 		}
 
-		if (!result->argv) {
-			variable_print(shell.env, VAR_EXPORTED, SORT_NORMAL, 0, 1);
-			return (free_options(result), 1);
-		}
-
+		// En una función las variables son locales, salvo con -g
+		int local = (shell.env->sourced == SRC_FUNCTION && !has_option(result, 'g', 0));
 		int ret = 0;
-		for (int i = 0; result->argv[i]; ++i) {
-			if (has_option(result, 'n', 0)) {
-				if (delete_declare(result->argv[i])) ret = 1;
-			} else if (add_declare(result->argv[i])) ret = 1;
+
+		if (has_option(result, 'p', 0))				ret = declare_print(result, argv[0], 0);
+		else if (!result->argc && (attributes(result, 0) || attributes(result, 1)))	ret = declare_print(result, argv[0], 0);
+		else if (!result->argc) {
+			variable_print(shell.env, VAR_NONE, SORT_NORMAL, 0, 0);
+			int count = 0;
+			t_function **functions = functions_sorted(&count);
+			for (int i = 0; i < count; ++i) print_function(functions[i], 0, 0);
+			free(functions);
 		}
+		else ret = declare_names(result, argv[0], local);
 
 		return (free_options(result), ret);
 	}
 
 #pragma endregion
-
-// SIN ACABAR
-
-//	if -i atoi to de operands
-// declare patata		crea la variable sin atributos (si ya existe, no le hace cambios)
-// declare -irx patata	crea o añade la variable con los atributos
-// declare -pirx patata	ignora atributos y muestra patata si existe (prevalece -p)
-// declare -pirx		muestra las variables que cumplan con los atributos indicados
-// declare -irx			muestra las variables que cumplan con los atributos indicados
-// declare -p			-p es opcional, muestra todas las variables
-// declare +irx patata	quita los atributos a patata

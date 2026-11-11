@@ -420,7 +420,7 @@
 		shell.options.globasciiranges			= 0;
 		shell.options.globskipdots				= 0;
 		shell.options.extquote					= 0;
-		shell.options.patsub_replacement		= 0;
+		shell.options.patsub_replacement		= 1;
 
 		//	=== DIRECTORY ===
 		shell.options.physical					= 0;
