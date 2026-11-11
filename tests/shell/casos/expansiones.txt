@@ -164,3 +164,29 @@ echo hola > "$nada"; echo $?
 echo a b; echo $_; x=1; echo "[$_]"; true "c d"; echo "$_"
 f(){ echo "in:$1"; }; f e; echo "out:$_"
 env | grep "^_="
+
+@ salida: variables dinámicas: SECONDS, RANDOM, SRANDOM, EPOCHSECONDS y EPOCHREALTIME
+declare -p SECONDS RANDOM SRANDOM EPOCHSECONDS EPOCHREALTIME | sed 's/=.*//'
+SECONDS=100; echo $SECONDS
+RANDOM=42; echo $RANDOM $RANDOM; RANDOM=42; echo $RANDOM
+RANDOM=1; echo $RANDOM $RANDOM $RANDOM; RANDOM=abc; echo $RANDOM; RANDOM=7+1; echo $RANDOM
+SECONDS=abc; echo $SECONDS; SECONDS=-5; echo $SECONDS
+EPOCHSECONDS=5; echo $? ${#EPOCHSECONDS}; SRANDOM=3; [ ${#SRANDOM} -ge 5 ] && echo largo
+echo $(( EPOCHSECONDS - $(date +%s) <= 0 ))
+[[ $EPOCHREALTIME =~ ^[0-9]+\.[0-9]{6}$ ]] && echo realtime
+RANDOM=7; a=$RANDOM; b=$(echo $RANDOM); [ "$a" != "$b" ] && echo "subshell distinto"
+unset SECONDS RANDOM; echo "[$SECONDS] [$RANDOM]"; SECONDS=7; RANDOM=3; echo $SECONDS $RANDOM
+env | grep -c '^SECONDS='
+readonly EPOCHSECONDS; EPOCHSECONDS=1; echo $?
+
+@ salida script: BASHPID y LINENO se pueden asignar sin efecto y unset les quita lo especial
+echo $LINENO
+LINENO=50
+echo $LINENO
+f() {
+ echo $LINENO
+}
+f
+[ $BASHPID = $$ ] && echo igual; (b=$BASHPID; [ $b != $$ ] && echo distinto)
+BASHPID=3; echo $?; declare -p BASHPID LINENO | sed 's/=.*//'
+unset BASHPID LINENO; echo "[$BASHPID] [$LINENO]"; BASHPID=4; echo $BASHPID

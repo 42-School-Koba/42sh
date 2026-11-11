@@ -51,6 +51,7 @@ SRCS	=	main.c											\
 			internal/cleanup.c								\
 			internal/descriptor.c							\
 			internal/dirs.c									\
+			internal/dynamic.c								\
 			internal/error.c								\
 			internal/hash.c									\
 			internal/options.c								\

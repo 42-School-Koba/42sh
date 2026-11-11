@@ -32,18 +32,6 @@
 				return (shell.dirs.cwd);
 			}
 
-			// PID del proceso actual: en un subshell, el suyo, no el de $$
-			if (!strcmp(key, "BASHPID")) {
-				snprintf(special, sizeof(special), "%ld", (long)getpid());
-				return (special);
-			}
-
-			// Línea de la orden que se está ejecutando
-			if (!strcmp(key, "LINENO")) {
-				snprintf(special, sizeof(special), "%d", shell.lineno);
-				return (special);
-			}
-
 			// History
 			if (!strcmp(key, "42_HISTCMD")) {
 				snprintf(special, sizeof(special), "%zu", history_histcmd());
@@ -189,7 +177,10 @@
 			while (env) {
 				t_var *var = env->variable[hash_index(key)];
 				while (var) {
-					if (!strcmp(var->key, key)) return (var);
+					if (!strcmp(var->key, key)) {
+						if (var->flags & VAR_DYNAMIC) dynamic_refresh(var);
+						return (var);
+					}
 					var = var->next;
 				}
 				env = env->parent;
@@ -507,6 +498,7 @@
 				var->flags |= type;
 
 				specials_set(env, key, value);
+				if (var->flags & VAR_DYNAMIC) dynamic_assigned(var);
 
 				return (0);
 			}
@@ -1678,9 +1670,7 @@
 		// Las del entorno mandan, y sin terminal no hay tamaño que poner, como en bash
 		if (terminal.cols > 0) default_add(env,	"COLUMNS",	ft_itoa(terminal.cols),			VAR_INTEGER,				0, 1);
 		if (terminal.rows > 0) default_add(env,	"LINES",	ft_itoa(terminal.rows),			VAR_INTEGER,				0, 1);
-		default_add(env,		"SECONDS",			"0",							VAR_NONE,					1, 0);		//	Can be modified, but expand dinamic value
-		default_add(env,		"EPOCHSECONDS",		ft_itoa(shell.epoch_seconds),	VAR_READONLY | VAR_INTEGER,	1, 1);		//	Update everytime (even with env)
-		default_add(env,		"EPOCHREALTIME",	ft_itoa(shell.epoch_realtime),	VAR_READONLY | VAR_INTEGER,	1, 1);		//	Update everytime (even with env)
+		dynamic_initialize(env);
 		default_add(env,		"UID",				ft_itoa(shell.uid),				VAR_INTEGER,				1, 1);		//	Update var when expanded (shell_uid) VAR_READONLY
 		default_add(env,		"EUID",				ft_itoa(shell.euid),			VAR_INTEGER,				1, 1);		//	Update var when expanded (shell_euid) VAR_READONLY
 

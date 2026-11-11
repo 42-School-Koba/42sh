@@ -26,7 +26,8 @@
 			VAR_LOWER			= 1 << 6,	// declare -l: minúsculas al asignar
 			VAR_UPPER			= 1 << 7,	// declare -u: mayúsculas al asignar
 			VAR_TRACE			= 1 << 8,	// declare -t
-			VAR_UNASSIGNED		= 1 << 9	// array de declare -a o -A que no se ha asignado
+			VAR_UNASSIGNED		= 1 << 9,	// array de declare -a o -A que no se ha asignado
+			VAR_DYNAMIC			= 1 << 10	// SECONDS, RANDOM...: el valor se calcula al leerla (dynamic.c)
 		} t_var_type;
 
 		// Set:					var->flags |= VAR_EXPORTED
@@ -96,5 +97,9 @@
 	char	*variable_declaration(const t_var *var);
 	//	-------- INITIALIZE --------
 	int		variable_initialize(t_env *env, const char **envp);
+	//	--------- DYNAMIC ----------
+	void	dynamic_initialize(t_env *env);
+	void	dynamic_refresh(t_var *var);
+	void	dynamic_assigned(t_var *var);
 
 #pragma endregion

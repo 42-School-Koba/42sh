@@ -1,0 +1,166 @@
+#pragma region "Includes"
+
+	#include "internal/shell.h"
+	#include "utils/utils.h"
+
+	#include <stdint.h>
+	#include <stdio.h>
+	#include <stdlib.h>
+	#include <string.h>
+	#include <sys/random.h>
+	#include <sys/time.h>
+	#include <time.h>
+	#include <unistd.h>
+
+#pragma endregion
+
+// Variables dinámicas, como en bash: su valor se calcula al leerlas. Son variables normales
+// con VAR_DYNAMIC, así que unset les quita lo especial y después se comportan como cualquier
+// otra. El valor vive en un bloque de tamaño fijo que se reescribe en su sitio: quien tenga
+// todavía el puntero de una lectura anterior no lee memoria liberada
+//	SECONDS			segundos desde el arranque, o desde que se asignó, más lo asignado
+//	RANDOM			el generador de bash (Park-Miller); asignarlo lo siembra
+//	SRANDOM			32 bits de getrandom
+//	EPOCHSECONDS	segundos desde la época; las asignaciones no cuentan
+//	EPOCHREALTIME	lo mismo con microsegundos
+//	BASHPID			el PID del proceso: en un subshell, el suyo; las asignaciones no cuentan
+//	LINENO			la línea de la orden; asignarla no cambia nada, como en bash
+
+#pragma region "Variables"
+
+	#define DYNAMIC_SIZE	64
+
+	static long			g_seconds_base;			// lo asignado a SECONDS
+	static time_t		g_seconds_start;		// cuándo se asignó, o el arranque
+	static uint32_t		g_random_seed = 1;
+	static int			g_random_last;
+	static pid_t		g_random_pid;			// el proceso que sembró: un subshell siembra de nuevo
+
+#pragma endregion
+
+#pragma region "Random"
+
+	// intrand32 de bash: x = 16807 * x mod (2^31 - 1), sin desbordar
+	static uint32_t random_next(uint32_t last) {
+		int32_t		h, l, t;
+		uint32_t	value = last ? last : 123459876;
+
+		h = (int32_t)(value / 127773);
+		l = (int32_t)(value - 127773 * (uint32_t)h);
+		t = 16807 * l - 2836 * h;
+		if (t < 0) t += 0x7fffffff;
+		return ((uint32_t)t);
+	}
+
+	static void random_seed(uint32_t seed) {
+		g_random_seed = seed;
+		g_random_last = 0;
+		g_random_pid = getpid();
+	}
+
+	// Como seedrand de bash: la hora, el PID y una dirección
+	static void random_seed_time(void) {
+		struct timeval now;
+
+		gettimeofday(&now, NULL);
+		random_seed((uint32_t)(now.tv_sec ^ now.tv_usec ^ getpid() ^ (uintptr_t)&now));
+	}
+
+	// get_random_number de bash: dos seguidos nunca son iguales
+	static int random_value(void) {
+		int value = 0;
+
+		if (g_random_pid != getpid()) random_seed_time();
+		do {
+			g_random_seed = random_next(g_random_seed);
+			value = (int)(((g_random_seed >> 16) ^ (g_random_seed & 65535)) & 0x7fff);
+		} while (value == g_random_last);
+		g_random_last = value;
+		return (value);
+	}
+
+#pragma endregion
+
+#pragma region "Value"
+
+	// El valor actual de una variable dinámica, escrito en su bloque
+	void dynamic_refresh(t_var *var) {
+		if (!var || !(var->flags & VAR_DYNAMIC) || !var->data.scalar) return;
+
+		char	*value = var->data.scalar;
+		const char *key = var->key;
+
+		if (!strcmp(key, "SECONDS")) {
+			snprintf(value, DYNAMIC_SIZE, "%ld", g_seconds_base + (long)(time(NULL) - g_seconds_start));
+		} else if (!strcmp(key, "RANDOM")) {
+			snprintf(value, DYNAMIC_SIZE, "%d", random_value());
+		} else if (!strcmp(key, "SRANDOM")) {
+			uint32_t number = 0;
+			if (getrandom(&number, sizeof(number), 0) != sizeof(number)) number = (uint32_t)random_value() << 16 ^ (uint32_t)random_value();
+			snprintf(value, DYNAMIC_SIZE, "%u", number);
+		} else if (!strcmp(key, "BASHPID")) {
+			snprintf(value, DYNAMIC_SIZE, "%ld", (long)getpid());
+		} else if (!strcmp(key, "LINENO")) {
+			snprintf(value, DYNAMIC_SIZE, "%d", shell.lineno);
+		} else if (!strcmp(key, "EPOCHSECONDS")) {
+			snprintf(value, DYNAMIC_SIZE, "%ld", (long)time(NULL));
+		} else if (!strcmp(key, "EPOCHREALTIME")) {
+			struct timeval now;
+			gettimeofday(&now, NULL);
+			snprintf(value, DYNAMIC_SIZE, "%ld.%06ld", (long)now.tv_sec, (long)now.tv_usec);
+		}
+	}
+
+	// Cambia el valor guardado por un bloque de tamaño fijo, con el mismo texto
+	static int fixed_block(t_var *var) {
+		char *block = calloc(DYNAMIC_SIZE, 1);
+		if (!block) return (1);
+		if (var->data.scalar) snprintf(block, DYNAMIC_SIZE, "%s", var->data.scalar);
+		free(var->data.scalar);
+		var->data.scalar = block;
+		return (0);
+	}
+
+	// Después de asignar: SECONDS cuenta desde ahí con lo asignado y RANDOM se siembra. El
+	// valor ya viene evaluado, porque son enteras
+	void dynamic_assigned(t_var *var) {
+		if (!var || !(var->flags & VAR_DYNAMIC)) return;
+
+		long number = 0;
+		if (var->data.scalar) number = strtol(var->data.scalar, NULL, 10);
+		if (!strcmp(var->key, "SECONDS")) {
+			g_seconds_base = number;
+			g_seconds_start = time(NULL);
+		}
+		if (!strcmp(var->key, "RANDOM")) random_seed((uint32_t)number);
+		fixed_block(var);
+	}
+
+#pragma endregion
+
+#pragma region "Initialize"
+
+	static void dynamic_add(t_env *env, const char *key, int integer) {
+		int flags = VAR_NONE;
+		if (integer) flags = VAR_INTEGER;
+		if (variable_scalar_set(env, key, "0", 0, flags, 0)) return;
+
+		t_var *var = variable_get(env, key, 0);
+		shell.error = 0;
+		if (!var || fixed_block(var)) return;
+		var->flags |= VAR_DYNAMIC;
+	}
+
+	void dynamic_initialize(t_env *env) {
+		g_seconds_start = (time_t)shell.started;
+		random_seed_time();
+		dynamic_add(env, "SECONDS", 1);
+		dynamic_add(env, "RANDOM", 1);
+		dynamic_add(env, "SRANDOM", 1);
+		dynamic_add(env, "EPOCHSECONDS", 0);
+		dynamic_add(env, "EPOCHREALTIME", 0);
+		dynamic_add(env, "BASHPID", 1);
+		dynamic_add(env, "LINENO", 0);
+	}
+
+#pragma endregion
