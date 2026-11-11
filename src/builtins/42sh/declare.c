@@ -229,7 +229,8 @@
 
 			if (local)							var = find_here(name);
 			else if (!variable_validate(name))	var = variable_get(shell.env, name, 0);
-			char *text = variable_declaration(var);
+			char *text = (local) ? NULL : function_stack_declaration(name);
+			if (!text) text = variable_declaration(var);
 			if (!text) {
 				print(STDOUT_FILENO, NULL, P_PRINT);
 				print(STDOUT_FILENO, NULL, P_RESET);

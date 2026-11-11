@@ -31,8 +31,10 @@
 		} t_function;
 
 		// Una llamada en curso. Vive en la pila de C de quien llama
+		// Una llamada a una función, o un fichero leído con . (function NULL y source su ruta)
 		typedef struct s_call {
 			t_function			*function;
+			const char			*source;		// el fichero de un .
 			const void			*parser;		// parser activo al llamar: los mensajes son de la función hasta otro
 			int					line;			// línea de la llamada (BASH_LINENO)
 			int					loop_level;		// bucles de quien llama: break no los ve
@@ -72,6 +74,9 @@
 
 	// FUNCNAME, BASH_SOURCE y BASH_LINENO
 	char		*function_stack_get(const char *key, int index);
+	char		*function_stack_declaration(const char *key);
+	void		function_source_push(t_call *call, const char *path);
+	void		function_source_pop(t_call *call);
 	int			function_stack_count(const char *key);
 
 #pragma endregion

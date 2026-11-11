@@ -370,18 +370,21 @@
 		// local -: las opciones de set (no las de shopt) vuelven a como estaban al terminar la
 		// función, como en bash. Una segunda vez no cambia lo guardado
 		int function_save_options(void) {
-			if (!shell.call) return (1);
-			if (shell.call->saved_options) return (0);
+			// La función más cercana, saltando los . de dentro
+			t_call *call = shell.call;
+			while (call && !call->function) call = call->outer;
+			if (!call) return (1);
+			if (call->saved_options) return (0);
 
 			int count = 0;
 			int type = 0;
 			while (option_name(count, &type)) count++;
 
-			shell.call->saved_options = calloc(count + 1, sizeof(int));
-			if (!shell.call->saved_options) return (1);
+			call->saved_options = calloc(count + 1, sizeof(int));
+			if (!call->saved_options) return (1);
 			for (int i = 0; i < count; ++i) {
 				const char *name = option_name(i, &type);
-				shell.call->saved_options[i] = (type == O_SET) ? option_get(name) : -1;
+				call->saved_options[i] = (type == O_SET) ? option_get(name) : -1;
 			}
 			return (0);
 		}
@@ -505,14 +508,33 @@
 
 		// Los errores dentro de una función llevan el fichero donde se definió, mientras no se
 		// haya empezado a leer otro (un . dentro de la función)
+		// Dentro de un ., los mensajes son del fichero, que es el parser activo
 		const void *function_call_parser(void) {
-			if (!shell.call) return (NULL);
+			if (!shell.call || !shell.call->function) return (NULL);
 			return (shell.call->parser);
 		}
 
 		const char *function_call_source(void) {
-			if (!shell.call) return (NULL);
+			if (!shell.call || !shell.call->function) return (NULL);
 			return (shell.call->function->source);
+		}
+
+	#pragma endregion
+
+	#pragma region "Source"
+
+		// . y source van a la pila como en bash: FUNCNAME dice "source", BASH_SOURCE el fichero y
+		// BASH_LINENO la línea del .. No cuentan para FUNCNEST ni crean un entorno
+		void function_source_push(t_call *call, const char *path) {
+			memset(call, 0, sizeof(t_call));
+			call->source = path;
+			call->line = shell.lineno;
+			call->outer = shell.call;
+			shell.call = call;
+		}
+
+		void function_source_pop(t_call *call) {
+			shell.call = call->outer;
 		}
 
 
@@ -531,14 +553,21 @@
 		return (shell.mode == MD_FILE && shell.startup.script);
 	}
 
+	// Las llamadas en la pila: funciones y .
+	static int stack_frames(void) {
+		int frames = 0;
+		for (const t_call *call = shell.call; call; call = call->outer) frames++;
+		return (frames);
+	}
+
 	int function_stack_count(const char *key) {
 		int bottom = script_bottom();
 
 		if (!strcmp(key, "FUNCNAME")) {
 			if (!shell.call_depth) return (0);
-			return (shell.call_depth + bottom);
+			return (stack_frames() + bottom);
 		}
-		if (!strcmp(key, "BASH_SOURCE") || !strcmp(key, "BASH_LINENO")) return (shell.call_depth + bottom);
+		if (!strcmp(key, "BASH_SOURCE") || !strcmp(key, "BASH_LINENO")) return (stack_frames() + bottom);
 		return (-1);
 	}
 
@@ -553,15 +582,38 @@
 
 		if (!strcmp(key, "FUNCNAME")) {
 			if (!call) return ("main");
+			if (!call->function) return ("source");
 			return (call->function->name);
 		}
 		if (!strcmp(key, "BASH_SOURCE")) {
 			if (!call) return ((char *)shell.startup.script);
+			if (!call->function) return ((char *)call->source);
 			return (call->function->source);
 		}
 
 		snprintf(number, sizeof(number), "%d", (call) ? call->line : 0);
 		return (number);
+	}
+
+	// declare -p de FUNCNAME, BASH_SOURCE o BASH_LINENO, como arrays: fuera de una función,
+	// FUNCNAME queda declarada sin elementos y las otras dos vacías, como en bash. NULL si no es
+	// una de ellas
+	char *function_stack_declaration(const char *key) {
+		int count = function_stack_count(key);
+		if (count < 0) return (NULL);
+
+		char *text = ft_strjoin("declare -a ", key, J_FREE_NONE);
+		if (!count && !strcmp(key, "FUNCNAME")) return (text);
+
+		text = ft_strjoin(text, "=(", J_FREE_VAL_1);
+		for (int i = 0; i < count && text; ++i) {
+			char *value = format_for_shell(function_stack_get(key, i));
+			char index[32];
+			snprintf(index, sizeof(index), "%s[%d]=", (i) ? " " : "", i);
+			text = ft_strjoin_sep(text, index, value, J_FREE_VAL_1_3);
+		}
+		if (text) text = ft_strjoin(text, ")", J_FREE_VAL_1);
+		return (text);
 	}
 
 #pragma endregion

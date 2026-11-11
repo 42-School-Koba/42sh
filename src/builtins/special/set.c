@@ -273,14 +273,17 @@
 		if (result->double_dash) {
 			if (result->argc)	positional_params_set(shell.env, result->argc, result->argv);
 			else				positional_params_clear(shell.env);
+			shell.env->positional_changes++;
 		} else if (result->argc && !strcmp(result->argv[0], "-")) {
 			if (option_set_char('v', 0)) ret = 1;
 			if (option_set_char('x', 0)) ret = 1;
 			if (result->argc > 1)	positional_params_set(shell.env, result->argc - 1, &result->argv[1]);
 			else					positional_params_clear(shell.env);
+			shell.env->positional_changes++;
 		} else if (result->argc) {
 			// set a b c: los argumentos que no son opciones pasan a ser los posicionales
 			positional_params_set(shell.env, result->argc, result->argv);
+			shell.env->positional_changes++;
 		}
 
 		return (free_options(result), ret);

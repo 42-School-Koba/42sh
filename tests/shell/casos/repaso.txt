@@ -183,3 +183,34 @@ for i in $(seq 1 600); do eval "v$i=$i"; done
 for i in $(seq 1 2 600); do unset v$i; done
 n=0; for i in $(seq 1 600); do eval "[ -n \"\${v$i+x}\" ]" && n=$((n+1)); done; echo $n
 readonly o; OPTARG=1; unset OPTARG; o=2; echo $?
+
+@ salida: . lee el fichero entero
+printf 'echo a\0b\necho c\n' > nul; . ./nul; echo rc=$?
+printf 'echo uno\necho "echo tres" >> self\necho dos\n' > self; . ./self; echo rc=$?
+echo 'ls /proc/$$/fd | tr "\n" " "; echo' > fds; . ./fds
+printf "echo sin salto" > nonl; . ./nonl
+mkdir dir; . ./dir; echo rc=$?
+. ./no; echo rc=$?
+
+@ salida: . con argumentos
+printf 'shift; set -- z; echo "in: $@"\n' > sh1; set -- a b; . ./sh1 x y; echo "out: $@"; . ./sh1; echo "out2: $@"
+printf 'shift; echo "in: $@"\n' > sh2; set -- a b; . ./sh2 x y; echo "out: $@"
+printf 'set -- q\n' > sh3; f() { . ./sh3 x; echo "f: $@"; }; f a b
+printf 'echo $1 $#\n' > a; set -- x y; . ./a; . ./a z
+printf 'exit 3\n' > ex; . ./ex a b; echo no
+
+@ salida: . en la pila de llamadas
+printf 'declare -p FUNCNAME BASH_SOURCE BASH_LINENO\ng\n' > st
+g() { declare -p FUNCNAME BASH_SOURCE BASH_LINENO; }; . ./st
+printf 'g\n' > st2; h() { . ./st2; }; h
+printf 'local -; set -f\n' > lo; f() { . ./lo; echo $-; }; f; echo $-
+printf 'return 5\n' > ret; f() { . ./ret; echo "f sigue $?"; }; f
+declare -p FUNCNAME BASH_SOURCE BASH_LINENO
+
+@ salida: caller
+f() { caller; caller 0; caller 1; echo r=$?; caller abc; echo r=$?; caller -x; echo r=$?; caller -- 0; caller -1; echo r=$?; caller 0 1; }
+g() { f; }; g; caller; echo top=$?
+printf 'caller 0; echo c=$?\nf\n' > st; . ./st
+
+@ salida script: caller en un script
+f() { caller; caller 0; caller 1; }; g() { f; }; g

@@ -63,6 +63,7 @@
 		typedef struct s_env {
 			int				argc;					// $# - Number of positional parameters
 			char			**argv;					// $1, $2, ... - Positional parameters
+			int				positional_changes;		// veces que set ha cambiado los posicionales, para .
 			const char		*argv0;					// $0 - Shell name or script name
 			t_source		sourced;				// Environment source (SRC_SHELL, SRC_SOURCE, SRC_FUNCTION)
 			t_var			*variable[HASH_SIZE];	// Local variables (or global if base environment)

@@ -202,6 +202,53 @@
 		free_options(data);
 	}
 
+	// Los posicionales de quien llama mientras el fichero usa los argumentos del .
+	typedef struct s_saved_params {
+		t_env		*env;
+		int			argc;
+		char		**argv;
+		int			changes;
+		t_cleanup	cleanup;
+	} t_saved_params;
+
+	static void saved_params_release(void *data) {
+		t_saved_params *saved = data;
+
+		for (int i = 0; i < saved->argc; ++i) free(saved->argv[i]);
+		free(saved->argv);
+		saved->argv = NULL;
+		saved->argc = 0;
+	}
+
+	// Como push_dollar_vars de bash: los argumentos pasan a ser los posicionales
+	static int params_push(t_saved_params *saved, int argc, char **argv) {
+		saved->env = shell.env;
+		saved->argc = shell.env->argc;
+		saved->argv = shell.env->argv;
+		saved->changes = shell.env->positional_changes;
+		shell.env->argc = 0;
+		shell.env->argv = NULL;
+		cleanup_push(&saved->cleanup, saved_params_release, saved);
+
+		return (positional_params_set(shell.env, argc, argv));
+	}
+
+	// Como maybe_pop_dollar_vars: vuelven los de antes, salvo que fuera de una función el
+	// fichero los haya cambiado con set
+	static void params_pop(t_saved_params *saved) {
+		cleanup_pop(&saved->cleanup);
+
+		t_env *env = saved->env;
+		if (!shell.call_depth && env->positional_changes != saved->changes) {
+			saved_params_release(saved);
+			return;
+		}
+
+		positional_params_clear(env);
+		env->argc = saved->argc;
+		env->argv = saved->argv;
+	}
+
 	int bt_dot(int argc, char **argv) {
 		t_long_option long_opts[] = {
 			{"help",	NO_ARGUMENT, 0},
@@ -237,21 +284,36 @@
 			return (free_options(result), 1);
 		}
 
-		char		*path = find_source_file(result->argv[0]);
-		int			ret = 1;
-		t_cleanup	cleanup_path;
-		t_cleanup	cleanup_options;
+		char			*path = find_source_file(result->argv[0]);
+		int				ret = 1;
+		t_cleanup		cleanup_path;
+		t_cleanup		cleanup_options;
+		t_call			frame;
+		t_saved_params	saved;
+		int				with_args = (result->argc > 1);
 
 		// Las órdenes del fichero pueden no volver, como un exit: la ruta y las opciones se apuntan
 		cleanup_push(&cleanup_options, release_options, result);
 		cleanup_push(&cleanup_path, free, path);
+		int ready = (path != NULL);
+		if (ready && with_args && params_push(&saved, result->argc - 1, result->argv + 1)) {
+			params_pop(&saved);
+			error_print("%s: cannot allocate memory", argv[0]);
+			ready = 0;
+		}
+
 		// return termina el fichero y vuelve aquí
-		shell.source_level++;
-		if (path) ret = run_file(path, SOURCE_FILE);
-		shell.source_level--;
-		shell.returning = 0;
-		// La trampa RETURN, al terminar el fichero, con $? el de su última orden
-		if (ret != -1 && !shell.exit) trap_run_return();
+		if (ready) {
+			shell.source_level++;
+			function_source_push(&frame, path);
+			ret = run_sourced(path);
+			function_source_pop(&frame);
+			shell.source_level--;
+			shell.returning = 0;
+			// La trampa RETURN, al terminar el fichero, con $? el de su última orden
+			if (ret != -1 && !shell.exit) trap_run_return();
+			if (with_args) params_pop(&saved);
+		}
 		cleanup_pop(&cleanup_path);
 		cleanup_pop(&cleanup_options);
 		if (ret == -1) {

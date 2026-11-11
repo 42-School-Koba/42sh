@@ -343,6 +343,68 @@
 
 	#pragma endregion
 
+	#pragma region "Sourced"
+
+		// Todo el contenido del fichero, sin los bytes nulos, como _evalfile de bash. NULL con
+		// errno si no se puede leer
+		static char *read_whole_file(const char *path) {
+			int fd = open(path, O_RDONLY | O_CLOEXEC);
+			if (fd < 0) return (NULL);
+
+			struct stat info;
+			if (!fstat(fd, &info) && S_ISDIR(info.st_mode)) {
+				close(fd);
+				errno = EISDIR;
+				return (NULL);
+			}
+
+			t_text	text = {0};
+			char	buffer[65536];
+			ssize_t	bytes;
+
+			while ((bytes = read(fd, buffer, sizeof(buffer))) != 0) {
+				if (bytes < 0 && errno == EINTR) continue;
+				if (bytes < 0) {
+					int error = errno;
+					close(fd);
+					text_free(&text);
+					errno = error;
+					return (NULL);
+				}
+				text_append(&text, buffer, (size_t)bytes);
+			}
+			close(fd);
+
+			if (!text.value) return (ft_strdup(""));
+
+			size_t kept = 0;
+			for (size_t i = 0; i < text.len; ++i)
+				if (text.value[i]) text.value[kept++] = text.value[i];
+			text.value[kept] = '\0';
+			return (text.value);
+		}
+
+		// . y source: el fichero se lee entero antes de ejecutarlo, como en bash. No queda abierto
+		// mientras se ejecuta, y lo que se le añada entretanto no cuenta. Devuelve -1 con errno si
+		// no se puede leer
+		int run_sourced(const char *path) {
+			char *text = read_whole_file(path);
+			if (!text) return (-1);
+
+			// Una orden del fichero puede no volver, como un exit
+			t_cleanup cleanup;
+			cleanup_push(&cleanup, free, text);
+
+			t_string_source string_source = { text, 0 };
+			if (!run_source(read_string_line, &string_source, SOURCE_FILE, path, 1) && !shell.exit) shell.exit_code = 0;
+
+			cleanup_pop(&cleanup);
+			free(text);
+			return (shell.exit_code);
+		}
+
+	#pragma endregion
+
 #pragma endregion
 
 #pragma region "No Interactive"

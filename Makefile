@@ -144,6 +144,7 @@ SRCS	=	main.c											\
 			builtins/42sh/suspend.c							\
 			builtins/regular/alias.c						\
 			builtins/regular/bg.c							\
+			builtins/regular/caller.c						\
 			builtins/regular/cd.c							\
 			builtins/regular/command.c						\
 			builtins/regular/echo.c							\

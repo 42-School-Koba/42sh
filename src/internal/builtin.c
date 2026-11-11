@@ -297,6 +297,7 @@
 		// Regular
 		builtin_add("alias",		0,	0,	&bt_alias,		&bt_alias_help);
 		builtin_add("bg",			0,	0,	&bt_bg,			&bt_bg_help);
+		builtin_add("caller",		0,	0,	&bt_caller,		&bt_caller_help);
 		builtin_add("cd",			0,	0,	&bt_cd,			&bt_cd_help);
 		builtin_add("command",		0,	0,	&bt_command,	&bt_command_help);
 		builtin_add("echo",			0,	0,	&bt_echo,		&bt_echo_help);
