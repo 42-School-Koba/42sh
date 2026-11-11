@@ -103,6 +103,16 @@
 
 #pragma endregion
 
+#pragma region "Input Cut"
+
+	// Ctrl+C o el plazo de TMOUT han cortado la orden que se estaba escribiendo: no hay error
+	// que mostrar
+	static int input_cut(const t_parser *parser) {
+		return (parser->source == SOURCE_INTERACTIVE && (terminal.signal == 2 || terminal.timed_out));
+	}
+
+#pragma endregion
+
 #pragma region "Errors"
 
 	#pragma region "Print"
@@ -171,7 +181,7 @@
 			if (token->type == TOKEN_EOF && parser->substitution) return (lex_drop_heredocs(&lexer->heredocs), NULL);
 
 			parser->error = 1;
-			if (parser->source == SOURCE_INTERACTIVE && terminal.signal == 2) return (lex_drop_heredocs(&lexer->heredocs), NULL);
+			if (input_cut(parser)) return (lex_drop_heredocs(&lexer->heredocs), NULL);
 
 			// Un texto vacío es un error que ya se ha mostrado dentro de una sustitución
 			if (token->type == TOKEN_ERROR) {
@@ -215,7 +225,7 @@
 		// Si ya se ha informado de otro, o Ctrl+C ha cortado la entrada, no se muestra
 		void parser_message(t_parser *parser, const char *message, int line, int show_line) {
 			if (parser->error) return;
-			if (parser->source == SOURCE_INTERACTIVE && terminal.signal == 2) return;
+			if (input_cut(parser)) return;
 
 			print_error(parser, message, line, show_line);
 		}

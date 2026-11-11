@@ -830,6 +830,33 @@ def test_read_ctrl_c(home):
 #pragma region "Main"
 
 
+def test_tmout(home):
+	"""Con TMOUT, el shell sale si la orden no llega a tiempo, también a medio escribir o en una
+	línea de continuación: avisa por la salida estándar y sale con el último código, como bash."""
+	term = start(80, 24, home)
+	term.action("TMOUT=1; false\r", quiet=0.3)
+	term.action("ech", quiet=1.8)
+	text = term.text()
+	status = term.poll()
+	term.close()
+	if "timed out waiting for input: auto-logout" not in text:
+		return False, f"sin aviso: {text!r}"
+	if status != 1:
+		return False, f"código de salida {status!r}"
+
+	term = start(80, 24, home)
+	term.action("TMOUT=1\r", quiet=0.3)
+	term.action("echo \"a\r", quiet=1.8)
+	text = term.text()
+	status = term.poll()
+	term.close()
+	if "timed out waiting for input" not in text or "syntax error" in text:
+		return False, f"en PS2: {text!r}"
+	if status != 0:
+		return False, f"código de salida en PS2 {status!r}"
+	return True, ""
+
+
 def run_one(name):
 	"""Ejecuta un test en su propio HOME. Devuelve (nombre, correcto, detalle)."""
 	func = globals()["test_" + name]

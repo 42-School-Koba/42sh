@@ -8,6 +8,7 @@
 	#include "internal/shell.h"
 
 	#include <errno.h>
+	#include <limits.h>
 	#include <signal.h>
 	#include <stdlib.h>
 	#include <string.h>
@@ -47,6 +48,10 @@
 	} t_fill;
 
 	static t_queue g_queue;
+
+	// El plazo de TMOUT para leer la orden, en el reloj monótono
+	static struct timespec	g_deadline;
+	static int				g_deadline_set;
 
 #pragma endregion
 
@@ -286,6 +291,31 @@
 
 	#pragma endregion
 
+	#pragma region "Deadline"
+
+		// Arma el plazo de TMOUT, en segundos desde ahora, o lo quita con 0 o menos
+		void key_deadline_set(int seconds) {
+			g_deadline_set = 0;
+			if (seconds <= 0) return;
+			clock_gettime(CLOCK_MONOTONIC, &g_deadline);
+			g_deadline.tv_sec += seconds;
+			g_deadline_set = 1;
+		}
+
+		// Los ms que faltan para el plazo: -1 sin plazo y 0 si ya ha vencido
+		int key_deadline_remaining(void) {
+			if (!g_deadline_set) return (-1);
+
+			struct timespec now;
+			clock_gettime(CLOCK_MONOTONIC, &now);
+			long long left = (long long)(g_deadline.tv_sec - now.tv_sec) * 1000 + (g_deadline.tv_nsec - now.tv_nsec) / 1000000;
+			if (left <= 0) return (0);
+			if (left > INT_MAX) return (INT_MAX);
+			return ((int)left);
+		}
+
+	#pragma endregion
+
 	#pragma region "Read"
 
 		// Devuelve la siguiente tecla. Mientras se espera, una señal pendiente corta la espera
@@ -303,7 +333,12 @@
 				while (queued() && !queue_at(0)) consume(1);
 				if (queued()) break;
 
-				t_fill result = fill(-1, 1);
+				// Con TMOUT, al vencer el plazo; y hasta que se quite, cada lectura lo repite
+				int timeout = key_deadline_remaining();
+				if (!timeout) return (KEY_TIMEOUT);
+
+				t_fill result = fill(timeout, 1);
+				if (result == FILL_TIMEOUT) continue;
 				if (result == FILL_END) return (KEY_EOF);
 				// SIGHUP: el terminal se ha cerrado y la línea se da por terminada
 				if (result == FILL_SIGNAL && terminal.pending_hangup) return (KEY_EOF);

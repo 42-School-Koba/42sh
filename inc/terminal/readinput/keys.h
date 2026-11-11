@@ -15,7 +15,8 @@
 			KEY_EOF,					// fin de la entrada o error al leer
 			KEY_INTERRUPT,				// ha llegado SIGINT
 			KEY_RESIZE,					// ha llegado SIGWINCH
-			KEY_CHILD					// un hijo ha cambiado de estado y set -b está activo
+			KEY_CHILD,					// un hijo ha cambiado de estado y set -b está activo
+			KEY_TIMEOUT					// ha vencido el plazo de TMOUT
 		} t_key_status;
 
 	#pragma endregion
@@ -40,6 +41,8 @@
 	// La entrada del terminal se lee por bloques en una cola que dura toda la sesión.
 	// Con meta, ESC seguido de otra tecla es una sola tecla, como Alt+T en emacs
 	t_key_status	key_read(t_key *key, int meta);
+	void			key_deadline_set(int seconds);
+	int				key_deadline_remaining(void);
 	int				key_cursor_position(size_t *row, size_t *column);
 	int				key_pending(void);
 	void			key_free(void);

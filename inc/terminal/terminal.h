@@ -26,6 +26,7 @@
 
 			int				signal;
 			int				input_closed;		// el terminal se ha cerrado: Ctrl+D no se puede ignorar
+			int				timed_out;			// ha vencido TMOUT esperando una orden
 
 			// Las señales solo marcan estas variables. El editor las atiende entre tecla y tecla
 			volatile sig_atomic_t	pending_interrupt;

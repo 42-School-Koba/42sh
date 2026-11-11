@@ -11,6 +11,8 @@
 	#include "parser/lexer.h"
 	#include "utils/utils.h"
 
+	#include <poll.h>
+
 #pragma endregion
 
 #pragma region "Variables"
@@ -265,7 +267,18 @@
 			for (const char *p = prompt; p && *p; ++p) {
 				if (*p != '\001' && *p != '\002') write(STDERR_FILENO, p, 1);
 			}
-			while ((readed = read(STDIN_FILENO, &c, 1)) != 0) {
+			while (1) {
+				// Con TMOUT, se espera como mucho hasta el plazo
+				int timeout = key_deadline_remaining();
+				struct pollfd input = { STDIN_FILENO, POLLIN, 0 };
+				if (timeout >= 0 && poll(&input, 1, timeout) == 0) {
+					text_free(&line);
+					terminal.timed_out = 1;
+					return (NULL);
+				}
+
+				readed = read(STDIN_FILENO, &c, 1);
+				if (!readed) break;
 				if (readed < 0 && errno == EINTR) continue;
 				if (readed < 0 || c == '\n') break;
 				text_append(&line, &c, 1);
@@ -321,6 +334,11 @@
 
 				if (status == KEY_EOF || !isatty(STDIN_FILENO)) {
 					terminal.input_closed = 1;
+					end_of_input();
+					break;
+				}
+				if (status == KEY_TIMEOUT) {
+					terminal.timed_out = 1;
 					end_of_input();
 					break;
 				}

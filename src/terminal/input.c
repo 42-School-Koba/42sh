@@ -133,7 +133,7 @@
 			t_interactive_source	*source = context;
 			char					*input = readinput(prompt_PS2);
 
-			if (terminal.signal == SIGINT) {
+			if (terminal.signal == SIGINT || terminal.timed_out) {
 				free(input);
 				return (NULL);
 			}
@@ -432,6 +432,27 @@
 
 		// Ctrl+D: bash sale, salvo con ignoreeof, que avisa hasta el décimo seguido. Si el terminal
 		// se ha cerrado, se sale siempre. Devuelve 1 si hay que salir
+		// TMOUT mayor que 0 da ese plazo para leer cada orden, con sus líneas de continuación,
+		// como el alarm de read_command de bash
+		static void tmout_arm(void) {
+			const char	*value = variable_scalar_get(shell.env, "TMOUT");
+			long		seconds = (value) ? strtol(value, NULL, 10) : 0;
+
+			if (seconds > 100000000) seconds = 100000000;
+			key_deadline_set((int)seconds);
+		}
+
+		// Ha vencido: como alrm_catcher de bash, el aviso va a la salida estándar y el shell sale
+		// con el último código
+		static int tmout_expired(void) {
+			const char *message = "\atimed out waiting for input: auto-logout\n";
+
+			key_deadline_set(0);
+			terminal.timed_out = 0;
+			write(STDOUT_FILENO, message, strlen(message));
+			return (1);
+		}
+
 		static int end_of_file(void) {
 			const char *word = "exit";
 			if (shell.login_shell) word = "logout";
@@ -478,8 +499,13 @@
 			jobs_reap();
 			jobs_notify();
 			prompt_set(PS1, NULL);
+			tmout_arm();
 			char *input = readinput(prompt_PS1);
-			if (!input) return (end_of_file());
+			if (!input && terminal.timed_out) return (tmout_expired());
+			if (!input) {
+				key_deadline_set(0);
+				return (end_of_file());
+			}
 
 			g_eof_count = 0;
 			if (ft_isspace_s(input)) {
@@ -505,8 +531,14 @@
 			// Un pegado con varias líneas trae varias órdenes: se ejecutan todas, de una en una,
 			// sin pedir más líneas mientras quede texto. Como en bash, cada orden entra en el
 			// historial al terminar de leerla, antes de ejecutarla
+			int first = 1;
 			while (1) {
+				// Cada orden tiene su plazo; la primera, desde el prompt
+				if (!first) tmout_arm();
+				first = 0;
 				status = parser_next(&parser, &node);
+				key_deadline_set(0);
+				if (terminal.timed_out) break;
 				add_history_entry(&parser, &entry, status == PARSE_ERROR);
 				if (status != PARSE_OK) break;
 
@@ -516,6 +548,13 @@
 					shell.exit_code = 1;
 				}
 				if (shell.exit || !parser_has_input(&parser)) break;
+			}
+
+			if (terminal.timed_out) {
+				parser_free(&parser);
+				cleanup_pop(&entry_cleanup);
+				text_free(&entry);
+				return (tmout_expired());
 			}
 
 			// Ctrl+C mató el trabajo en primer plano: el resto de la línea no se ha ejecutado
