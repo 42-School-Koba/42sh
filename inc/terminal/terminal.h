@@ -18,10 +18,6 @@
 			size_t			cols;
 			char			*input;
 
-			char 			*PS1;
-			char 			*PS2;
-			char 			*PS3;
-			char 			*PS4;
 			char			*prompt;
 
 			int				signal;

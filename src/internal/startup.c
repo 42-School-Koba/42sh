@@ -2,6 +2,7 @@
 
 	#include "internal/shell.h"
 	#include "utils/utils.h"
+	#include "terminal/readinput/prompt.h"
 
 	#include <stdio.h>
 	#include <stdlib.h>
@@ -299,6 +300,9 @@
 		// Sin edición, el editor usa el modo tonto. Como en bash, fuera del modo interactivo
 		// no hay edición aunque se pida con -o
 		if (shell.startup.noediting || shell.mode != MD_INTERACTIVE) shell.options.emacs = shell.options.vi = 0;
+
+		// PS1 y PS2 solo existen en modo interactivo
+		prompt_initialize();
 		return (0);
 	}
 

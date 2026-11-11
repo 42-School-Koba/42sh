@@ -338,7 +338,7 @@
 	// terminal muestra PS2, como bash
 	static const char *continuation_prompt(const t_read *opts) {
 		if (shell.mode != MD_INTERACTIVE || opts->raw || !isatty(opts->fd)) return (NULL);
-		prompt_set(PS2, NULL);
+		prompt_update(PS2);
 		return (prompt_PS2);
 	}
 

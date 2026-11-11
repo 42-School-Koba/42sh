@@ -1687,11 +1687,8 @@
 		default_add(env,		"UID",				ft_itoa(shell.uid),				VAR_INTEGER | VAR_READONLY,	1, 1);		//	De solo lectura, como en bash
 		default_add(env,		"EUID",				ft_itoa(shell.euid),			VAR_INTEGER | VAR_READONLY,	1, 1);		//	De solo lectura, como en bash
 
-		// Prompt
-		default_add(env,		"PS1",				terminal.PS1,					VAR_NONE,					1, 0);		//	Normal var but set value on start always
-		default_add(env,		"PS2",				terminal.PS2,					VAR_NONE,					1, 0);		//	Normal var but set value on start always
-		default_add(env,		"PS3",				terminal.PS3,					VAR_NONE,					1, 0);		//	Normal var but set value on start always
-		default_add(env,		"PS4",				terminal.PS4,					VAR_NONE,					1, 0);		//	Normal var but set value on start always
+		// Prompt: PS1 y PS2 los pone el modo interactivo (prompt_initialize); PS4 siempre, como bash
+		default_add(env,		"PS4",				"+ ",							VAR_NONE,					0, 0);
 		//	BASH_COMMAND																										//	Can be modified, but expand dinamic value (dont create on startup)
 
 		return (0);

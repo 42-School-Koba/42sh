@@ -113,7 +113,7 @@ wait -x; echo $?
 @ salida: wait -n y -p
 sleep 1 &
 a=$!
-sh -c 'exit 4' &
+sh -c 'sleep 0.2; exit 4' &
 b=$!
 wait -n -p v $a $b; echo $?
 [ "$v" = "$b" ] && echo es b

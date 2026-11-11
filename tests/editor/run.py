@@ -13,6 +13,7 @@ Los tests de escrituras necesitan strace.
 
 import concurrent.futures
 import os
+import pwd
 import random
 import re
 import shutil
@@ -854,6 +855,29 @@ def test_tmout(home):
 		return False, f"en PS2: {text!r}"
 	if status != 0:
 		return False, f"código de salida en PS2 {status!r}"
+	return True, ""
+
+
+def test_prompts(home):
+	"""PS1 y PS2 con sus secuencias, PROMPT_COMMAND (también como array) sin cambiar $?, y PS0
+	antes de cada orden, como bash."""
+	term = start(80, 24, home)
+	term.action("PS1='\\u\\$ '; PS2='cont> '\r", quiet=0.4)
+	term.action("PROMPT_COMMAND='echo pc; false'\r", quiet=0.4)
+	term.action("true\r", quiet=0.4)
+	term.action("echo rc=$?\r", quiet=0.4)
+	term.action("PS0='[ps0]'; PROMPT_COMMAND=('echo a' 'echo b')\r", quiet=0.4)
+	term.action("echo \"x\r", quiet=0.4)
+	term.action("y\"\r", quiet=0.4)
+	term.action("PS1='L1\\nL2 '; PROMPT_COMMAND=; PS0=\r", quiet=0.4)
+	term.action("echo fin\r", quiet=0.4)
+	lines = screen_text(term)
+	term.close()
+	user = pwd.getpwuid(os.getuid()).pw_name
+	expected = [f"{user}$ true", "pc", "rc=0", "cont> y\"", "[ps0]x", "a", "b", "L2 echo fin", "fin"]
+	missing = [line for line in expected if line not in lines]
+	if missing:
+		return False, f"faltan {missing!r} en {lines!r}"
 	return True, ""
 
 

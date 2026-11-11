@@ -214,3 +214,18 @@ printf 'caller 0; echo c=$?\nf\n' > st; . ./st
 
 @ salida script: caller en un script
 f() { caller; caller 0; caller 1; }; g() { f; }; g
+
+@ salida: secuencias de los prompts con ${x@P}
+x="\$((1+1)) \u [\[a\]] \# \! \j \$ \101\18 \q \\\\ \a\e\r"; echo "${x@P}" | od -c | sed -n 1,5p
+x='\w|\W'; cd /tmp; echo "${x@P}"; cd /; echo "${x@P}"; cd ~; echo "${x@P}"; HOME=/; cd /usr; echo "${x@P}"
+cd ~; mkdir -p a/b/c/d; cd a/b/c/d; x='\w'; PROMPT_DIRTRIM=2; echo "${x@P}"; HOME=$PWD/../..; echo "${x@P}"
+y="\$(echo sub) \`echo bt\` \$((1+2)) \${z:-def}"; echo "${y@P}"
+x='\D{%Y'; [ "${x@P}" = "$(date +%Y)" ] && echo año; x='\D{}'; [ -n "${x@P}" ] && echo hay
+x='\t \T \@ \A \d'; echo "${x@P}" | sed 's/[0-9]/N/g; s/[A-Z][a-z][a-z]/X/g'
+x='\h'; [ "${x@P}" = "$(hostname | cut -d. -f1)" ] && echo host
+x='$(false)'; true; : "${x@P}"; echo $?
+shopt -u promptvars; x='$HOME \$'; echo "${x@P}"
+set -o posix; x='\! !! !'; echo "${x@P}"
+
+@ salida: PS1 y PS2 solo en modo interactivo
+declare -p PS4; echo ${PS1-sin} ${PS2-sin}

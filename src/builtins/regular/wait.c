@@ -277,6 +277,8 @@
 				pid_t	pid = 0;
 				t_job	*job = parse_id(argv[i], &pid, &exit_code);
 				if (job) job->pending = 1;
+				// Un PID que ya no es un trabajo (terminado y avisado), como en bash
+				else if (pid) error_print("wait: %ld: no such job", (long)pid);
 			}
 			for (t_job *job = jobs_list(); job; job = job->next) {
 				if (!argc && !job->foreground && !job->inherited) job->pending = 1;

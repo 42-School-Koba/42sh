@@ -20,7 +20,10 @@
 #pragma region "Methods"
 
 	//	---------- PROMPT ----------
-	void	prompt_set(int type, char *new_prompt);
+	char	*prompt_decode(const char *text, int editing);
+	char	*prompt_string(const char *value, int editing);
+	char	*prompt_expand(const char *name, int editing);
+	void	prompt_update(int type);
 	void	prompt_clear(int type);
 	int		prompt_initialize();
 

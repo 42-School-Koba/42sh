@@ -131,6 +131,8 @@
 		// Líneas de continuación con PS2. Ctrl+C y Ctrl+D terminan la entrada
 		static char *read_interactive_line(void *context) {
 			t_interactive_source	*source = context;
+
+			prompt_update(PS2);
 			char					*input = readinput(prompt_PS2);
 
 			if (terminal.signal == SIGINT || terminal.timed_out) {
@@ -453,6 +455,58 @@
 			return (1);
 		}
 
+		static void release_commands(void *data) {
+			array_free(data);
+		}
+
+		// PROMPT_COMMAND, o cada elemento si es un array, antes de PS1, como execute_variable_command
+		// de bash: $? y $_ no cambian
+		static void prompt_command(void) {
+			t_var *var = variable_get(shell.env, "PROMPT_COMMAND", 1);
+			shell.error = 0;
+			if (!var) return;
+
+			// Se copian antes: las órdenes pueden cambiar la variable
+			char	**commands = NULL;
+			int		count = 0;
+			if (var->flags & (VAR_ARRAY | VAR_ASSOCIATIVE)) {
+				t_var **elements = NULL;
+				count = variable_elements(var, &elements);
+				commands = calloc((count > 0) ? count + 1 : 1, sizeof(char *));
+				for (int i = 0; commands && i < count; ++i) commands[i] = ft_strdup(elements[i]->data.scalar ? elements[i]->data.scalar : "");
+				free(elements);
+			} else if (var->data.scalar) {
+				count = 1;
+				commands = calloc(2, sizeof(char *));
+				if (commands) commands[0] = ft_strdup(var->data.scalar);
+			}
+			if (!commands) return;
+
+			int		exit_code = shell.exit_code;
+			char	*last = ft_strdup(variable_scalar_get(shell.env, "_"));
+			t_cleanup cleanup_commands, cleanup_last;
+			cleanup_push(&cleanup_commands, release_commands, commands);
+			cleanup_push(&cleanup_last, free, last);
+
+			for (int i = 0; i < count && !shell.exit; ++i)
+				if (commands[i]) run_string(commands[i], SOURCE_EVAL);
+
+			if (last) variable_scalar_set(shell.env, "_", last, 0, VAR_NONE, 0);
+			shell.error = 0;
+			shell.exit_code = exit_code;
+			cleanup_pop(&cleanup_last);
+			cleanup_pop(&cleanup_commands);
+			free(last);
+			array_free(commands);
+		}
+
+		// PS0, después de leer cada orden y antes de ejecutarla, por la salida de errores
+		static void prompt_ps0(void) {
+			char *ps0 = prompt_expand("PS0", 0);
+			if (ps0 && *ps0) write(STDERR_FILENO, ps0, strlen(ps0));
+			free(ps0);
+		}
+
 		static int end_of_file(void) {
 			const char *word = "exit";
 			if (shell.login_shell) word = "logout";
@@ -498,7 +552,9 @@
 			// Los avisos de los trabajos en segundo plano van antes del prompt
 			jobs_reap();
 			jobs_notify();
-			prompt_set(PS1, NULL);
+			prompt_command();
+			if (shell.exit) return (1);
+			prompt_update(PS1);
 			tmout_arm();
 			char *input = readinput(prompt_PS1);
 			if (!input && terminal.timed_out) return (tmout_expired());
@@ -542,7 +598,9 @@
 				add_history_entry(&parser, &entry, status == PARSE_ERROR);
 				if (status != PARSE_OK) break;
 
+				prompt_ps0();
 				run_node(node);
+				shell.command_number++;
 				if (shell.discard == DISCARD_TOP) {
 					shell.discard = DISCARD_NONE;
 					shell.exit_code = 1;

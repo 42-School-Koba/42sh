@@ -3,10 +3,10 @@
 	#include "expansion/expansion.h"
 	#include "internal/shell.h"
 	#include "utils/utils.h"
+	#include "terminal/readinput/prompt.h"
 
 	#include <ctype.h>
 	#include <limits.h>
-	#include <pwd.h>
 	#include <stdio.h>
 	#include <stdlib.h>
 	#include <string.h>
@@ -188,115 +188,16 @@
 
 #pragma region "Prompt"
 
-	#pragma region "Time"
-
-		static void append_time(t_text *out, const char *format) {
-			char		buffer[128];
-			time_t		now = time(NULL);
-			struct tm	*local = localtime(&now);
-
-			if (!local) return;
-			size_t len = strftime(buffer, sizeof(buffer), format, local);
-			text_append(out, buffer, len);
-		}
-
-	#pragma endregion
-
-	#pragma region "Host"
-
-		static void append_host(t_text *out, int full) {
-			char host[256] = {0};
-
-			if (gethostname(host, sizeof(host) - 1)) return;
-			if (!full && strchr(host, '.')) *strchr(host, '.') = '\0';
-			text_append(out, host, strlen(host));
-		}
-
-	#pragma endregion
-
-	#pragma region "Directory"
-
-		// \w con el directorio personal como ~, y \W solo el último componente
-		static void append_directory(t_text *out, int base_only) {
-			const char *pwd = variable_scalar_get(shell.env, "PWD");
-			const char *home = variable_scalar_get(shell.env, "HOME");
-
-			if (!pwd) pwd = shell.dirs.cwd;
-			if (!pwd) return;
-
-			size_t home_len = 0;
-			if (home) home_len = strlen(home);
-			int in_home = (home_len > 1 && !strncmp(pwd, home, home_len) && (!pwd[home_len] || pwd[home_len] == '/'));
-
-			if (base_only) {
-				if (in_home && !pwd[home_len])		text_append_char(out, '~');
-				else if (!strcmp(pwd, "/"))			text_append_char(out, '/');
-				else								text_append(out, strrchr(pwd, '/') + 1, strlen(strrchr(pwd, '/') + 1));
-				return;
-			}
-			if (in_home) {
-				text_append_char(out, '~');
-				pwd += home_len;
-			}
-			text_append(out, pwd, strlen(pwd));
-		}
-
-	#pragma endregion
-
 	#pragma region "Prompt"
 
-		// Las secuencias de los prompts de bash que no dependen del editor
+		// ${x@P}: el valor como un prompt, sin los marcadores del editor
 		char *transform_prompt(const char *value) {
-			t_text out = {0};
+			char *prompt = prompt_string(value, 0);
+			if (!prompt) return (lex_strdup(""));
 
-			for (size_t i = 0; value[i]; ++i) {
-				if (value[i] != '\\' || !value[i + 1]) {
-					text_append_char(&out, value[i]);
-					continue;
-				}
-
-				char			c = value[++i];
-				unsigned long	number = 0;
-				struct passwd	*user = NULL;
-
-				switch (c) {
-					case 'a':	text_append_char(&out, '\a');							break;
-					case 'e':	text_append_char(&out, '\033');						break;
-					case 'n':	text_append_char(&out, '\n');							break;
-					case 'r':	text_append_char(&out, '\r');							break;
-					case '\\':	text_append_char(&out, '\\');							break;
-					case '$':	text_append_char(&out, (geteuid() == 0) ? '#' : '$');	break;
-					case 'h':	append_host(&out, 0);									break;
-					case 'H':	append_host(&out, 1);									break;
-					case 'w':	append_directory(&out, 0);								break;
-					case 'W':	append_directory(&out, 1);								break;
-					case 's':	text_append(&out, shell.name_bin, strlen(shell.name_bin));	break;
-					case 'v':
-					case 'V':	text_append(&out, VERSION, strlen(VERSION));			break;
-					case 'd':	append_time(&out, "%a %b %d");							break;
-					case 't':	append_time(&out, "%H:%M:%S");							break;
-					case 'T':	append_time(&out, "%I:%M:%S");							break;
-					case '@':	append_time(&out, "%I:%M %p");							break;
-					case 'A':	append_time(&out, "%H:%M");							break;
-					case '[':
-					case ']':															break;
-					case 'u':
-						user = getpwuid(getuid());
-						if (user) text_append(&out, user->pw_name, strlen(user->pw_name));
-						break;
-					default:
-						if (c >= '0' && c <= '7') {
-							i += read_number(value + i, 8, 3, &number) - 1;
-							text_append_char(&out, (char)number);
-							break;
-						}
-						text_append_char(&out, '\\');
-						text_append_char(&out, c);
-						break;
-				}
-			}
-
-			return (text_take(&out));
+			char *result = lex_strdup(prompt);
+			free(prompt);
+			return (result);
 		}
 
 	#pragma endregion
