@@ -25,6 +25,7 @@
 //	EPOCHREALTIME	lo mismo con microsegundos
 //	BASHPID			el PID del proceso: en un subshell, el suyo; las asignaciones no cuentan
 //	LINENO			la línea de la orden; asignarla no cambia nada, como en bash
+//	BASH_COMMAND	la orden que se ejecuta (shell.bash_command)
 //	SHELLOPTS		las opciones de set activadas; de solo lectura. Si llega en el entorno, las activa
 //	BASHOPTS		lo mismo con las de shopt
 
@@ -113,6 +114,17 @@
 			snprintf(value, DYNAMIC_SIZE, "%d", shell.lineno);
 		} else if (!strcmp(key, "EPOCHSECONDS")) {
 			snprintf(value, DYNAMIC_SIZE, "%ld", (long)time(NULL));
+		} else if (!strcmp(key, "BASH_COMMAND")) {
+			// El texto cambia de largo: se cambia solo entre orden y orden, nunca a mitad de una
+			// expansión, así que liberar el anterior es seguro
+			const char *command = (shell.bash_command) ? shell.bash_command : "";
+			if (strcmp(value, command)) {
+				char *copy = ft_strdup(command);
+				if (copy) {
+					free(var->data.scalar);
+					var->data.scalar = copy;
+				}
+			}
 		} else if (!strcmp(key, "SHELLOPTS")) {
 			options_names(O_SET, value, block_size(key));
 		} else if (!strcmp(key, "BASHOPTS")) {
@@ -126,6 +138,8 @@
 
 	// Cambia el valor guardado por un bloque de tamaño fijo, con el mismo texto
 	static int fixed_block(t_var *var) {
+		if (!strcmp(var->key, "BASH_COMMAND")) return (0);
+
 		size_t size = block_size(var->key);
 		char *block = calloc(size, 1);
 		if (!block) return (1);
@@ -173,6 +187,7 @@
 		dynamic_add(env, "EPOCHREALTIME", VAR_NONE);
 		dynamic_add(env, "BASHPID", VAR_INTEGER);
 		dynamic_add(env, "LINENO", VAR_NONE);
+		dynamic_add(env, "BASH_COMMAND", VAR_NONE);
 
 		// SHELLOPTS y BASHOPTS del entorno activan sus opciones, como en bash, y siguen exportadas
 		const char *names[2] = {"SHELLOPTS", "BASHOPTS"};

@@ -346,6 +346,7 @@
 		command_begin(&command);
 		command.in_place = g_in_place;
 		g_in_place = 0;
+		bash_command_set(node_text(node));
 		if (!command.in_place) trap_run_debug();
 		command.argv = expand_argv(node->simple.words, &command.argc);
 

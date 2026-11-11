@@ -199,7 +199,10 @@
 			for (const t_pipe_item *item = node->pipeline.commands; item; item = item->next) {
 				int output[2] = { -1, -1 };
 				if (item->next && pipe_open(output)) break;
-				if (item->command->type == NODE_SIMPLE) trap_run_debug();
+				if (item->command->type == NODE_SIMPLE) {
+					bash_command_set(node_text(item->command));
+					trap_run_debug();
+				}
 
 				pid_t pid = job_spawn(job);
 				if (pid == 0) {

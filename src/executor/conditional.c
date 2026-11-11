@@ -189,6 +189,7 @@
 	// [[ expresión ]]: la trampa DEBUG va antes, como en bash
 	void execute_conditional(const t_node *node) {
 		shell.lineno = node->line;
+		bash_command_set(node_text(node));
 		trap_run_debug();
 		if (executor_stopped()) return;
 

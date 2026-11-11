@@ -86,6 +86,7 @@
 			int				exit_signal;			// The shell dies with this signal after cleaning up, like bash
 			int				interrupted;			// Ctrl+C killed the foreground job: the rest of the line is not run
 			long			command_count;			// Simple commands run, to know if exit is typed twice in a row
+			char			*bash_command;			// BASH_COMMAND
 			int				indirection;			// niveles de eval, . y sustitución, para set -x
 			long			command_number;			// \# del prompt: las órdenes leídas en modo interactivo, desde 1
 			long			exit_warned;			// command_count when exit warned about stopped jobs
@@ -130,5 +131,6 @@
 
 	int	initialize(const char **argv, const char **envp);
 	int	startup_parse(int argc, const char **argv);
+	void	startup_rcfile(void);
 
 #pragma endregion

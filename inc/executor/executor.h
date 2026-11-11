@@ -114,6 +114,8 @@
 
 	// Texto de un comando simple para los mensajes
 	char	*command_text(const t_node *simple);
+	void	bash_command_set(char *text);
+	char	*arith_command_text(const char *expression, int spaced);
 
 	// Texto de las órdenes, como print_cmd.c de bash
 	char	*node_text(const t_node *node);

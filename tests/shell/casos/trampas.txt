@@ -121,3 +121,49 @@ echo $?
 echo 'echo $?' > g.sh
 false
 . ./g.sh
+
+@ salida script: BASH_COMMAND en las trampas DEBUG y ERR
+trap 'echo "[$BASH_COMMAND]"' DEBUG
+x=1
+echo "$x" > /dev/null
+ls /nonexistent 2>/dev/null | cat
+for i in 1; do :; done
+(( x + 1 ))
+[[ $x == 1 ]]
+f() { true; }; f a
+trap - DEBUG
+trap 'echo "err: $BASH_COMMAND"' ERR
+false
+echo "dentro: $BASH_COMMAND"
+echo $(echo "sub: $BASH_COMMAND")
+
+@ salida: BASH_COMMAND, caso 1
+echo "$BASH_COMMAND"
+
+@ salida: BASH_COMMAND, caso 2
+declare -p BASH_COMMAND
+
+@ salida: BASH_COMMAND, caso 3
+BASH_COMMAND=x; echo "$BASH_COMMAND"
+
+@ salida: BASH_COMMAND, caso 4
+unset BASH_COMMAND; echo "[${BASH_COMMAND-u}]"
+
+@ salida: BASH_COMMAND, caso 5
+trap 'echo "t: $BASH_COMMAND"' ERR; f() { false; }; f
+
+@ salida: BASH_COMMAND, caso 6
+trap 'echo "d: $BASH_COMMAND"' DEBUG; set -- a; for x; do :; done
+
+@ salida: BASH_COMMAND, caso 7
+trap 'echo "d: $BASH_COMMAND"' DEBUG; x=$(echo hi); echo "$x" | cat
+
+@ salida: BASH_COMMAND, caso 8
+trap 'echo "d: $BASH_COMMAND"' DEBUG; select s in a; do break; done <<< 1 2>/dev/null
+
+@ salida: BASH_COMMAND, caso 9
+trap 'echo "d: $BASH_COMMAND"' DEBUG; for ((i=0; i<1; i++)); do :; done
+
+@ salida: BASH_COMMAND, caso 10
+trap 'echo "e: $BASH_COMMAND"' EXIT; echo fin
+

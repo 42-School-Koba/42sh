@@ -168,6 +168,21 @@
 		*values = NULL;
 	}
 
+	// BASH_COMMAND de un for o un select: la cabecera con las palabras como están escritas
+	static char *loop_head_text(const char *keyword, const t_node *node) {
+		t_text out = {0};
+
+		text_append(&out, keyword, strlen(keyword));
+		text_append(&out, node->for_loop.name, strlen(node->for_loop.name));
+		text_append(&out, " in", 3);
+		if (!node->for_loop.has_in) text_append(&out, " \"$@\"", 5);
+		for (const t_word *word = node->for_loop.words; node->for_loop.has_in && word; word = word->next) {
+			text_append_char(&out, ' ');
+			text_append(&out, word->text, strlen(word->text));
+		}
+		return (text_take(&out));
+	}
+
 	// set -x: la cabecera de un for o un select con la lista ya expandida, en cada vuelta
 	static void trace_loop_head(const char *keyword, const t_node *node, char **values, int count) {
 		if (!xtrace_active()) return;
@@ -214,6 +229,7 @@
 		shell.loop_level++;
 		for (int i = 0; i < count; ++i) {
 			// La trampa DEBUG, antes de cada vuelta, como en bash
+			bash_command_set(loop_head_text("for ", node));
 			trap_run_debug();
 			if (executor_stopped()) break;
 			trace_loop_head("for ", node, values, count);
@@ -243,8 +259,9 @@
 		// Una expresión de (( )) o de for (( )): la trampa DEBUG, como en bash, y después se expande
 		// como entre comillas dobles y se evalúa; sin expresión vale empty. Devuelve 0, 1 si la expresión
 		// falla y -1 si falla la expansión o se ha parado la orden
-		static int arith_command(const char *expression, int line, long empty, long *value) {
+		static int arith_command(const char *expression, int line, long empty, long *value, int spaced) {
 			if (line > 0) shell.lineno = line;
+			bash_command_set(arith_command_text(expression, spaced));
 			trap_run_debug();
 			if (executor_stopped()) return (-1);
 
@@ -275,7 +292,7 @@
 		// (( expresión )): 0 si vale algo distinto de 0, y 1 si vale 0 o falla
 		void execute_arith(const t_node *node) {
 			long	value = 0;
-			int		failed = arith_command(node->arith.expression, node->line, 0, &value);
+			int		failed = arith_command(node->arith.expression, node->line, 0, &value, 1);
 
 			if (failed < 0) return;
 			if (failed)	shell.exit_code = arith_status();
@@ -294,7 +311,7 @@
 			int		exit_code = 0;
 			int		line = node->line;
 
-			int failed = arith_command(node->arith_for.init, line, 1, &value);
+			int failed = arith_command(node->arith_for.init, line, 1, &value, 0);
 			if (failed || executor_stopped()) {
 				if (failed > 0) shell.exit_code = arith_status();
 				return;
@@ -302,7 +319,7 @@
 
 			shell.loop_level++;
 			while (1) {
-				failed = arith_command(node->arith_for.condition, line, 1, &value);
+				failed = arith_command(node->arith_for.condition, line, 1, &value, 0);
 				if (failed) {
 					if (failed > 0) exit_code = arith_status();
 					break;
@@ -313,7 +330,7 @@
 				exit_code = shell.exit_code;
 				if (loop_iteration_end()) break;
 
-				failed = arith_command(node->arith_for.step, line, 1, &value);
+				failed = arith_command(node->arith_for.step, line, 1, &value, 0);
 				if (failed) {
 					if (failed > 0) exit_code = arith_status();
 					break;
@@ -543,6 +560,9 @@
 		int show_menu = 1;
 		shell.loop_level++;
 		while (1) {
+			bash_command_set(loop_head_text("select ", node));
+			trap_run_debug();
+			if (executor_stopped()) break;
 			trace_loop_head("select ", node, values, count);
 			const char *selection = select_query(values, count, show_menu);
 			if (!selection) {
@@ -608,6 +628,7 @@
 		t_cleanup	cleanup;
 
 		// La trampa DEBUG va antes de expandir la palabra, como en bash
+		bash_command_set(ft_strjoin_sep("case ", node->case_command.subject->text, " in", J_FREE_NONE));
 		trap_run_debug();
 		if (executor_stopped()) return;
 

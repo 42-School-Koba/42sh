@@ -191,6 +191,7 @@
 		readinput_free();
 		parser_free_all();
 		free(shell.dirs.cwd);
+		free(shell.bash_command);
 		dirs_clear();
 
 		while (shell.env) {
