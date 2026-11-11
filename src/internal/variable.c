@@ -64,6 +64,10 @@
 
 			// GLOBIGNORE con algo activa dotglob, como en bash
 			if (!strcmp(key, "GLOBIGNORE") && value && *value)	shell.options.dotglob = 1;
+
+			// Asignar OPTIND reinicia getopts, y OPTERR decide si avisa
+			if (!strcmp(key, "OPTIND"))				getopts_reset(value);
+			if (!strcmp(key, "OPTERR"))				getopts_opterr(value);
 		}
 
 		void specials_unset(t_env *env, const char *key) {
@@ -81,6 +85,9 @@
 
 			// Sin GLOBIGNORE, dotglob se desactiva, como en bash
 			if (!strcmp(key, "GLOBIGNORE"))			shell.options.dotglob = 0;
+
+			if (!strcmp(key, "OPTIND"))				getopts_reset(NULL);
+			if (!strcmp(key, "OPTERR"))				getopts_opterr(NULL);
 		}
 
 		static unsigned int hash_index(const char *key);
@@ -90,7 +97,7 @@
 		void specials_restore(t_env *popped) {
 			if (!popped || !shell.env) return;
 
-			const char *names[] = { "GLOBIGNORE", "PATH", NULL };
+			const char *names[] = { "GLOBIGNORE", "PATH", "OPTIND", "OPTERR", NULL };
 			for (int i = 0; names[i]; ++i) {
 				int local = 0;
 				for (t_var *var = popped->variable[hash_index(names[i])]; var; var = var->next)
@@ -1129,6 +1136,9 @@
 				for (int i = 0; i < HASH_SIZE; ++i) {
 					t_var *var = e->variable[i];
 					while (var) {
+						// Una dinámica exportada lleva su valor de ahora, como en bash
+						if ((var->flags & VAR_DYNAMIC) && (var->flags & VAR_EXPORTED)) dynamic_refresh(var);
+
 						// Todas se apuntan, también las que no se exportan: una local sin exportar
 						// tapa a la global del mismo nombre, como en bash
 						int exported = (var->flags & VAR_EXPORTED && !(var->flags & (VAR_ARRAY | VAR_ASSOCIATIVE)) && var->data.scalar);
@@ -1529,6 +1539,7 @@
 
 						return (0);
 					}
+					prev = var;
 					var = var->next;
 				}
 				env = env->parent;
@@ -1664,15 +1675,17 @@
 		default_add(env,		"BASH_SUBSHELL",	"0",							VAR_NONE,					1, 0);		//	Lo sube spawn en cada hijo, como bash
 		default_add(env,		"42_VERSION",		VERSION,						VAR_NONE,					1, 0);		//	Normal var but set value on start always
 		default_add(env,		"42_PID",			ft_itoa(shell.pid),				VAR_NONE,					1, 1);		//	Can be modified, but expand dinamic value
-		default_add(env,		"PPID",				ft_itoa(shell.parent_pid),		VAR_INTEGER,				1, 1);		//	Update var when expanded (parent_pid) VAR_READONLY
+		default_add(env,		"OPTIND",			"1",							VAR_INTEGER,				1, 0);		//	getopts, como en bash
+		default_add(env,		"OPTERR",			"1",							VAR_NONE,					1, 0);
+		default_add(env,		"PPID",				ft_itoa(shell.parent_pid),		VAR_INTEGER | VAR_READONLY,	1, 1);		//	De solo lectura, como en bash
 
 		// Terminal
 		// Las del entorno mandan, y sin terminal no hay tamaño que poner, como en bash
 		if (terminal.cols > 0) default_add(env,	"COLUMNS",	ft_itoa(terminal.cols),			VAR_INTEGER,				0, 1);
 		if (terminal.rows > 0) default_add(env,	"LINES",	ft_itoa(terminal.rows),			VAR_INTEGER,				0, 1);
 		dynamic_initialize(env);
-		default_add(env,		"UID",				ft_itoa(shell.uid),				VAR_INTEGER,				1, 1);		//	Update var when expanded (shell_uid) VAR_READONLY
-		default_add(env,		"EUID",				ft_itoa(shell.euid),			VAR_INTEGER,				1, 1);		//	Update var when expanded (shell_euid) VAR_READONLY
+		default_add(env,		"UID",				ft_itoa(shell.uid),				VAR_INTEGER | VAR_READONLY,	1, 1);		//	De solo lectura, como en bash
+		default_add(env,		"EUID",				ft_itoa(shell.euid),			VAR_INTEGER | VAR_READONLY,	1, 1);		//	De solo lectura, como en bash
 
 		// Prompt
 		default_add(env,		"PS1",				terminal.PS1,					VAR_NONE,					1, 0);		//	Normal var but set value on start always

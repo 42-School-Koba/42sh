@@ -371,7 +371,7 @@
 			if (!found) failed = 1;
 		}
 
-		return (free_options(result), failed);
+		return (free_options(result), builtin_write_check("type", failed));
 	}
 
 #pragma endregion

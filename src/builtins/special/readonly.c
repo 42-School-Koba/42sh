@@ -3,6 +3,7 @@
 	#include "internal/shell.h"
 	#include "utils/utils.h"
 	#include "utils/getopt.h"
+	#include "executor/function.h"
 
 #pragma endregion
 
@@ -105,13 +106,25 @@
 
 #pragma region "Funcion"
 
-	static int funcion_readonly(t_parse_result *result, char *arg) {
-		if (!arg) return (0);
+	static int function_readonly(const char *name) {
+		t_function *function = function_find(name);
+		if (!function) {
+			error_print("readonly: %s: not a function", name);
+			return (1);
+		}
 
-		(void) result;
-		int ret = 0;
+		function->readonly = 1;
+		return (0);
+	}
 
-		return (ret);
+	// readonly -f sin nombres: las funciones de solo lectura, como declare -fr
+	static void functions_readonly_print(void) {
+		int count = 0;
+		t_function **functions = functions_sorted(&count);
+
+		for (int i = 0; i < count; ++i)
+			if (functions[i]->readonly) function_print(functions[i], 1);
+		free(functions);
 	}
 
 #pragma endregion
@@ -135,15 +148,16 @@
 		if (find_long_option(result, "version"))	return (free_options(result), version());
 
 		if (!result->argc) {
-			// if (has_option(result, 'f'))	function_print(shell.env, VAR_EXPORTED, SORT_NORMAL, 0);
-			// else							variable_print(shell.env, VAR_READONLY, SORT_NORMAL, 0);
-											variable_print(shell.env, VAR_READONLY, SORT_NORMAL, 0, 1);
-			return (free_options(result), ret);
+			if (has_option(result, 'f', 0))	functions_readonly_print();
+			else							variable_print(shell.env, VAR_READONLY, SORT_NORMAL, 0, 1);
+			return (free_options(result), builtin_write_check("readonly", ret));
 		}
 
 		for (int i = 0; i < result->argc && !shell.discard; ++i) {
-			if (has_option(result, 'f', 0))	ret = funcion_readonly(result, result->argv[i]);
-			else							ret = variable_readonly(result, result->argv[i]);
+			int failed = 0;
+			if (has_option(result, 'f', 0))	failed = function_readonly(result->argv[i]);
+			else							failed = variable_readonly(result, result->argv[i]);
+			if (failed) ret = 1;
 		}
 
 		return (free_options(result), ret);

@@ -42,6 +42,14 @@
 
 #pragma region "Add"
 
+	// Como hashed_filenames de bash: la tabla existe desde que se guarda la primera orden, y
+	// vaciarla no la borra. hash -d solo avisa de un nombre que falta si ya existe
+	static int hash_created = 0;
+
+	int hash_exists() {
+		return (hash_created);
+	}
+
 	int hash_add_path(const char *name, const char *path) {
 		shell.error = 0;
 		if (!name || !path) return (1);
@@ -73,6 +81,7 @@
 		unsigned int index = hash_index(name);
 		new_hash->next = shell.hash[index];
 		shell.hash[index] = new_hash;
+		hash_created = 1;
 
 		return (0);
 	}
@@ -120,6 +129,7 @@
 		unsigned int index = hash_index(name);
 		new_hash->next = shell.hash[index];
 		shell.hash[index] = new_hash;
+		hash_created = 1;
 
 		return (0);
 	}
@@ -193,26 +203,6 @@
 
 	#pragma endregion
 
-	#pragma region "Max Name Len"
-
-		static int hash_max_name_len() {
-			int max_len = 0;
-
-			for (unsigned int index = 0; index < HASH_SIZE; ++index) {
-				t_hash *hash = shell.hash[index];
-				for (; hash; hash = hash->next) {
-					if (hash->name) {
-						int len = ft_strlen(hash->name);
-						if (len > max_len) max_len = len;
-					}
-				}
-			}
-
-			return (max_len);
-		}
-
-	#pragma endregion
-
 	#pragma region "Print"
 
 		int hash_print(char *name, int reusable, int print_name) {
@@ -236,12 +226,8 @@
 					t_hash *hash = hash_find(name, 1);
 					if (hash) {
 						if (print_name) {
-							int max_len = hash_max_name_len();
-							int len = ft_strlen(hash->name);
-							int spaces = ((max_len > len) ? (max_len - len) : 0) + 4;
-
 							print(STDOUT_FILENO, hash->name, P_JOIN);
-							while (spaces--) print(STDOUT_FILENO, " ", P_JOIN);
+							print(STDOUT_FILENO, "\t", P_JOIN);
 							print(STDOUT_FILENO, hash->path, P_JOIN);
 							print(STDOUT_FILENO, "\n", P_JOIN);
 						} else {
@@ -288,10 +274,8 @@
 				}
 			}
 
-			if (printed) {
-				print(STDOUT_FILENO, NULL, P_PRINT);
-				return (0);
-			}
+			// -1 si falla la escritura
+			if (printed) return ((print(STDOUT_FILENO, NULL, P_PRINT)) ? -1 : 0);
 				
 			return (1);
 		}

@@ -1,0 +1,76 @@
+cd y pwd comparados con bash: modo lógico y físico, CDPATH, cdable_vars, OLDPWD, PWD, el
+directorio borrado y los errores. La ruta del directorio de trabajo cambia entre bash y
+42sh, así que se quita con ${PWD#$base} o solo se muestra el último nombre.
+
+@ salida: cd lógico y físico con un enlace
+base=$PWD; mkdir -p a/b x; ln -s a/b l
+cd l; echo ${PWD#$base}; pwd -P | sed "s|$base||"; cd ..; echo ${PWD#$base}
+cd -P l; echo ${PWD#$base}; cd -L ..; echo ${PWD#$base}
+cd $base; cd l/../x; echo ${PWD#$base}; cd $base; cd -P l/..; echo ${PWD#$base}
+cd $base; set -P; cd l; echo ${PWD#$base}; set +P
+cd $base; cd -LP l; echo ${PWD#$base}; cd $base; cd -PL l; echo ${PWD#$base}
+cd $base/l; pwd -PL | sed "s|$base||"; pwd -LP | sed "s|$base||"
+
+@ salida: cd con barras repetidas, puntos y la raíz
+base=$PWD; mkdir -p a/b x
+cd a//b/; echo ${PWD#$base}; cd $base; cd ./a/../x; echo ${PWD#$base}
+cd //; pwd; cd ///; pwd; cd //tmp; pwd; cd -P //; pwd; pwd -P
+cd /; cd ..; pwd
+cd /tmp/../usr; pwd
+
+@ salida: cd -, OLDPWD y PWD
+base=$PWD; mkdir d
+cd d; echo ${OLDPWD#$base}; cd - >/dev/null; echo ${PWD#$base}
+unset OLDPWD; cd -; echo $?
+PWD=/falso; cd d; echo $OLDPWD; cd ..
+unset PWD; cd d; declare -p OLDPWD
+cd -- -; echo $?
+
+@ salida: cd sin argumentos y con HOME
+HOME=/tmp; cd; pwd
+unset HOME; cd; echo $?
+cd ""; echo $?
+
+@ salida: cd con CDPATH escribe el directorio
+base=$PWD; mkdir -p x/sub sub2
+CDPATH=x; cd sub | sed "s|$base||"; cd sub >/dev/null; echo ${PWD#$base}
+cd $base; CDPATH=:x; cd sub | sed "s|$base||"; echo $?
+cd $base; CDPATH=x; cd -P sub
+cd $base; CDPATH=x; cd ./sub; echo $?
+cd $base; CDPATH=/no/existe; cd sub2; echo ${PWD#$base}
+cd $base; CDPATH='~'; HOME=$base/x; cd sub >/dev/null; echo ${PWD#$base}
+
+@ salida: cd con cdable_vars
+shopt -s cdable_vars
+v=/tmp; cd v; pwd
+w=/no/existe; cd w; echo $?
+
+@ salida: cd con PWD u OLDPWD de solo lectura
+readonly OLDPWD; cd /tmp; echo $?; pwd
+(readonly PWD; cd /usr; echo $?; pwd; echo ${PWD#/tmp})
+
+@ salida: cd en un directorio borrado
+(mkdir d; cd d; rmdir ../d; cd .; echo $?)
+(mkdir d; cd d; rmdir ../d; cd -P .; echo $?)
+(mkdir d; cd d; rmdir ../d; cd -Pe .; echo $?)
+(mkdir d; cd d; rmdir ../d; pwd -P; echo $?)
+(mkdir d; cd d; rmdir ../d; pwd | sed "s|.*/||"; echo $? ${PWD##*/})
+
+@ salida: errores de cd
+touch f; mkdir -p d
+cd f; echo $?
+cd no; echo $?
+cd /tmp /usr; echo $?
+cd -x; echo $?
+cd -@ /tmp; echo $?
+cd /tmp/no/..; echo $?
+cd ...; echo $?
+
+@ salida: pwd con opciones y argumentos
+cd /tmp; pwd -L; pwd -P; pwd a b; echo $?
+pwd -x; echo $?
+
+@ salida: errores de escritura de cd y pwd
+pwd >&-; echo $?
+cd /tmp >&-; echo $?
+mkdir -p x/sub; CDPATH=x; cd sub >&-; echo $?

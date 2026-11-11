@@ -208,7 +208,7 @@
 		if (argc == 1) {
 			variable_print(shell.env, VAR_NONE, SORT_NORMAL, 0, 0);
 			functions_print();
-			return (free_options(result), 0);
+			return (free_options(result), builtin_write_check("set", 0));
 		}
 
 		int ret = 0;

@@ -6,7 +6,6 @@
 	#include "terminal/terminal.h"
 	#include "internal/shell.h"
 	#include "utils/utils.h"
-	#include "utils/getopt.h"
 	#include "executor/executor.h"
 
 	#include <errno.h>
@@ -106,22 +105,23 @@
 #pragma region "Display Signal"
 
 	// kill -l: la lista de bash. Con argumentos, el nombre sin SIG de un número (también de un
-	// 128+n, el código de un proceso que ha matado una señal) o el número de un nombre
-	static int display_signal(t_parse_result *result) {
-		if (!result->argc) {
+	// 128+n, el código de un proceso que ha matado una señal; 0 es EXIT) o el número de un nombre
+	static int display_signal(int argc, char **argv) {
+		if (!argc) {
 			signal_list(STDOUT_FILENO);
 			return (0);
 		}
 
 		int exit_code = 0;
-		for (int i = 0; i < result->argc; ++i) {
-			const char *arg = result->argv[i];
+		for (int i = 0; i < argc; ++i) {
+			const char *arg = argv[i];
 
 			if (ft_isdigit_s(arg)) {
-				long number = atol(arg);
+				long number = (strlen(arg) < 12) ? atol(arg) : -1;
 				if (number > 128) number -= 128;
 				const char *name = NULL;
-				if (number > 0 && number < NSIG && strlen(arg) < 6) name = signal_to_str((int)number);
+				if (!number) name = "EXIT";
+				else if (number > 0 && number < NSIG) name = signal_to_str((int)number);
 				if (!name) {
 					error_print("kill: %s: invalid signal specification", arg);
 					exit_code = 1;
@@ -133,7 +133,7 @@
 			}
 
 			int sig = str_to_signal(arg);
-			if (sig <= 0 || sig >= NSIG) {
+			if (sig < 0 || sig >= NSIG) {
 				error_print("kill: %s: invalid signal specification", arg);
 				exit_code = 1;
 				continue;
@@ -145,43 +145,18 @@
 
 #pragma endregion
 
-#pragma region "Get Signal"
+#pragma region "Decode Signal"
 
-	static int get_signal(t_parse_result *result) {
-		int		sig_num = 15;
-		char	*failed_signal = NULL;
-
-		for (t_opt_value *curr = result->options; curr; curr = curr->next) {
-			if (curr->opt == 's' || curr->opt == 'n') {
-				sig_num = 0;
-				if (curr->value[0] != '-' && ft_isdigit_s(curr->value))	sig_num = atoi(curr->value);
-				else													sig_num = str_to_signal(curr->value);
-
-				if (sig_num < 0 || sig_num > 64) failed_signal = curr->value;
-			}
+	// Como decode_signal de bash: un número de 0 a NSIG o un nombre, con SIG o sin él y sin
+	// distinguir mayúsculas. -1 si no es una señal
+	static int decode_signal(const char *spec) {
+		if (ft_isdigit_s(spec)) {
+			long number = (strlen(spec) < 12) ? atol(spec) : -1;
+			return ((number >= 0 && number < NSIG) ? (int)number : -1);
 		}
 
-		if (!result->options && !result->double_dash && result->argc && result->argv[0][0] == '-') {
-			char *new_str = &result->argv[0][1];
-			if (new_str[0] != '-' && ft_isdigit_s(new_str))	sig_num = atoi(new_str);
-			else											sig_num = str_to_signal(new_str);
-
-			if (sig_num < 0 || sig_num > 64) failed_signal = new_str;
-			else {
-				free(result->argv[0]);
-				memmove(result->argv, result->argv + 1, result->argc * sizeof(char *));
-				result->argc--;
-			}
-		}
-
-		if (sig_num < 0 || sig_num > 64) {
-			print(STDERR_FILENO, ft_strjoin(error_prefix(), ": kill: ",                            J_FREE_NONE), P_FREE_RESET);
-			print(STDERR_FILENO, ft_strjoin(failed_signal, ": invalid signal specification\n", J_FREE_NONE), P_FREE_PRINT);
-
-			return (-1);
-		}
-
-		return (sig_num);
+		int sig = str_to_signal(spec);
+		return ((sig >= 0 && sig < NSIG) ? sig : -1);
 	}
 
 #pragma endregion
@@ -227,19 +202,12 @@
 
 	#pragma endregion
 
-	static int send_signal(t_parse_result *result, int sig_num) {
-		if (sig_num < 0 || sig_num >= NSIG) return (1);
-
-		if (!result->argc) {
-			print(STDERR_FILENO, "kill: usage: kill [-s sigspec | -n signum | -sigspec] pid | jobspec ... or kill -l [sigspec]\n", P_RESET_PRINT);
-			return (2);
-		}
-
+	static int send_signal(int argc, char **argv, int sig_num) {
 		// Como bash, kill acaba bien si al menos una señal ha llegado
 		jobs_reap();
 		int sent = 0;
-		for (int i = 0; i < result->argc; ++i) {
-			const char *arg = result->argv[i];
+		for (int i = 0; i < argc; ++i) {
+			const char *arg = argv[i];
 			if (*arg == '%')	sent += !signal_job(arg, sig_num);
 			else				sent += !signal_pid(arg, sig_num);
 		}
@@ -250,32 +218,66 @@
 
 #pragma region "Kill"
 
+	static int usage(void) {
+		dprintf(STDERR_FILENO, "kill: usage: kill [-s sigspec | -n signum | -sigspec] pid | jobspec ... or kill -l [sigspec]\n");
+		return (2);
+	}
+
+	// Como kill_builtin de bash, que no usa getopt: -l y -L listan; -s y -n llevan la señal en
+	// la palabra siguiente, o pegada (-sTERM, -n9); -- termina las opciones, y la primera -algo
+	// es la señal. Por eso -sigterm es -s igterm, como en bash
 	int bt_kill(int argc, char **argv) {
-		t_long_option long_opts[] = {
-			{"help",	NO_ARGUMENT, 0},
-			{"version",	NO_ARGUMENT, 0},
-			{NULL, 0, 0}
-		};
+		if (argc > 1 && !strcmp(argv[1], "--help"))		return (bt_kill_help(HELP_NORMAL, 0));
+		if (argc > 1 && !strcmp(argv[1], "--version"))	return (version());
+		if (argc < 2) return (usage());
 
-		t_parse_result *result = parse_options(argc, argv, "Lls:n:", NULL, long_opts, "kill [-s sigspec | -n signum | -sigspec] pid | jobspec ... or kill -l [sigspec]", IGNORE_STRING);
-		if (!result) return (free_options(result), (shell.error == E_OPT_MAX || shell.error == E_OPT_INVALID || shell.error == E_OPT_NO_ARGUMENT) ? 2 : 1);
+		int			listing = 0, saw_signal = 0;
+		int			sig = SIGTERM;
+		const char	*sigspec = "TERM";
+		int			i = 1;
 
-		if (find_long_option(result, "help"))		return (free_options(result), bt_kill_help(HELP_NORMAL, 0));
-		if (find_long_option(result, "version"))	return (free_options(result), version());
+		while (i < argc) {
+			const char *word = argv[i];
 
-
-		int ret = 0;
-
-		if (has_option(result, 'L', 0) || has_option(result, 'l', 0)) {
-			ret = display_signal(result);
-			return (free_options(result), ret);
+			if (!strcmp(word, "-l") || !strcmp(word, "-L")) {
+				listing = 1;
+				i++;
+			} else if (!strcmp(word, "-s") || !strcmp(word, "-n")) {
+				if (i + 1 >= argc) {
+					error_print("kill: %s: option requires an argument", word);
+					return (1);
+				}
+				sigspec = argv[i + 1];
+				sig = decode_signal(sigspec);
+				saw_signal = 1;
+				i += 2;
+			} else if ((word[0] == '-' && word[1] == 's' && isalpha((unsigned char)word[2]))
+					|| (word[0] == '-' && word[1] == 'n' && isdigit((unsigned char)word[2]))) {
+				sigspec = word + 2;
+				sig = decode_signal(sigspec);
+				saw_signal = 1;
+				i++;
+			} else if (!strcmp(word, "--")) {
+				i++;
+				break;
+			} else if (!strcmp(word, "-?")) {
+				return (usage());
+			} else if (word[0] == '-' && !saw_signal) {
+				sigspec = word + 1;
+				sig = decode_signal(sigspec);
+				saw_signal = 1;
+				i++;
+			} else break;
 		}
 
-		int sig_num = get_signal(result);
-		if (sig_num < 0) return (free_options(result), 1);
-		ret = send_signal(result, sig_num);
+		if (listing) return (display_signal(argc - i, argv + i));
+		if (sig < 0) {
+			error_print("kill: %s: invalid signal specification", sigspec);
+			return (1);
+		}
+		if (i >= argc) return (usage());
 
-		return (free_options(result), ret);
+		return (send_signal(argc - i, argv + i, sig));
 	}
 
 #pragma endregion

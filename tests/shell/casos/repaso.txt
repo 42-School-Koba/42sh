@@ -1,0 +1,185 @@
+Repaso de builtins contra bash (etapa 11): echo -e, hash, unset, funciones de solo
+lectura, umask, kill, getopts, variables especiales y errores de escritura.
+
+@ salida: echo -e con los escapes de bash
+echo -e 'a\tb\x41\101\0101é\c xx'; echo z
+echo -e '\x' '\xg' '\u' '\U1F600' "\\'" '\"' '\?' '\9' '\8'
+echo -e '\0' | od -c | head -1
+echo -e 'a\0b\08' | od -c | head -1
+echo -e '\U00110000' '\U7FFFFFFF' | od -An -tx1
+echo -neE 'a\tb'; echo
+echo -e 'a\' '\\'
+
+@ salida: echo con xpg_echo
+shopt -s xpg_echo
+echo 'a\tb'; echo -E 'a\tb'; echo -n 'x\cy'; echo
+
+@ salida: printf %b codifica como bash
+printf '%b|' '\U00110000' '\U7FFFFFFF' '\UFFFFFFFF' | od -An -tx1
+
+@ salida: hash añade, borra y lista
+hash; echo $?
+hash cat ls; hash -t ls cat; hash -t ls
+hash -l | sort
+hash -d ls; hash -t ls; echo $?
+hash -r; hash; hash -d cat; echo $?
+hash -p /bin/echo myecho; hash -t myecho; myecho hola
+
+@ salida: hash con nombres que no se guardan
+hash -d ls; echo $?
+hash echo; echo $?; hash
+f() { :; }; hash f; echo $?
+hash /bin/ls ./x; echo $?; hash
+hash nope; echo $?
+hash -p /bin foo; echo $?
+hash -t; echo $?
+hash -d; echo $?
+hash -l; echo $?
+
+@ salida: unset de nombres no válidos y de elementos
+unset 1x 'a b' 'x['; echo $?
+unset -v 1x; echo $?
+unset -v 'a[]'; echo $?
+a=(1 2 3); unset 'a[@]'; declare -p a
+a=(1 2 3); unset 'a[-1]'; unset 'a[-5]'; declare -p a
+declare -A h=([@]=v [k]=1); unset 'h[@]'; declare -p h
+s=str; unset 's[1]'; echo $?; unset 's[@]'; echo $?; unset 's[0]'; echo ${s-borrada}
+unset 'nope[1]'; echo $?
+
+@ salida: unset con referencias
+x=1; declare -n r=x; unset -n r; declare -p x r
+x=1; declare -n r=x; unset r; declare -p x r
+x=1; declare -n r=x r2=r; unset -n r2; declare -p r x
+y=1; unset -n y; declare -p y
+f-x() { :; }; unset f-x; type f-x
+
+@ salida: funciones de solo lectura
+f() { :; }; g() { :; }; readonly -f f; export -f g
+declare -F; declare -f; readonly -f; export -f
+f() { echo x; }; echo $?; f
+unset f; echo $?; unset -f f; echo $?
+declare +r -f f; echo $?
+(f() { echo s; }; f); echo $?
+eval 'f() { :; }'; echo $?
+readonly -f nope; echo $?
+
+@ salida: declare -f con atributos
+f() { :; }; g() { :; }
+declare -fx f nope g; echo $?; declare -F
+readonly -f f; declare -Fp f; declare -fp f; declare -f f
+declare -Fr; declare -Fx; declare -fr
+
+@ salida: umask octal y simbólica
+umask 022; umask; umask -S; umask -p; umask -pS
+umask -S 027; umask
+umask u=rwx,g=rx,o=; umask
+umask a+w; umask; umask g-w,o-rwx; umask
+umask ug=; umask; umask =; umask; umask o=u; echo $?
+umask 7777; umask; umask 1 2; umask
+
+@ salida: errores de umask
+umask 999; echo $?
+umask u=z; echo $?
+umask u+s; echo $?
+umask x; echo $?
+umask -x; echo $?
+
+@ salida: kill -l
+kill -l 9 15 0 137
+kill -l KILL sigint term
+kill -l 99 nope; echo $?
+kill -l -- 9
+
+@ salida: errores de kill
+kill; echo $?
+kill -s; echo $?
+kill -s FOO 1; echo $?
+kill -n 99 $$; echo $?
+kill -9; echo $?
+kill abc; echo $?
+kill %nope; echo $?
+kill -sigterm $$; echo $?
+kill -0 $$; echo $?; kill -s 0 $$; echo $?
+
+@ salida: kill con señales
+trap 'echo usr1' USR1; kill -USR1 $$; kill -s usr1 $$; kill -n 10 $$; kill -SIGUSR1 $$
+sleep 5 & kill -n 9 $!; wait $! 2>/dev/null; echo $?
+sleep 5 & kill -15 %1; wait; echo $?
+
+@ salida: getopts recorre las opciones
+f() { while getopts ab:c o; do echo "$o ${OPTARG-}"; done; echo $OPTIND; }; f -a -b1 -c -- x
+f() { while getopts ab o "$@"; do echo $o; done; echo $OPTIND; }; f -ab -a x
+getopts a: o -afoo; echo $o $OPTARG $OPTIND
+getopts 'a:' o -a ''; echo $? $o "[$OPTARG]"
+getopts a o -- -a; echo $? $o $OPTIND
+OPTIND=1; getopts a o - ; echo $? $o $OPTIND
+OPTIND=1; getopts a o -a -a; getopts a o -a -a; echo $o $OPTIND; getopts a o -a -a; echo $? $o $OPTIND
+
+@ salida: getopts con los posicionales y OPTIND
+set -- -a -b; getopts ab o; getopts ab o; echo $o $OPTIND
+OPTIND=5; getopts a o -a; echo $? $OPTIND
+OPTIND=1; set -- -ab; getopts ab o; OPTIND=1; getopts ab o; echo $o
+f() { local OPTIND; getopts a o -a; echo $OPTIND; }; f; echo $OPTIND
+declare -p OPTIND OPTERR
+OPTIND=1; getopts a o -a; declare -p OPTARG
+
+@ salida: getopts en modo silencioso
+f() { while getopts :ab: o; do echo "$o ${OPTARG-u}"; done; }; f -x -b
+getopts ':' o -x; echo $? $o $OPTARG
+OPTIND=1; getopts 'a?' o -?; echo $? $o
+
+@ salida: errores de getopts
+getopts; echo $?
+getopts a; echo $?
+getopts -x a o; echo $?
+getopts a 1x -a; echo $?
+readonly o; getopts a o -a; echo $?
+
+@ salida script: getopts avisa con el nombre del script
+f() { while getopts ab: o; do echo "$o ${OPTARG-u}"; done; }; f -x -b
+OPTERR=0; OPTIND=1; f -x -b
+
+@ salida: UID, EUID y PPID son de solo lectura
+[ $UID = $(id -u) ] && [ $EUID = $(id -u) ] && [ $PPID -gt 1 ] && echo bien
+declare -p UID EUID | sed 's/=.*//'
+UID=5; echo $?
+unset EUID; echo $?
+
+@ salida: SHELLOPTS y BASHOPTS
+declare -p SHELLOPTS
+set -f; echo $SHELLOPTS; set +f -u; echo $SHELLOPTS
+shopt -s extglob; echo $BASHOPTS | tr : '\n' | grep -x extglob
+SHELLOPTS=x; echo $?
+unset BASHOPTS; echo $?
+export SHELLOPTS; set -o noglob; bash -c 'echo $SHELLOPTS; echo /*'
+export BASHOPTS; shopt -s nullglob; bash -c 'shopt nullglob'
+
+@ salida: SECONDS al arrancar y exportada
+echo $SECONDS
+export SECONDS; env | grep ^SECONDS=
+
+@ salida: errores de escritura de los builtins
+alias a=b; alias >&-; echo $?
+declare -p HOME >&-; echo $?
+declare >&-; echo $?
+f() { :; }; declare -f >&-; echo $?; declare -f f >&-; echo $?; declare -F >&-; echo $?
+export -p >&-; echo $?
+set >&-; echo $?
+trap 'echo' INT; trap >&-; echo $?; trap -p >&-; echo $?
+type ls >&-; echo $?
+command -v ls >&-; echo $?
+hash ls; hash >&-; echo $?; hash -t ls >&-; echo $?
+times >&-; echo $?
+ulimit -a >&-; echo $?
+ulimit >&-; echo $?
+dirs >&-; echo $?
+pushd /tmp >&-; echo $?; popd >&-; echo $?
+umask >&-; echo $?
+kill -l >&-; echo $?
+enable >&-; echo $?
+
+@ salida: unset no se lleva las otras variables de su cubo
+for i in $(seq 1 600); do eval "v$i=$i"; done
+for i in $(seq 1 2 600); do unset v$i; done
+n=0; for i in $(seq 1 600); do eval "[ -n \"\${v$i+x}\" ]" && n=$((n+1)); done; echo $n
+readonly o; OPTARG=1; unset OPTARG; o=2; echo $?

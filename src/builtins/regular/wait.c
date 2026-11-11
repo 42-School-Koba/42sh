@@ -347,6 +347,7 @@
 		if (has_option(result, 'n', 0))	exit_code = wait_next(result->argc, result->argv, variable);
 		else if (result->argc)			exit_code = wait_ids(result->argc, result->argv, variable);
 		else							exit_code = wait_all();
+		jobs_notify_signaled();
 
 		return (free_options(result), exit_code);
 	}

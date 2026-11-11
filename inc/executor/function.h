@@ -24,6 +24,7 @@
 			char				*source;		// fichero donde se definió, para los errores y BASH_SOURCE
 			int					line;
 			int					exported;		// export -f
+			int					readonly;		// readonly -f: no se puede redefinir ni borrar
 			int					calls;			// llamadas en curso
 			int					removed;		// ya no está en la tabla
 			struct s_function	*next;
@@ -50,9 +51,11 @@
 
 	// Tabla
 	t_function	*function_find(const char *name);
-	void		function_define(const char *name, const t_node *body);
+	int			function_define(const char *name, const t_node *body);
 	int			function_unset(const char *name);
 	t_function	**functions_sorted(int *count);
+	const char	*function_flags(const t_function *function);
+	void		function_print(const t_function *function, int definition);
 	void		functions_clear(void);
 
 	// Entorno: export -f

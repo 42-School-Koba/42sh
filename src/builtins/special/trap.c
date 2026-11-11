@@ -197,7 +197,7 @@
 			exit_code = set_traps(result->argc, result->argv);
 		}
 
-		return (free_options(result), exit_code);
+		return (free_options(result), builtin_write_check("trap", exit_code));
 	}
 
 #pragma endregion

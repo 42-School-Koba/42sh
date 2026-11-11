@@ -324,7 +324,7 @@
 
 		if (has_option(result,'H', 0)) hard = 1;
 		if (has_option(result,'S', 0)) hard = 0;
-		if (has_option(result,'a', 0)) return (free_options(result), show_limits(hard, -1));
+		if (has_option(result,'a', 0)) return (free_options(result), builtin_write_check("ulimit", show_limits(hard, -1)));
 
 		print(STDOUT_FILENO, NULL, P_RESET);
 		print(STDERR_FILENO, NULL, P_RESET);

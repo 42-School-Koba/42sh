@@ -520,6 +520,16 @@
 
 	#pragma endregion
 
+	// Los trabajos que ha matado una señal y que acaba de recoger wait se avisan dentro de wait,
+	// con sus redirecciones (wait $! 2>/dev/null no escribe nada), como bash. jobs_notify ya
+	// solo los olvida
+	void jobs_notify_signaled(void) {
+		for (t_job *job = g_jobs; job; job = job->next) {
+			if (job->foreground || job->internal || job->notified || job->inherited || !job_is_done(job)) continue;
+			if (signaled_report(job)) job->notified = 1;
+		}
+	}
+
 	// Hay algún trabajo en segundo plano terminado o detenido del que avisar
 	int jobs_need_notify(void) {
 		jobs_reap();

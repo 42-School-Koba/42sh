@@ -3,6 +3,7 @@
 	#include "internal/shell.h"
 	#include "utils/utils.h"
 	#include "utils/getopt.h"
+	#include "parser/lexer.h"
 
 	#include <errno.h>
 	#include <string.h>
@@ -102,9 +103,30 @@
 		return (1);
 	}
 
+	// Una palabra con los escapes de echo -e, como ansicstr de bash. 1 si lleva \c, que corta
+	// la salida entera, también el salto de línea
+	static int append_escaped(t_text *out, const char *arg) {
+		for (size_t i = 0; arg[i]; ) {
+			if (arg[i] != '\\' || !arg[i + 1]) {
+				text_append(out, arg + i++, 1);
+				continue;
+			}
+
+			char	bytes[8];
+			size_t	len = 0;
+			int		stop = 0;
+			i++;
+			i += ansic_escape(arg + i, bytes, &len, ESCAPE_ECHO, &stop);
+			if (stop) return (1);
+			text_append(out, bytes, len);
+		}
+
+		return (0);
+	}
+
 	int bt_echo(int argc, char **argv) {
 		int newline = 1;
-		int escapes = 0;
+		int escapes = shell.options.xpg_echo;
 		int i = 1;
 
 		for (; i < argc && is_echo_option(argv[i]); ++i) {
@@ -115,25 +137,24 @@
 			}
 		}
 
-		// \c corta la salida entera, sin salto de línea
-		print(STDOUT_FILENO, NULL, P_RESET);
+		// La salida puede llevar bytes nulos (\0): se junta con su longitud y se escribe de una vez
+		t_text out = {0};
 		for (; i < argc; ++i) {
-			int stop = 0;
-			if (escapes) stop = ansi_escapes(argv[i]);
-			print(STDOUT_FILENO, argv[i], P_JOIN);
-			if (stop) {
+			if (escapes && append_escaped(&out, argv[i])) {
 				newline = 0;
 				break;
 			}
-			if (i + 1 < argc) print(STDOUT_FILENO, " ", P_JOIN);
+			if (!escapes) text_append(&out, argv[i], ft_strlen(argv[i]));
+			if (i + 1 < argc) text_append(&out, " ", 1);
 		}
+		if (newline) text_append(&out, "\n", 1);
 
 		// Como bash, un fallo al escribir (stdout cerrado o un disco lleno) se avisa y deja 1
-		int failed = 0;
-		if (newline)	failed = print(STDOUT_FILENO, "\n", P_PRINT);
-		else			failed = print(STDOUT_FILENO, NULL, P_PRINT);
-		if (failed == 1) {
-			error_print("echo: write error: %s", strerror(errno));
+		int failed = (out.len && write_all(STDOUT_FILENO, out.value, out.len));
+		int error = errno;
+		text_free(&out);
+		if (failed) {
+			error_print("echo: write error: %s", strerror(error));
 			return (1);
 		}
 

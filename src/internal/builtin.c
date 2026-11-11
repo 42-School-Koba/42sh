@@ -3,6 +3,10 @@
 	#include "internal/shell.h"
 	#include "utils/utils.h"
 
+	#include <errno.h>
+	#include <stdio.h>
+	#include <string.h>
+
 #pragma endregion
 
 #pragma region "Index"
@@ -52,6 +56,31 @@
 #pragma endregion
 
 #pragma region "Export"
+
+	#pragma region "Write Check"
+
+		// Antes de cada builtin: los fallos de escritura anteriores no cuentan
+		void builtin_write_reset(void) {
+			clearerr(stdout);
+			print_take_failure();
+		}
+
+		// Como sh_chkwrite de bash: vacía stdout y, si algo no se pudo escribir (con print o con
+		// printf), avisa con «nombre: write error» y devuelve 1. Si no, devuelve status
+		int builtin_write_check(const char *name, int status) {
+			int error = 0;
+
+			if (fflush(stdout) == EOF || ferror(stdout)) error = (errno) ? errno : EIO;
+			int failure = print_take_failure();
+			if (!error) error = failure;
+			if (!error) return (status);
+
+			clearerr(stdout);
+			error_print("%s: write error: %s", name, strerror(error));
+			return (1);
+		}
+
+	#pragma endregion
 
 	#pragma region "Builtin"
 

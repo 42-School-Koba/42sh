@@ -23,6 +23,13 @@
 			DESCRIBE_STDPATH		= 1 << 8	// command -p: el PATH estándar del sistema
 		};
 
+		// Dónde se resuelve un escape con barra: el formato de printf, un argumento de %b o echo
+		typedef enum e_escape_mode {
+			ESCAPE_FORMAT,
+			ESCAPE_ARGUMENT,
+			ESCAPE_ECHO
+		} t_escape_mode;
+
 		enum e_builtin_help {
 			HELP_SYNTAX,
 			HELP_DESCRIPTION,
@@ -54,6 +61,8 @@
 
 	//	======= BUILTIN_HASH =======
 	t_builtin	*builtin_find(const char *name);
+	void		builtin_write_reset(void);
+	int			builtin_write_check(const char *name, int status);
 	int			builtin_isactive(const char *name);
 	char		**builtin_to_array(int disabled, int special, int sort);
 	int			builtin_print(int disabled, int special, int sort);
@@ -121,6 +130,8 @@
 	int			bt_fg(int argc, char **argv);
 	int			bt_fg_help(int format, int no_print);
 	int			bt_getopts(int argc, char **argv);
+	void		getopts_reset(const char *value);
+	void		getopts_opterr(const char *value);
 	int			bt_hash(int argc, char **argv);
 	int			bt_hash_help(int format, int no_print);
 	int			bt_jobs(int argc, char **argv);
@@ -129,6 +140,7 @@
 	int			bt_kill_help(int format, int no_print);
 	int			bt_printf(int argc, char **argv);
 	int			bt_printf_help(int format, int no_print);
+	size_t		ansic_escape(const char *text, char *out, size_t *out_len, t_escape_mode mode, int *stop);
 	int			bt_pwd(int argc, char **argv);
 	int			bt_pwd_help(int format, int no_print);
 	int			bt_read(int argc, char **argv);

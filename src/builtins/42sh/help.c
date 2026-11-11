@@ -138,7 +138,7 @@
 			print(STDERR_FILENO, NULL, P_PRINT);
 		}
 
-		return (free_options(result), ret);
+		return (free_options(result), builtin_write_check("help", ret));
 	}
 
 #pragma endregion

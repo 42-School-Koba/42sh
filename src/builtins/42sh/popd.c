@@ -157,6 +157,8 @@
 		}
 
 		free(path);
+		// Como bash, el fallo al escribir la pila se avisa pero no cambia el estado
+		builtin_write_check("popd", 0);
 		return (free_options(result), ret);
 	}
 

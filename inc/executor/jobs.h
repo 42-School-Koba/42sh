@@ -89,6 +89,7 @@
 	void	jobs_reap(void);
 	int		jobs_wait_change(void);
 	void	jobs_notify(void);
+	void	jobs_notify_signaled(void);
 	int		jobs_need_notify(void);
 	void	job_print(t_job *job, t_job_format format, int fd);
 	char	job_marker(const t_job *job);

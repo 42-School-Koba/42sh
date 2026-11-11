@@ -616,10 +616,9 @@
 
 #pragma region "Function Definition"
 
-	// nombre () compuesto: guarda una copia del cuerpo y acaba bien
+	// nombre () compuesto: guarda una copia del cuerpo. Falla si la función es de solo lectura
 	void execute_function_definition(const t_node *node) {
-		function_define(node->function.name, node->function.body);
-		shell.exit_code = 0;
+		shell.exit_code = function_define(node->function.name, node->function.body);
 	}
 
 #pragma endregion

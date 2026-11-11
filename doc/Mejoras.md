@@ -136,3 +136,17 @@ set +o xtrace
 set +o hide_ctrl_chars
 set -o multiwidth_chars
 ```
+
+Como bash no las conoce, no salen en `SHELLOPTS`: un bash que herede `SHELLOPTS` exportada las rechazaría con `invalid option name`.
+
+## Variables dinámicas exportadas
+
+**bash:** una variable dinámica exportada (`export SECONDS`, `export RANDOM`) pasa al entorno con el valor que tenía cuando se construyó la lista del entorno, que bash guarda y reutiliza mientras no cambie ninguna variable exportada. Dos órdenes seguidas pueden recibir el mismo `RANDOM`.
+
+**42sh:** cada orden recibe el valor del momento, como el que daría `$SECONDS` o `$RANDOM` al leerla.
+
+```
+$ 42sh -c 'export RANDOM; env | grep RANDOM; env | grep RANDOM'
+RANDOM=8121
+RANDOM=30473
+```

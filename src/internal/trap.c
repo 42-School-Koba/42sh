@@ -101,9 +101,9 @@
 		if (name) text_append(&out, name, strlen(name));
 		text_append_char(&out, '\n');
 
-		size_t	len = out.len;
-		char	*line = text_take(&out);
-		if (line) write(STDOUT_FILENO, line, len);
+		// Con print, para que trap avise si no se puede escribir
+		char *line = text_take(&out);
+		if (line) print(STDOUT_FILENO, line, P_RESET_PRINT);
 		free(line);
 	}
 

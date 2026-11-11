@@ -72,6 +72,7 @@
 		int outer_failed = shell.builtin_failed;
 
 		shell.builtin_failed = 0;
+		builtin_write_reset();
 		int exit_code = builtin->execute(argc, argv);
 		if (exit_code == -1) exit_code = shell.exit_code;
 

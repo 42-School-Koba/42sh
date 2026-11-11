@@ -83,11 +83,17 @@
 
 		// El cuerpo es el compuesto de la definición, con sus redirecciones. Una redefinición
 		// conserva export -f, como en bash
-		void function_define(const char *name, const t_node *body) {
+		int function_define(const char *name, const t_node *body) {
+			t_function *old = function_find(name);
+			if (old && old->readonly) {
+				error_print("%s: readonly function", name);
+				return (1);
+			}
+
 			t_function *function = calloc(1, sizeof(t_function));
 			if (!function) {
 				error_print("%s: cannot allocate memory", name);
-				return;
+				return (1);
 			}
 
 			function->name = ft_strdup(name);
@@ -97,10 +103,9 @@
 			if (!function->name || !function->source) {
 				function_free(function);
 				error_print("%s: cannot allocate memory", name);
-				return;
+				return (1);
 			}
 
-			t_function *old = function_find(name);
 			if (old) {
 				function->exported = old->exported;
 				function_unset(name);
@@ -109,6 +114,7 @@
 			unsigned int hash = function_hash(name);
 			function->next = shell.function[hash];
 			shell.function[hash] = function;
+			return (0);
 		}
 
 	#pragma endregion
@@ -139,6 +145,31 @@
 
 			*count = n;
 			return (array);
+		}
+
+	#pragma endregion
+
+	#pragma region "Print"
+
+		// Los atributos como los escribe declare: -f, -fr (readonly -f), -fx (export -f) o -frx
+		const char *function_flags(const t_function *function) {
+			if (function->readonly && function->exported)	return ("-frx");
+			if (function->readonly)							return ("-fr");
+			if (function->exported)							return ("-fx");
+			return ("-f");
+		}
+
+		// Como show_var_attributes de bash: la definición y, si tiene atributos, la línea de
+		// declare que los repone. Sin la definición (-F), solo la línea de declare
+		void function_print(const t_function *function, int definition) {
+			if (definition) {
+				char *text = function_text(function->name, function->body);
+				printf("%s\n", (text) ? text : "");
+				free(text);
+				if (!function->readonly && !function->exported) return;
+			}
+
+			printf("declare %s %s\n", function_flags(function), function->name);
 		}
 
 	#pragma endregion
@@ -411,7 +442,6 @@
 			env->sourced = SRC_FUNCTION;
 			env->parent = shell.env;
 			env->argv0 = shell.env->argv0;
-			env->optpos = 1;
 			if (positional_params_set(env, argc - 1, argv + 1)) {
 				free(env);
 				return (NULL);

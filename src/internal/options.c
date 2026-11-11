@@ -189,6 +189,43 @@
 
 #pragma endregion
 
+#pragma region "Names"
+
+	// Las opciones activadas de un tipo, separadas por «:», como SHELLOPTS (O_SET) y BASHOPTS
+	// (O_SHOPT). Con out NULL devuelve lo que ocuparían todas, con el nulo final. Las del editor
+	// de 42sh no salen: un bash que herede SHELLOPTS las rechazaría
+	size_t options_names(int type, char *out, size_t size) {
+		size_t len = 0;
+
+		for (int i = 0; options[i].name; ++i) {
+			if (options[i].type != type || (out && !*options[i].value)) continue;
+			if (!strcmp(options[i].name, "hide_ctrl_chars") || !strcmp(options[i].name, "multiwidth_chars")) continue;
+			size_t name_len = strlen(options[i].name);
+			if (out && len + (len != 0) + name_len + 1 > size) break;
+			if (out && len) out[len] = ':';
+			if (len) len++;
+			if (out) memcpy(out + len, options[i].name, name_len);
+			len += name_len;
+		}
+
+		if (out && size) out[(len < size) ? len : size - 1] = '\0';
+		return (len + 1);
+	}
+
+	// Activa las opciones de una lista como la de SHELLOPTS o BASHOPTS. Como bash, avisa de las de
+	// SHELLOPTS que no existen y calla las de BASHOPTS
+	void options_from_names(int type, const char *names) {
+		char *copy = ft_strdup(names);
+		if (!copy) return;
+
+		char *saveptr = NULL;
+		for (char *name = strtok_r(copy, ":", &saveptr); name; name = strtok_r(NULL, ":", &saveptr))
+			if (option_set(name, 1, type) && type == O_SET) error_print("%s: invalid option name", name);
+		free(copy);
+	}
+
+#pragma endregion
+
 #pragma region "Get"
 
 	int option_get(const char *name) {

@@ -139,6 +139,7 @@
 		#pragma region "PRINT"
 
 			int		print(int fd, const char *str, int mode);
+			int		print_take_failure(void);
 			int		write_all(int fd, const char *data, size_t len);
 
 		#pragma endregion
@@ -230,13 +231,13 @@
 		char	*get_fullpath_command(const char *value, int fullpath);
 		char	*get_cwd(char *sender);
 		char	*correct_path(char *path);
+		char	*physical_path(const char *path);
 		int		is_directory(const char *path);
 
 	#pragma endregion
 
 	#pragma region "ANSI Escapes"
 
-		int		ansi_escapes(char *value);
 
 	#pragma endregion
 

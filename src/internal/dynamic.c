@@ -25,6 +25,8 @@
 //	EPOCHREALTIME	lo mismo con microsegundos
 //	BASHPID			el PID del proceso: en un subshell, el suyo; las asignaciones no cuentan
 //	LINENO			la línea de la orden; asignarla no cambia nada, como en bash
+//	SHELLOPTS		las opciones de set activadas; de solo lectura. Si llega en el entorno, las activa
+//	BASHOPTS		lo mismo con las de shopt
 
 #pragma region "Variables"
 
@@ -83,6 +85,13 @@
 
 #pragma region "Value"
 
+	// El tamaño del bloque: SHELLOPTS y BASHOPTS caben con todas sus opciones activadas
+	static size_t block_size(const char *key) {
+		if (!strcmp(key, "SHELLOPTS"))	return (options_names(O_SET, NULL, 0));
+		if (!strcmp(key, "BASHOPTS"))	return (options_names(O_SHOPT, NULL, 0));
+		return (DYNAMIC_SIZE);
+	}
+
 	// El valor actual de una variable dinámica, escrito en su bloque
 	void dynamic_refresh(t_var *var) {
 		if (!var || !(var->flags & VAR_DYNAMIC) || !var->data.scalar) return;
@@ -104,6 +113,10 @@
 			snprintf(value, DYNAMIC_SIZE, "%d", shell.lineno);
 		} else if (!strcmp(key, "EPOCHSECONDS")) {
 			snprintf(value, DYNAMIC_SIZE, "%ld", (long)time(NULL));
+		} else if (!strcmp(key, "SHELLOPTS")) {
+			options_names(O_SET, value, block_size(key));
+		} else if (!strcmp(key, "BASHOPTS")) {
+			options_names(O_SHOPT, value, block_size(key));
 		} else if (!strcmp(key, "EPOCHREALTIME")) {
 			struct timeval now;
 			gettimeofday(&now, NULL);
@@ -113,9 +126,10 @@
 
 	// Cambia el valor guardado por un bloque de tamaño fijo, con el mismo texto
 	static int fixed_block(t_var *var) {
-		char *block = calloc(DYNAMIC_SIZE, 1);
+		size_t size = block_size(var->key);
+		char *block = calloc(size, 1);
 		if (!block) return (1);
-		if (var->data.scalar) snprintf(block, DYNAMIC_SIZE, "%s", var->data.scalar);
+		if (var->data.scalar) snprintf(block, size, "%s", var->data.scalar);
 		free(var->data.scalar);
 		var->data.scalar = block;
 		return (0);
@@ -140,9 +154,7 @@
 
 #pragma region "Initialize"
 
-	static void dynamic_add(t_env *env, const char *key, int integer) {
-		int flags = VAR_NONE;
-		if (integer) flags = VAR_INTEGER;
+	static void dynamic_add(t_env *env, const char *key, int flags) {
 		if (variable_scalar_set(env, key, "0", 0, flags, 0)) return;
 
 		t_var *var = variable_get(env, key, 0);
@@ -154,13 +166,22 @@
 	void dynamic_initialize(t_env *env) {
 		g_seconds_start = (time_t)shell.started;
 		random_seed_time();
-		dynamic_add(env, "SECONDS", 1);
-		dynamic_add(env, "RANDOM", 1);
-		dynamic_add(env, "SRANDOM", 1);
-		dynamic_add(env, "EPOCHSECONDS", 0);
-		dynamic_add(env, "EPOCHREALTIME", 0);
-		dynamic_add(env, "BASHPID", 1);
-		dynamic_add(env, "LINENO", 0);
+		dynamic_add(env, "SECONDS", VAR_INTEGER);
+		dynamic_add(env, "RANDOM", VAR_INTEGER);
+		dynamic_add(env, "SRANDOM", VAR_INTEGER);
+		dynamic_add(env, "EPOCHSECONDS", VAR_NONE);
+		dynamic_add(env, "EPOCHREALTIME", VAR_NONE);
+		dynamic_add(env, "BASHPID", VAR_INTEGER);
+		dynamic_add(env, "LINENO", VAR_NONE);
+
+		// SHELLOPTS y BASHOPTS del entorno activan sus opciones, como en bash, y siguen exportadas
+		const char *names[2] = {"SHELLOPTS", "BASHOPTS"};
+		const int types[2] = {O_SET, O_SHOPT};
+		for (int i = 0; i < 2; ++i) {
+			const char *inherited = variable_scalar_get(env, names[i]);
+			if (inherited) options_from_names(types[i], inherited);
+			dynamic_add(env, names[i], VAR_READONLY);
+		}
 	}
 
 #pragma endregion

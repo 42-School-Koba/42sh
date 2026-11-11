@@ -77,214 +77,224 @@
 
 #pragma endregion
 
-#pragma region "Update"
+#pragma region "State"
 
-	#pragma region "Variable"
+	// El estado de sh_getopt de bash. Va aparte de OPTIND porque una agrupación como -ab se
+	// recorre letra a letra sin que OPTIND cambie; asignar OPTIND lo reinicia (getopts_reset)
+	static int	g_optind = 0;		// el siguiente argumento, como sh_optind
+	static int	g_curopt = 0;		// el argumento que se está recorriendo
+	static int	g_charindex = 0;	// la letra siguiente dentro de él
+	static int	g_inside = 0;		// hay una agrupación a medias (nextchar de bash)
+	static int	g_opterr = 1;		// OPTERR
+	static int	g_binding = 0;		// getopts está asignando OPTIND: no es un reinicio
 
-		static void update_variable(const char *key, const char *value) {
-			if (variable_validate(key)) return;
+	// Como sv_optind: OPTIND vacío, sin definir, 1 o negativo empieza de nuevo
+	void getopts_reset(const char *value) {
+		if (g_binding) return;
 
-			(void) value;
-			// t_var *var = variable_find(shell.env->variable, key);
-			// if (var && var->readonly) {
-			// 	print(STDERR_FILENO, error_prefix(), P_RESET);
-			// 	print(STDERR_FILENO, ft_strjoin_sep(": ", key, ": readonly variable\n", 0), P_FREE_PRINT);
-			// } else {
-			// 	variables_add(shell.env->variable, key, value, -1, -1, -1, 0);
-			// }
-		}
+		int index = 0;
+		if (value && *value) index = atoi(value);
+		if (index < 0 || index == 1) index = 0;
+		g_optind = index;
+	}
 
-	#pragma endregion
-
-	#pragma region "OPTIND"
-
-		static void update_optind(int optind) {
-			char buf[32];
-			snprintf(buf, sizeof(buf), "%d", optind);
-			update_variable("OPTIND", buf);
-		}
-
-	#pragma endregion
+	// Como sv_opterr: sin OPTERR, los errores se avisan
+	void getopts_opterr(const char *value) {
+		g_opterr = (value && *value) ? atoi(value) : 1;
+	}
 
 #pragma endregion
 
-#pragma region "Invalid / Missing Argument"
+#pragma region "Next Option"
 
-	#pragma region "Invalid"
+	// Como sh_getopt de bash. Devuelve la letra, '?' o ':' en un error, o -1 al terminar.
+	// optarg es NULL con una opción no válida y "" si le falta el argumento
+	static int next_option(int argc, char **argv, const char *optstring, int opterr, const char **optarg, char *optopt) {
+		*optarg = NULL;
 
-		static void invalid(char opt, int silent_mode, const char *varname) {
-			char opt_str[2] = {opt, '\0'};
-			update_variable(varname, "?");
+		if (g_optind >= argc || g_optind < 0) {
+			g_optind = argc;
+			return (-1);
+		}
 
-			if (!silent_mode) {
-				print(STDERR_FILENO, error_prefix(), P_RESET);
-				print(STDERR_FILENO, ft_strjoin_sep(": illegal option -- ", opt_str, "\n", 0), P_FREE_PRINT);
-				variable_unset(shell.env, "OPTARG", 1);
-			} else {
-				update_variable("OPTARG", opt_str);
+		if (g_optind == 0) {
+			g_optind = 1;
+			g_inside = 0;
+		}
+
+		// Los argumentos pueden ser otros que en la llamada anterior, como en bash
+		if (g_inside && (g_curopt >= argc || g_charindex > (int)ft_strlen(argv[g_curopt]))) g_inside = 0;
+
+		if (!g_inside || !argv[g_curopt][g_charindex]) {
+			if (g_optind >= argc) return (-1);
+
+			const char *arg = argv[g_optind];
+
+			// -- termina las opciones y se salta; - o algo que no es una opción termina sin saltarlo
+			if (arg[0] == '-' && arg[1] == '-' && !arg[2]) {
+				g_optind++;
+				return (-1);
+			}
+			if (arg[0] != '-' || !arg[1]) return (-1);
+
+			g_curopt = g_optind;
+			g_charindex = 1;
+			g_inside = 1;
+		}
+
+		const char *arg = argv[g_curopt];
+		char c = arg[g_charindex++];
+		const char *found = strchr(optstring, c);
+		*optopt = c;
+
+		// OPTIND avanza al empezar la última letra del argumento
+		if (!arg[g_charindex]) {
+			g_optind++;
+			g_inside = 0;
+		}
+
+		if (!found || c == ':') {
+			if (opterr) dprintf(STDERR_FILENO, "%s: illegal option -- %c\n", argv[0], c);
+			return ('?');
+		}
+
+		if (found[1] == ':') {
+			if (g_inside && arg[g_charindex]) {
+				*optarg = arg + g_charindex;
+				g_optind++;
+			} else if (g_optind == argc) {
+				if (opterr) dprintf(STDERR_FILENO, "%s: option requires an argument -- %c\n", argv[0], c);
+				*optarg = "";
+				c = (optstring[0] == ':') ? ':' : '?';
+			} else *optarg = argv[g_optind++];
+			g_inside = 0;
+		}
+
+		return (c);
+	}
+
+#pragma endregion
+
+#pragma region "Bind"
+
+	// Como getopts_bind_variable: 2 si la variable es de solo lectura
+	static int bind_name(const char *name, const char *value) {
+		if (variable_validate(name)) {
+			shell.error = 0;
+			error_print("getopts: `%s': not a valid identifier", name);
+			return (1);
+		}
+
+		if (variable_scalar_set(shell.env, name, value, 0, VAR_NONE, 0)) {
+			int readonly = (shell.error == E_VAR_READONLY);
+			shell.error = 0;
+			if (readonly) {
+				error_print("%s: readonly variable", name);
+				return (2);
+			}
+			return (1);
+		}
+
+		return (0);
+	}
+
+	// Sin valor (una opción sin argumento), OPTARG queda declarada y vacía, como en bash
+	static void bind_optarg(const char *value) {
+		if (!value) {
+			t_var *var = variable_get(shell.env, "OPTARG", 1);
+			if (var && !(var->flags & VAR_READONLY) && !(var->flags & (VAR_ARRAY | VAR_ASSOCIATIVE))) {
+				free(var->data.scalar);
+				var->data.scalar = NULL;
+				return;
 			}
 		}
 
-	#pragma endregion
-
-	#pragma region "Missing Argument"
-
-		static void missing_argument(char opt, const char *varname, int silent_mode, int optind) {
-			if (!silent_mode) {
-				char opt_str[2] = {opt, '\0'};
-				print(STDERR_FILENO, error_prefix(), P_RESET);
-				print(STDERR_FILENO, ft_strjoin_sep(": option requires an argument -- ", opt_str, "\n", 0), P_FREE_PRINT);
-				update_variable(varname, "?");
-				variable_unset(shell.env, "OPTARG", 1);
-			} else {
-				char opt_str[2] = {opt, '\0'};
-				update_variable(varname, ":");
-				update_variable("OPTARG", opt_str);
-			}
-
-			shell.env->optpos = 1;
-			update_optind(optind + 1);
-		}
-
-	#pragma endregion
+		if (variable_scalar_set(shell.env, "OPTARG", value, 0, VAR_NONE, 0) && shell.error == E_VAR_READONLY)
+			error_print("OPTARG: readonly variable");
+		shell.error = 0;
+	}
 
 #pragma endregion
 
 #pragma region "GetOpts"
 
+	// Como getopts_builtin y dogetopts de bash
 	int bt_getopts(int argc, char **argv) {
-		char	*optstring, *varname;
-		int		args_count, optind, opt_offset = 1, silent_mode = 0;
-		char	**args_to_parse;
-
 		if (argc > 1 && !strcmp(argv[1], "--help"))		return (help());
 		if (argc > 1 && !strcmp(argv[1], "--version"))	return (version());
 
-		// Detect "--"
-		if (argc > 1 && !strcmp(argv[1], "--")) opt_offset = 2;
-
-		// Validate options
-		if (opt_offset == 1 && argc > 1 && argv[1][0] == '-' && argv[1][1] != '\0') {
-			char buf[2] = {argv[1][1], '\0'};
-			print(STDERR_FILENO, error_prefix(), P_RESET);
-			print(STDERR_FILENO, ft_strjoin_sep(": getopts: -", buf, ": invalid option\n", J_FREE_NONE), P_FREE_JOIN);
-			print(STDERR_FILENO, "getopts: usage: getopts optstring name [arg ...]\n", P_PRINT);
+		int first = 1;
+		if (argc > 1 && !strcmp(argv[1], "--")) first = 2;
+		else if (argc > 1 && argv[1][0] == '-' && argv[1][1]) {
+			error_print("getopts: -%c: invalid option", argv[1][1]);
+			dprintf(STDERR_FILENO, "getopts: usage: getopts optstring name [arg ...]\n");
 			shell.builtin_failed = 1;
 			return (2);
 		}
 
-		// Validate argument count
-		if (argc < opt_offset + 2) {
-			print(STDERR_FILENO, "getopts: usage: getopts optstring name [arg ...]\n", P_RESET_PRINT);
+		if (argc - first < 2) {
+			dprintf(STDERR_FILENO, "getopts: usage: getopts optstring name [arg ...]\n");
 			shell.builtin_failed = 1;
 			return (2);
 		}
 
-		optstring = argv[opt_offset];
-		varname = argv[opt_offset + 1];
+		const char	*optstring = argv[first];
+		const char	*name = argv[first + 1];
+		int			special_error = (optstring[0] == ':');
+		int			opterr = (special_error) ? 0 : g_opterr;
+		if (special_error) optstring++;
 
-		// Determine which args to parse
-		if (argc > opt_offset + 2) {
-			args_to_parse = &argv[opt_offset + 2];
-			args_count = argc - (opt_offset + 2);
-		} else {
-			args_to_parse = shell.env->argv;
-			args_count = shell.env->argc;
-		}
+		// Sin OPTIND (unset o una local recién declarada) se empieza de nuevo
+		const char *current = variable_scalar_get(shell.env, "OPTIND");
+		if (!current || !*current) g_optind = 0;
 
-		// Silent mode if optstring starts with ':' or OPTERR == 0
-		if (optstring[0] == ':') optstring += silent_mode = 1;
-		if (!silent_mode) {
-			char *opterr_str = variable_scalar_get(shell.env, "OPTERR");
-			if (opterr_str && atoi(opterr_str) == 0) silent_mode = 1;
-		}
+		// Los argumentos de después del nombre, o si no hay, los posicionales. En los dos casos
+		// el primero es $0, que es el que sale en los avisos
+		int		count = argc - first - 2;
+		char	**params = (count) ? argv + first + 2 : shell.env->argv;
+		if (!count) count = shell.env->argc;
 
-		// Get current OPTIND
-		char *optind_str = variable_scalar_get(shell.env, "OPTIND");
-		optind = optind_str ? atoi(optind_str) : 1;
+		char **list = calloc(count + 2, sizeof(char *));
+		if (!list) return (exit_error(E_NO_MEMORY, 1, "getopts", NULL, EE_FREE_NONE, EE_RETURN), 1);
+		list[0] = (char *)shell.env->argv0;
+		for (int i = 0; i < count; ++i) list[i + 1] = params[i];
 
-		// Check if we're done parsing
-		if (optind > args_count) {
-			shell.env->optpos = 1;
-			update_variable(varname, "?");
-			variable_unset(shell.env, "OPTARG", 1);
+		const char	*optarg = NULL;
+		char		optopt = '?';
+		int			ret = next_option(count + 1, list, optstring, opterr, &optarg, &optopt);
+		free(list);
+
+		char number[32];
+		snprintf(number, sizeof(number), "%d", g_optind);
+		g_binding = 1;
+		variable_scalar_set(shell.env, "OPTIND", number, 0, VAR_NONE, 0);
+		g_binding = 0;
+		shell.error = 0;
+
+		if (ret == -1) {
+			variable_unset(shell.env, "OPTARG", 0);
+			bind_name(name, "?");
 			return (1);
 		}
 
-		// Get current argument
-		const char *current_arg = args_to_parse[optind - 1];
+		char letter[2] = {optopt, '\0'};
 
-		// Must start with '-' and not be just '-'
-		if (current_arg[0] != '-' || current_arg[1] == '\0') {
-			shell.env->optpos = 1;
-			update_variable(varname, "?");
-			variable_unset(shell.env, "OPTARG", 1);
-			return (1);
+		// Una opción no válida, o una a la que le falta el argumento
+		if (ret == '?' || ret == ':') {
+			int missing = (optarg != NULL);
+			if (special_error) {
+				ret = bind_name(name, (missing) ? ":" : "?");
+				bind_optarg(letter);
+			} else {
+				ret = bind_name(name, "?");
+				variable_unset(shell.env, "OPTARG", 0);
+			}
+			return (ret);
 		}
 
-		// Handle "--" in arguments to parse
-		if (current_arg[1] == '-' && current_arg[2] == '\0') {
-			shell.env->optpos = 1;
-			update_optind(optind + 1);
-			update_variable(varname, "?");
-			variable_unset(shell.env, "OPTARG", 1);
-			return (1);
-		}
-
-		// Get current option
-		char opt = current_arg[shell.env->optpos];
-		char *opt_ptr = strchr(optstring, opt);
-
-		// Option not found or is ':'
-		if (!opt_ptr || opt == ':') {
-			invalid(opt, silent_mode, varname);
-
-			// Move to next character
-			shell.env->optpos++;
-			if (current_arg[shell.env->optpos] == '\0') {
-				optind++;
-				shell.env->optpos = 1;
-			}
-
-			update_optind(optind);
-			return (0);
-		}
-
-		if (opt_ptr[1] == ':') {
-			// Requires argument
-			const char *arg = NULL;
-			if (current_arg[shell.env->optpos + 1] != '\0') {
-				// Argument in current arg (-aVALUE)
-				arg = &current_arg[shell.env->optpos + 1];
-				optind++;
-			} else if (optind < args_count) {
-				// Argument in next arg (-a VALUE)
-				arg = args_to_parse[optind];
-				optind += 2;
-			}
-
-			if (!arg) {
-				missing_argument(opt, varname, silent_mode, optind);
-				return (0);
-			}
-
-			shell.env->optpos = 1;
-			update_variable("OPTARG", arg);
-		} else {
-			// Doesn't require argument
-			shell.env->optpos++;
-			if (current_arg[shell.env->optpos] == '\0') {
-				optind++;
-				shell.env->optpos = 1;
-			}
-		}
-
-		// Store option in variable
-		char opt_str[2] = {opt, '\0'};
-		update_variable(varname, opt_str);
-		update_optind(optind);
-
-		return (0);
+		bind_optarg(optarg);
+		letter[0] = (char)ret;
+		return (bind_name(name, letter));
 	}
 
 #pragma endregion

@@ -290,28 +290,35 @@
 		return (tolower((unsigned char)c) - 'a' + 10);
 	}
 
-	// Un código Unicode en UTF-8
+	// Un código en UTF-8 como u32toutf8 de bash: hasta seis bytes, y nada por encima de 0x7FFFFFFF
 	static size_t utf8_encode(unsigned long code, char *out) {
-		if (code < 0x80)	{ out[0] = (char)code; return (1); }
-		if (code < 0x800)	{ out[0] = (char)(0xC0 | (code >> 6)); out[1] = (char)(0x80 | (code & 0x3F)); return (2); }
-		if (code < 0x10000) {
-			out[0] = (char)(0xE0 | (code >> 12));
-			out[1] = (char)(0x80 | ((code >> 6) & 0x3F));
-			out[2] = (char)(0x80 | (code & 0x3F));
-			return (3);
+		size_t len = 0;
+
+		if		(code < 0x80)		{ out[0] = (char)code; return (1); }
+		else if (code < 0x800)		len = 2;
+		else if (code < 0x10000)	len = 3;
+		else if (code < 0x200000)	len = 4;
+		else if (code < 0x4000000)	len = 5;
+		else if (code < 0x80000000)	len = 6;
+		else						return (0);
+
+		static const unsigned char lead[7] = {0, 0, 0xC0, 0xE0, 0xF0, 0xF8, 0xFC};
+		for (size_t i = len - 1; i > 0; --i) {
+			out[i] = (char)(0x80 | (code & 0x3F));
+			code >>= 6;
 		}
-		out[0] = (char)(0xF0 | ((code >> 18) & 0x07));
-		out[1] = (char)(0x80 | ((code >> 12) & 0x3F));
-		out[2] = (char)(0x80 | ((code >> 6) & 0x3F));
-		out[3] = (char)(0x80 | (code & 0x3F));
-		return (4);
+		out[0] = (char)(lead[len] | code);
+
+		return (len);
 	}
 
 	// Como tescape de bash: text apunta detrás de la barra. Deja en out los bytes que salen y
 	// devuelve cuántos caracteres de text se consumen; 0 si la barra sale tal cual y el carácter
-	// siguiente se trata como uno normal. in_argument es %b: \0 lleva hasta tres octales más,
-	// \', \" y \? se quedan con la barra, y \c (stop) corta toda la salida
-	static size_t escape(const char *text, char *out, size_t *out_len, int in_argument, int *stop) {
+	// siguiente se trata como uno normal. En %b y en echo (ESCAPE_ARGUMENT y ESCAPE_ECHO), \0
+	// lleva hasta tres octales más, \', \" y \? se quedan con la barra y \c (stop) corta toda la
+	// salida. echo, como ansicstr, deja \x y \u sin dígitos tal cual y sin avisar
+	size_t ansic_escape(const char *text, char *out, size_t *out_len, t_escape_mode mode, int *stop) {
+		int			in_argument = (mode != ESCAPE_FORMAT);
 		const char	*p = text;
 		char		c = *p++;
 
@@ -328,6 +335,11 @@
 			case 'v':	*out = '\v';	break;
 			case '\\':	*out = '\\';	break;
 			case '0': case '1': case '2': case '3': case '4': case '5': case '6': case '7': {
+				// En echo solo \0nnn es octal
+				if (mode == ESCAPE_ECHO && c != '0') {
+					*out = '\\';
+					return (0);
+				}
 				int value = c - '0';
 				int more = 2 + (value == 0 && in_argument);
 				for (; *p >= '0' && *p <= '7' && more--; ++p) value = value * 8 + (*p - '0');
@@ -338,7 +350,7 @@
 				int value = 0, more = 2;
 				for (; isxdigit((unsigned char)*p) && more--; ++p) value = value * 16 + hex_value(*p);
 				if (p == text + 1) {
-					error_print("printf: missing hex digit for \\x");
+					if (mode != ESCAPE_ECHO) error_print("printf: missing hex digit for \\x");
 					*out = '\\';
 					return (0);
 				}
@@ -351,11 +363,10 @@
 				int				more = (c == 'u') ? 4 : 8;
 				for (; isxdigit((unsigned char)*p) && more--; ++p) value = value * 16 + hex_value(*p);
 				if (p == text + 1) {
-					error_print("printf: missing unicode digit for \\%c", c);
+					if (mode != ESCAPE_ECHO) error_print("printf: missing unicode digit for \\%c", c);
 					*out = '\\';
 					return (0);
 				}
-				if (value > 0x10FFFF) value = 0xFFFD;
 				*out_len = utf8_encode(value, out);
 				break;
 			}
@@ -394,7 +405,7 @@
 			char	bytes[8];
 			size_t	len = 0;
 			i++;
-			i += escape(arg + i, bytes, &len, 1, stop);
+			i += ansic_escape(arg + i, bytes, &len, ESCAPE_ARGUMENT, stop);
 			if (*stop) return;
 			text_append(out, bytes, len);
 		}
@@ -818,7 +829,7 @@
 				char	bytes[8];
 				size_t	len = 0;
 				int		stop = 0;
-				fmt += escape(fmt + 1, bytes, &len, 0, &stop);
+				fmt += ansic_escape(fmt + 1, bytes, &len, ESCAPE_FORMAT, &stop);
 				output(p, bytes, len);
 				continue;
 			}

@@ -153,12 +153,8 @@
 		int count = 0;
 		t_function **functions = functions_sorted(&count);
 
-		for (int i = 0; i < count; ++i) {
-			if (!functions[i]->exported) continue;
-			char *text = function_text(functions[i]->name, functions[i]->body);
-			printf("%s\ndeclare -fx %s\n", (text) ? text : "", functions[i]->name);
-			free(text);
-		}
+		for (int i = 0; i < count; ++i)
+			if (functions[i]->exported) function_print(functions[i], 1);
 		free(functions);
 	}
 
@@ -185,7 +181,7 @@
 		if (!result->argc) {
 			if (has_option(result, 'f', 0))	export_functions_print();
 			else							variable_print(shell.env, VAR_EXPORTED, SORT_NORMAL, 0, 1);
-			return (free_options(result), 0);
+			return (free_options(result), builtin_write_check("export", 0));
 		}
 
 		print(STDERR_FILENO, NULL, P_RESET);

@@ -397,32 +397,26 @@
 
 #pragma region "Functions"
 
-	// declare -f escribe las funciones enteras y -F solo sus nombres. Con -x, solo las
-	// exportadas. Sin nombres, todas por orden; un nombre que no existe devuelve 1 sin avisar
-	static void print_function(const t_function *function, int names_only, int with_names) {
-		const char *flags = (function->exported) ? "-fx" : "-f";
-
-		if (names_only) {
-			if (with_names)	printf("%s\n", function->name);
-			else			printf("declare %s %s\n", flags, function->name);
-			return;
-		}
-
-		char *text = function_text(function->name, function->body);
-		printf("%s\n", (text) ? text : "");
-		free(text);
-		if (function->exported) printf("declare %s %s\n", flags, function->name);
-	}
-
+	// Como declare_internal de bash con -f o -F. Sin nombres, lista las funciones (enteras, o con
+	// -F solo la línea de declare), filtradas por -r y -x. Con nombres: -p escribe como el listado,
+	// -r, -x, +r y +x cambian los atributos, y si no, se escribe solo la definición o, con -F, el nombre.
+	// Un nombre que no existe devuelve 1 sin avisar
 	static int declare_functions(t_parse_result *result) {
-		int names_only = has_option(result, 'F', 0);
-		int exported_only = has_option(result, 'x', 0);
+		int names_only		= has_option(result, 'F', 0);
+		int print_mode		= has_option(result, 'p', 0);
+		int set_readonly	= has_option(result, 'r', 0);
+		int set_export		= has_option(result, 'x', 0);
+		int unset_readonly	= has_option(result, 'r', 1);
+		int unset_export	= has_option(result, 'x', 1);
 
 		if (!result->argc) {
 			int count = 0;
 			t_function **functions = functions_sorted(&count);
-			for (int i = 0; i < count; ++i)
-				if (!exported_only || functions[i]->exported) print_function(functions[i], names_only, 0);
+			for (int i = 0; i < count; ++i) {
+				if (set_readonly && !functions[i]->readonly) continue;
+				if (set_export && !functions[i]->exported) continue;
+				function_print(functions[i], !names_only);
+			}
 			free(functions);
 			return (0);
 		}
@@ -430,8 +424,25 @@
 		int ret = 0;
 		for (int i = 0; i < result->argc; ++i) {
 			t_function *function = function_find(result->argv[i]);
-			if (!function)	ret = 1;
-			else			print_function(function, names_only, 1);
+			if (!function) {
+				ret = 1;
+				continue;
+			}
+
+			if (function->readonly && unset_readonly) {
+				error_print("declare: %s: readonly function", function->name);
+				ret = 1;
+			} else if (print_mode)			function_print(function, !names_only);
+			else if (set_readonly || set_export || unset_readonly || unset_export) {
+				if (set_readonly)	function->readonly = 1;
+				if (set_export)		function->exported = 1;
+				if (unset_export)	function->exported = 0;
+			} else if (names_only)			printf("%s\n", function->name);
+			else {
+				char *text = function_text(function->name, function->body);
+				printf("%s\n", (text) ? text : "");
+				free(text);
+			}
 		}
 		return (ret);
 	}
@@ -458,8 +469,11 @@
 		if (find_long_option(result, "version") && !strcmp(argv[0], "typeset"))	return (free_options(result), version_typeset());
 		if (find_long_option(result, "version"))								return (free_options(result), version());
 
+		// Como bash, un fallo al escribir el listado de funciones se avisa pero no cuenta
 		if (has_option(result, 'f', 0) || has_option(result, 'F', 0)) {
 			int ret = declare_functions(result);
+			if (result->argc)	ret = builtin_write_check(argv[0], ret);
+			else				builtin_write_check(argv[0], ret);
 			return (free_options(result), ret);
 		}
 
@@ -467,14 +481,20 @@
 		int local = (shell.env->sourced == SRC_FUNCTION && !has_option(result, 'g', 0));
 		int ret = 0;
 
-		if (has_option(result, 'p', 0))				ret = declare_print(result, argv[0], 0);
-		else if (!result->argc && (attributes(result, 0) || attributes(result, 1)))	ret = declare_print(result, argv[0], 0);
+		if (has_option(result, 'p', 0))				ret = builtin_write_check(argv[0], declare_print(result, argv[0], 0));
+		else if (!result->argc && (attributes(result, 0) || attributes(result, 1)))	ret = builtin_write_check(argv[0], declare_print(result, argv[0], 0));
 		else if (!result->argc) {
 			variable_print(shell.env, VAR_NONE, SORT_NORMAL, 0, 0);
 			int count = 0;
 			t_function **functions = functions_sorted(&count);
-			for (int i = 0; i < count; ++i) print_function(functions[i], 0, 0);
+			// Sin opciones, como bash, solo las definiciones, sin los atributos
+			for (int i = 0; i < count; ++i) {
+				char *text = function_text(functions[i]->name, functions[i]->body);
+				printf("%s\n", (text) ? text : "");
+				free(text);
+			}
 			free(functions);
+			ret = builtin_write_check(argv[0], 0);
 		}
 		else ret = declare_names(result, argv[0], local);
 

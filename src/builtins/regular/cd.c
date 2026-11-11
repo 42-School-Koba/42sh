@@ -3,6 +3,9 @@
 	#include "internal/shell.h"
 	#include "utils/utils.h"
 	#include "utils/getopt.h"
+	#include "expansion/expansion.h"
+
+	#include <sys/stat.h>
 
 #pragma endregion
 
@@ -103,144 +106,247 @@
 
 #pragma endregion
 
-#pragma region "Change Dir"
+#pragma region "Paths"
 
-	static int change_dir(t_parse_result *result, char *final_path, int show_path) {
-		if (!final_path) return (1);
+	// El valor de una variable, o NULL si no existe o no tiene valor (declarada sin asignar),
+	// como get_string_value de bash: HOME= es un directorio vacío, pero sin valor no hay HOME
+	static const char *string_value(const char *name) {
+		t_var *var = variable_get(shell.env, name, 1);
+		shell.error = 0;
+		if (!var || (var->flags & (VAR_ARRAY | VAR_ASSOCIATIVE))) return (variable_scalar_get(shell.env, name));
+		return (var->data.scalar);
+	}
 
-		char *path = ft_strdup(final_path);
-		if (!path) return (shell.error = E_NO_MEMORY, 1);
+	static int is_directory_path(const char *path) {
+		struct stat info;
 
-		int physical = 0;
+		return (!stat(path, &info) && S_ISDIR(info.st_mode));
+	}
 
-		if (shell.options.cdspell && shell.mode == MD_INTERACTIVE) {
-			char *corrected = correct_path(final_path);
-			if (!corrected) {
-				if (shell.error == E_NO_MEMORY) {
-					free(path);
-					return (shell.error = E_NO_MEMORY, 1);
+	// Como sh_canonpath de bash con PATH_CHECKDOTDOT y PATH_CHECKEXISTS: quita los «.» y los «..»
+	// sin seguir los enlaces y comprueba que cada trozo recorrido es un directorio. Un «//» inicial
+	// se conserva, pero no tres barras. NULL si algún trozo no existe o no es un directorio
+	static char *canonical_path(const char *path) {
+		char *result = ft_strdup(path);
+		if (!result) return (NULL);
+
+		int rooted = (path[0] == '/');
+		int double_slash = (rooted && path[1] == '/' && path[2] != '/');
+		char *base = result + rooted + double_slash;
+		char *p = base, *q = base, *dotdot = base;
+
+		while (*p) {
+			if (*p == '/') p++;
+			else if (p[0] == '.' && (p[1] == '/' || !p[1])) p++;
+			else if (p[0] == '.' && p[1] == '.' && (p[2] == '/' || !p[2])) {
+				p += 2;
+				if (q > dotdot) {
+					char saved = *q;
+					*q = '\0';
+					if (!is_directory_path(result)) return (free(result), NULL);
+					*q = saved;
+					while (--q > dotdot && *q != '/') ;
+				} else if (!rooted) {
+					if (q != base) *q++ = '/';
+					*q++ = '.';
+					*q++ = '.';
+					dotdot = q;
 				}
 			} else {
-				free(path);
-				path = corrected;
-				show_path = 1;
+				if (q != base) *q++ = '/';
+				while (*p && *p != '/') *q++ = *p++;
+				char saved = *q;
+				*q = '\0';
+				if (!is_directory_path(result)) return (free(result), NULL);
+				*q = saved;
 			}
 		}
 
-		if ((shell.options.physical && !result->options)  || has_option(result, 'P', 0)) {
-			char *tmp = realpath(path, NULL);
-			free(path);
-			path = tmp;
-			physical = 1;
-		} else {
-			char *tmp = resolve_path(path);
-			free(path);
-			path = tmp;
-		}
+		if (q == result) *q++ = (rooted) ? '/' : '.';
+		*q = '\0';
 
-		if (!path) return (shell.error = E_NO_MEMORY, 1);
+		return (result);
+	}
 
-		if (access(path, X_OK) == -1 || !is_directory(path) || chdir(path)) {
-			free(path);
-			return (shell.error = E_DIRS_NOT_FOUND, 1);
-		}
+	// DIR unido a BASE con una barra, como sh_makepath. Una BASE vacía es «.»
+	static char *join_path(const char *base, const char *dir) {
+		if (!base || !*base) base = ".";
 
-		char *new_cwd = NULL;
-		if (physical) {
-			new_cwd = getcwd(NULL, 0);
-			if (!new_cwd) {
-				if (((shell.options.physical && !result->options) || has_option(result, 'P', 0)) && has_option(result, 'e', 0)) {
-					free(path);
-					return (1);
-				}
-				new_cwd = path;
-				path = NULL;
-			} else {
-				free(path);
-				path = NULL;
-			}
-		} else {
-			new_cwd = path;
-			path = NULL;
-		}
+		size_t len = ft_strlen(base);
+		const char *separator = (len && base[len - 1] == '/') ? "" : "/";
 
-		int ret = 0;
+		return (ft_strjoin_sep(base, separator, dir, J_FREE_NONE));
+	}
 
-		// Update OLDPWD
-		char ret_var = variable_scalar_set(shell.env, "OLDPWD", shell.dirs.cwd, 0, VAR_NONE, 0);
-		if (ret_var) {
-			if (shell.error == E_VAR_IDENTIFIER)	exit_error(E_VAR_IDENTIFIER, 1, (char *)result->name, ": OLDPWD",  EE_FREE_NONE, EE_RETURN);
-			if (shell.error == E_VAR_READONLY)		exit_error(E_VAR_READONLY,   1, (char *)result->name, ": OLDPWD",  EE_FREE_NONE, EE_RETURN);
-			ret = 1;
-		}
-
-		// Update shell state
-		free(shell.dirs.cwd);
-		shell.dirs.cwd = new_cwd;
-
-		// Update PWD
-		ret_var = variable_scalar_set(shell.env, "PWD", shell.dirs.cwd, 0, VAR_NONE, 0);
-		if (ret_var) {
-			if (shell.error == E_VAR_IDENTIFIER)	exit_error(E_VAR_IDENTIFIER, 1, (char *)result->name, ": PWD",  EE_FREE_NONE, EE_RETURN);
-			if (shell.error == E_VAR_READONLY)		exit_error(E_VAR_READONLY,   1, (char *)result->name, ": PWD",  EE_FREE_NONE, EE_RETURN);
-			ret = 1;
-		}
-
-		// Print path (only if OLDPWD or CDPATH or )
-		if (show_path) print(STDOUT_FILENO, ft_strjoin(shell.dirs.cwd, "\n", J_FREE_NONE), P_FREE_RESET_PRINT);
-
-		return (ret);
+	// La ruta absoluta de DIR a partir del directorio lógico, como make_absolute
+	static char *absolute_path(const char *dir) {
+		if (dir[0] == '/' || !shell.dirs.cwd) return (ft_strdup(dir));
+		return (join_path(shell.dirs.cwd, dir));
 	}
 
 #pragma endregion
 
-#pragma region "CDPATH"
+#pragma region "Change Dir"
 
-	char *cdpath(char *path) {
-		char *cdpath = variable_scalar_get(shell.env, "CDPATH");
-		if (!cdpath) return (NULL);
-
-		char *start = cdpath;
-		char *end;
-
-		while (1) {
-			end = strchr(start, ':');
-			size_t len = (end) ? (size_t)(end - start) : ft_strlen(start);
-
-			char *token;
-			if (!len)	token = ft_strdup(".");
-			else		token = ft_strndup(start, len);
-			if (!token) return (shell.error = E_NO_MEMORY, NULL);
-
-			char *check_path = ft_strjoin_sep(token, "/", path, J_FREE_NONE);
-			free(token);
-			if (!check_path) return (shell.error = E_NO_MEMORY, NULL);
-
-			char *absolute_path = resolve_path(check_path);
-			free(check_path);
-			if (!absolute_path) {
-				if (shell.error == E_NO_MEMORY) return (NULL);
-				if (!end) break;
-				start = end + 1;
-				continue;
+	// Fija el directorio lógico. Si no se pudo canonizar, pregunta antes a getcwd, como resetpwd
+	static void set_working_directory(char *target, int ask_getcwd) {
+		if (ask_getcwd) {
+			char *cwd = get_cwd("cd");
+			if (cwd) {
+				free(target);
+				target = cwd;
 			}
-
-			if (access(absolute_path, X_OK) == -1 || !is_directory(absolute_path)) {
-				free(absolute_path);
-				if (!end) break;
-				start = end + 1;
-				continue;
-			}
-
-			return (absolute_path);
 		}
 
-		return (NULL);
+		free(shell.dirs.cwd);
+		shell.dirs.cwd = target;
+	}
+
+	// Como change_to_directory de bash: 1 si cambia de directorio, 0 con errno si no.
+	// En modo lógico se entra en la ruta canonizada y, si falla, en la que escribió el usuario
+	static int change_to_directory(const char *dir, int physical) {
+		if (!shell.dirs.cwd) shell.dirs.cwd = get_cwd("chdir");
+
+		char *absolute = absolute_path(dir);
+		if (!absolute) return (errno = ENOMEM, 0);
+
+		char *target = (physical) ? physical_path(absolute) : canonical_path(absolute);
+		int canon_failed = 0;
+
+		if (target && *target) free(absolute);
+		else {
+			free(target);
+			target = absolute;
+			canon_failed = 1;
+		}
+
+		if (!chdir((physical) ? dir : target)) {
+			set_working_directory(target, canon_failed);
+			return (1);
+		}
+
+		if (physical) return (free(target), 0);
+
+		int error = errno;
+		if (!chdir(dir)) {
+			set_working_directory(target, 1);
+			return (1);
+		}
+
+		free(target);
+		errno = error;
+		return (0);
+	}
+
+	// Un fallo al asignar PWD u OLDPWD se avisa como en cualquier asignación, sin el nombre del builtin
+	static int bind_variable(const char *name, const char *value) {
+		// Sin valor (PWD sin definir), la variable queda declarada y vacía, como en bash
+		t_var *var = (value) ? NULL : variable_get(shell.env, name, 1);
+		shell.error = 0;
+		if (var && !(var->flags & (VAR_READONLY | VAR_ARRAY | VAR_ASSOCIATIVE))) {
+			free(var->data.scalar);
+			var->data.scalar = NULL;
+			return (0);
+		}
+
+		if (!variable_scalar_set(shell.env, name, value, 0, VAR_NONE, 0)) return (0);
+
+		if (shell.error == E_VAR_READONLY) error_print("%s: readonly variable", name);
+		return (1);
+	}
+
+	// Como bindpwd de bash: OLDPWD toma el valor de $PWD y PWD el del directorio nuevo. Con -P,
+	// PWD es la ruta física; con -e, no poder averiguarla es un error
+	static int bind_pwd(int physical, int eflag, int write_failed) {
+		int ret = (write_failed) ? 1 : 0;
+		int canon_failed = 0;
+		char *resolved = NULL;
+
+		if (shell.dirs.cwd && physical) {
+			resolved = physical_path(shell.dirs.cwd);
+			if (!resolved) canon_failed = 1;
+		} else if (!shell.dirs.cwd) {
+			shell.dirs.cwd = get_cwd("cd");
+			if (!shell.dirs.cwd) canon_failed = 1;
+		}
+
+		char *old_pwd = (char *)string_value("PWD");
+		if (old_pwd) old_pwd = ft_strdup(old_pwd);
+		if (bind_variable("OLDPWD", old_pwd)) ret = 1;
+		free(old_pwd);
+
+		const char *dirname = (resolved) ? resolved : shell.dirs.cwd;
+		if (bind_variable("PWD", (dirname) ? dirname : "")) ret = 1;
+		free(resolved);
+
+		if (canon_failed && eflag) ret = 1;
+
+		return (ret);
+	}
+
+	// Escribe el directorio, como el printf de cd. 1 si falla la escritura
+	static int print_directory(const char *dir) {
+		if (!print(STDOUT_FILENO, ft_strjoin(dir, "\n", J_FREE_NONE), P_FREE_RESET_PRINT)) return (0);
+
+		error_print("cd: write error: %s", strerror(errno));
+		return (1);
 	}
 
 #pragma endregion
 
 #pragma region "Cd"
+
+	// Como absolute_pathname de bash: empieza por «/», o es «.», «..», «./...» o «../...»
+	static int absolute_pathname(const char *path) {
+		if (path[0] == '/') return (1);
+		if (path[0] == '.' && (!path[1] || path[1] == '/')) return (1);
+		if (path[0] == '.' && path[1] == '.' && (!path[2] || path[2] == '/')) return (1);
+		return (0);
+	}
+
+	// Busca DIR en CDPATH. Un elemento vacío es el directorio actual y entonces no se escribe nada.
+	// Devuelve 1 si ha cambiado de directorio
+	static int try_cdpath(const char *cdpath, const char *dir, int physical, int *write_failed) {
+		const char *start = cdpath;
+
+		while (1) {
+			const char *end = strchr(start, ':');
+			size_t len = (end) ? (size_t)(end - start) : ft_strlen(start);
+
+			char *element = ft_strndup(start, len);
+			if (!element) return (0);
+
+			if (element[0] == '~') {
+				size_t prefix = strcspn(element + 1, "/");
+				char *home = tilde_value(element + 1, prefix);
+				if (home) {
+					char *expanded = ft_strjoin(home, element + 1 + prefix, J_FREE_NONE);
+					free(home);
+					if (expanded) {
+						free(element);
+						element = expanded;
+					}
+				}
+			}
+
+			int printable = (element[0] != '\0');
+			char *candidate = join_path(element, dir);
+			free(element);
+			if (!candidate) return (0);
+
+			if (change_to_directory(candidate, physical)) {
+				if (printable) *write_failed = print_directory((physical) ? candidate : shell.dirs.cwd);
+				free(candidate);
+				return (1);
+			}
+			free(candidate);
+
+			if (!end) break;
+			start = end + 1;
+		}
+
+		return (0);
+	}
 
 	int bt_cd(int argc, char **argv) {
 		t_long_option long_opts[] = {
@@ -255,150 +361,84 @@
 		if (find_long_option(result, "help"))		return (free_options(result), bt_cd_help(HELP_NORMAL, 0));
 		if (find_long_option(result, "version"))	return (free_options(result), version());
 
+		// Manda la última de -L y -P
+		int physical = shell.options.physical;
+		int eflag = 0;
+		for (t_opt_value *option = result->options; option; option = option->next) {
+			if (option->opt == 'P') physical = 1;
+			if (option->opt == 'L') physical = 0;
+			if (option->opt == 'e') eflag = 1;
+		}
+		if (!physical) eflag = 0;
 
-		int ret = 0;
-		int no_cdpath = 0;
-		int show_path = 0;
-		char *path = NULL;
+		const char *name = result->name;
+		const char *dir = NULL;
+		int print_path = 0;
+		int write_failed = 0;
 
-		// Get initial path
-		if (result->argc > 1) {
-			exit_error(E_DIRS_ARGS, 1, (char *)result->name, NULL, EE_FREE_NONE, EE_RETURN);
+		if (!result->argc) {
+			dir = string_value("HOME");
+			if (!dir) {
+				error_print("%s: HOME not set", name);
+				return (free_options(result), 1);
+			}
+		} else if (result->argc > 1) {
+			error_print("%s: too many arguments", name);
 			return (free_options(result), 1);
-		} else if (!result->argc) {
-			path = variable_scalar_get(shell.env, "HOME");
-			no_cdpath = 1;
-			if (!path) {
-				exit_error(E_DIRS_HOME, 1, (char *)result->name, NULL, EE_FREE_NONE, EE_RETURN);
-				return (free_options(result), 1);
-			}
 		} else if (!strcmp(result->argv[0], "-")) {
-			path = variable_scalar_get(shell.env, "OLDPWD");
-			no_cdpath = show_path = 1;
-			if (!path) {
-				exit_error(E_DIRS_OLDPWD, 1, (char *)result->name, NULL, EE_FREE_NONE, EE_RETURN);
+			dir = string_value("OLDPWD");
+			if (!dir) {
+				error_print("%s: OLDPWD not set", name);
 				return (free_options(result), 1);
 			}
-		} else path = result->argv[0];
-
-		if (path[0] == '/' || !strcmp(path, ".") || !strcmp(path, "..") || !strncmp(path, "./", 2) || !strncmp(path, "../", 3)) no_cdpath = 1;
-
-		// Set final path
-		char *final_path = NULL;
-		if (no_cdpath) {
-			final_path = ft_strdup(path);
-			if (!final_path) {
-				shell.error = E_NO_MEMORY;
-				exit_error(E_NO_MEMORY, 1, (char *)result->name, NULL, EE_FREE_NONE, EE_RETURN);
-				return (free_options(result), 1);
-			}
+			print_path = 1;
 		} else {
-			final_path = cdpath(path);
-			if (!final_path) {
-				if (shell.error == E_NO_MEMORY) {
-					exit_error(E_NO_MEMORY, 1, (char *)result->name, NULL, EE_FREE_NONE, EE_RETURN);
-					return (free_options(result), 1);
-				}
-				final_path = ft_strdup(path);
-				if (!final_path) {
-					shell.error = E_NO_MEMORY;
-					exit_error(E_NO_MEMORY, 1, (char *)result->name, NULL, EE_FREE_NONE, EE_RETURN);
-					return (free_options(result), 1);
-				}
-
-			} else show_path = 1;
-		}
-
-		// Check vars
-		if (!no_cdpath && shell.options.cdable_vars) {
-			char *absolute_path = resolve_path(final_path);
-			if (!absolute_path) {
-				if (shell.error == E_NO_MEMORY) {
-					free(final_path);
-					exit_error(E_NO_MEMORY, 1, (char *)result->name, NULL, EE_FREE_NONE, EE_RETURN);
-					return (free_options(result), 1);
-				}
-			} else {
-				if (access(absolute_path, F_OK) == -1 || access(absolute_path, X_OK) == -1 || !is_directory(absolute_path)) {
-					char *var = variable_scalar_get(shell.env, final_path);
-					if (var) {
-						free(absolute_path);
-						absolute_path = resolve_path(var);
-						if (!absolute_path) {
-							if (shell.error == E_NO_MEMORY) {
-								free(final_path);
-								exit_error(E_NO_MEMORY, 1, (char *)result->name, NULL, EE_FREE_NONE, EE_RETURN);
-								return (free_options(result), 1);
-							}
-						} else {
-							if (access(absolute_path, X_OK) != -1 && is_directory(absolute_path)) {
-								free(final_path);
-								final_path = ft_strdup(var);
-								if (!final_path) {
-									shell.error = E_NO_MEMORY;
-									free(absolute_path);
-									exit_error(E_NO_MEMORY, 1, (char *)result->name, NULL, EE_FREE_NONE, EE_RETURN);
-									return (free_options(result), 1);
-								}
-								show_path = 1;
-							}
-						}
-					}
-				}
-				free(absolute_path);
+			dir = result->argv[0];
+			const char *cdpath = variable_scalar_get(shell.env, "CDPATH");
+			if (!absolute_pathname(dir) && cdpath && try_cdpath(cdpath, dir, physical, &write_failed)) {
+				int ret = bind_pwd(physical, eflag, write_failed);
+				return (free_options(result), ret);
 			}
 		}
 
-		// Change path
-		if (change_dir(result, final_path, show_path)) {
-			if (shell.error == E_NO_MEMORY)											exit_error(E_NO_MEMORY,       1, (char *)result->name, NULL,       EE_FREE_NONE, EE_RETURN);
-			if (shell.error == E_DIRS_NOT_FOUND) {
-				if		(access(path, F_OK) != -1 && !is_directory(path))		exit_error(E_DIRS_NOT_DIR,    1, (char *)result->name, final_path, EE_FREE_NONE, EE_RETURN);
-				else if (access(path, F_OK) != -1 && access(path, X_OK) == -1)	exit_error(E_DIRS_PERMISSION, 1, (char *)result->name, final_path, EE_FREE_NONE, EE_RETURN);
-				else if (access(path, F_OK) == -1)								exit_error(E_DIRS_NOT_FOUND,  1, (char *)result->name, final_path, EE_FREE_NONE, EE_RETURN);
-			}
-			ret = 1;
+		// El valor de HOME u OLDPWD puede cambiar al asignar las variables
+		char *target = ft_strdup(dir);
+		if (!target) return (free_options(result), exit_error(E_NO_MEMORY, 1, (char *)name, NULL, EE_FREE_NONE, EE_RETURN), 1);
+
+		int changed = change_to_directory(target, physical);
+		int error = errno;
+		if (changed && print_path) write_failed = print_directory(target);
+
+		// Ni con HOME ni con «cd -»: cdable_vars toma el argumento como el nombre de una variable
+		// con el directorio, y cdspell (solo en modo interactivo) busca un nombre parecido
+		int alternatives = (result->argc && !print_path);
+
+		if (!changed && alternatives && shell.options.cdable_vars) {
+			const char *value = variable_scalar_get(shell.env, target);
+			if (value && change_to_directory(value, physical)) {
+				changed = 1;
+				write_failed = print_directory(value);
+			} else if (value) error = errno;
 		}
 
-		free(final_path);
+		if (!changed && alternatives && shell.options.cdspell && shell.mode == MD_INTERACTIVE) {
+			char *corrected = correct_path(target);
+			if (corrected && change_to_directory(corrected, physical)) {
+				changed = 1;
+				write_failed = print_directory(corrected);
+			} else if (corrected) error = errno;
+			free(corrected);
+		}
+
+		if (!changed) {
+			error_print("%s: %s: %s", name, target, strerror(error));
+			free(target);
+			return (free_options(result), 1);
+		}
+
+		free(target);
+		int ret = bind_pwd(physical, eflag, write_failed);
 		return (free_options(result), ret);
 	}
 
 #pragma endregion
-
-#pragma region "Info"
-
-	// /home/dir/
-	// ├── real_dir/
-	// │	   ├── real_subdir/
-	// ├── symlink -> /home/dir/real_dir/real_subdir
-
-	// Inicialmente:
-	// - symlink apunta a /home/dir/real_dir/real_subdir.
-
-	// Caso 1: cd symlink
-	//   pwd: /home/dir/symlink
-
-	// Caso 2: cd symlink; cd -L ..    (o cd .. sin el -L)
-	//   pwd: /home/dir
-	//   (Usa el directorio lógico: trata symlink como parte del árbol lógico)
-
-	// Caso 3: cd symlink; cd -P ..
-	//   pwd: /home/dir/real_dir
-	//   (Usa el directorio físico real: ignora el enlace simbólico y sube desde real_subdir)
-	//	Si la opción [-e] se establece y el directorio del nivel inferior no se puede obtener, sale con un codigo diferente a 0 (1 probablemente)
-
-	// - Cambia al directorio anterior ($OLDPWD)
-
-	//	La variable CDPATH es como PATH, pero se usa para buscar rutas relativas desde esas ubicaciones en orden.
-	//	Si no se encuentra una ruta válida y la opción 'cdable_vars' está activada, se tratará el argumento como una variable
-	//	y si existe, se usará como ruta a seguir (siguiendo el mismo proceso de CDPATH y tal...)
-
-	//	En CDPATH como en PATH si se pone un ':' al principio, al final o dos seguidos entremedio se considera la ruta actual.
-	//	Esto también es válido con '.' como ruta.
-
-	//	Exit Status: returns 0 if the directory is changed, and if $PWD is set successfully when -P is used; non-zero otherwise.
-
-#pragma endregion
-
-// Variable dinámica.

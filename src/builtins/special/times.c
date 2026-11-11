@@ -118,7 +118,7 @@
 			print(STDOUT_FILENO, output, P_RESET_PRINT);
 		}
 
-		return (free_options(result), ret);
+		return (free_options(result), builtin_write_check("times", ret));
 	}
 
 #pragma endregion

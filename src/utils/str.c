@@ -457,6 +457,15 @@
 
 	#define PRINT_TOTAL_FD	3							//	Total of FDs to manage
 
+	// errno del último fallo al escribir en la salida estándar, para builtin_write_check
+	static int print_failure = 0;
+
+	int		print_take_failure(void) {
+		int failure = print_failure;
+		print_failure = 0;
+		return (failure);
+	}
+
 	int		print(int fd, const char *str, int mode) {
 		static char		*msg[PRINT_TOTAL_FD];			//	Pointer to the buffer storing content for each file descriptor
 		static size_t	len[1024];						//	Current size of the content stored for each file descriptor
@@ -522,7 +531,10 @@
 		//	Write the buffer if the mode indicates it
 		int ret = 0;
 		if (mode % 2 && msg[fd] && fd > 0) {
-			if (write_all(fd, msg[fd], len[fd])) ret = 1;
+			if (write_all(fd, msg[fd], len[fd])) {
+				if (fd == STDOUT_FILENO) print_failure = errno;
+				ret = 1;
+			}
 			free(msg[fd]);
 			msg[fd] = NULL;
 			len[fd] = 0;
@@ -549,99 +561,6 @@
 			data += written;
 			len -= (size_t)written;
 		}
-		return (0);
-	}
-
-#pragma endregion
-
-#pragma region "ANSI Escapes"
-
-	// Devuelve 1 si encuentra \c, que corta el texto ahí, como en echo -e
-	int		ansi_escapes(char *value) {
-		int i = 0;
-		int j = 0;
-
-		while (value[i]) {
-			if (value[i] == '\\' && value[i + 1]) {
-				i++;
-				if		(value[i] == 'a')						value[j++] = '\a';
-				else if (value[i] == 'b')						value[j++] = '\b';
-				else if (value[i] == 'c') {						value[j]   = '\0';		return (1); }
-				else if (value[i] == 'e' || value[i] == 'E')	value[j++] = '\033';
-				else if (value[i] == 'f')						value[j++] = '\f';
-				else if (value[i] == 'n')						value[j++] = '\n';
-				else if (value[i] == 'r')						value[j++] = '\r';
-				else if (value[i] == 't')						value[j++] = '\t';
-				else if (value[i] == 'v')						value[j++] = '\v';
-				else if (value[i] == '\\')						value[j++] = '\\';
-				else if (value[i] == '0' && value[i + 1] >= '0' && value[i + 1] <= '7') {
-					int octal = 0, count = 0;
-					i++;
-					while (count < 3 && value[i] >= '0' && value[i] <= '7') {
-						octal = octal * 8 + (value[i] - '0');
-						i++;
-						count++;
-					}
-					value[j++] = (char)octal;
-					i--;
-				}
-				else if (value[i] == 'x') {
-					int hex = 0, count = 0;
-					i++;
-					while (count < 2 && ((value[i] >= '0' && value[i] <= '9') ||
-						(value[i] >= 'a' && value[i] <= 'f') ||
-						(value[i] >= 'A' && value[i] <= 'F'))) {
-						if		(value[i] >= '0' && value[i] <= '9')	hex = hex * 16 + (value[i] - '0');
-						else if (value[i] >= 'a' && value[i] <= 'f')	hex = hex * 16 + (value[i] - 'a' + 10);
-						else											hex = hex * 16 + (value[i] - 'A' + 10);
-						i++;
-						count++;
-					}
-					value[j++] = (char)hex;
-					i--;
-				}
-				else if (value[i] == 'u' || value[i] == 'U') {
-					int max_digits = (value[i] == 'u') ? 4 : 8;
-					int unicode = 0, count = 0;
-					i++;
-					while (count < max_digits && ((value[i] >= '0' && value[i] <= '9') ||
-						(value[i] >= 'a' && value[i] <= 'f') ||
-						(value[i] >= 'A' && value[i] <= 'F'))) {
-						if		(value[i] >= '0' && value[i] <= '9')	unicode = unicode * 16 + (value[i] - '0');
-						else if (value[i] >= 'a' && value[i] <= 'f')	unicode = unicode * 16 + (value[i] - 'a' + 10);
-						else											unicode = unicode * 16 + (value[i] - 'A' + 10);
-						i++;
-						count++;
-					}
-					if (unicode < 0x80) value[j++] = (char)unicode;
-					else if (unicode < 0x800) {
-						value[j++] = 0xC0 | (unicode >> 6);
-						value[j++] = 0x80 | (unicode & 0x3F);
-					}
-					else if (unicode < 0x10000) {
-						value[j++] = 0xE0 | (unicode >> 12);
-						value[j++] = 0x80 | ((unicode >> 6) & 0x3F);
-						value[j++] = 0x80 | (unicode & 0x3F);
-					}
-					else {
-						value[j++] = 0xF0 | (unicode >> 18);
-						value[j++] = 0x80 | ((unicode >> 12) & 0x3F);
-						value[j++] = 0x80 | ((unicode >> 6) & 0x3F);
-						value[j++] = 0x80 | (unicode & 0x3F);
-					}
-					i--;
-				}
-				else {
-					value[j++] = '\\';
-					value[j++] = value[i];
-				}
-				i++;
-			}
-			else {
-				value[j++] = value[i++];
-			}
-		}
-		value[j] = '\0';
 		return (0);
 	}
 

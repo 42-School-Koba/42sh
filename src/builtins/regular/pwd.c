@@ -100,20 +100,33 @@
 		if (find_long_option(result, "version"))	return (free_options(result), version());
 
 
-		int ret = 0;
+		// Manda la última de -L y -P
+		int physical = shell.options.physical;
+		for (t_opt_value *option = result->options; option; option = option->next) {
+			if (option->opt == 'P') physical = 1;
+			if (option->opt == 'L') physical = 0;
+		}
+		free_options(result);
 
-		if (has_option(result, 'P', 0)) {
-			// Physical mode: Show real path (no symlinks)
-			char *cwd = get_cwd("cwd");
-			if (cwd)			print(STDOUT_FILENO, ft_strjoin(cwd, "\n", J_FREE_VAL_1), P_FREE_RESET_PRINT);
-			else				ret = 1;
-		} else {
-			// Logical mode (default)
-			if (shell.dirs.cwd)	print(STDOUT_FILENO, ft_strjoin(shell.dirs.cwd, "\n", J_FREE_NONE), P_FREE_RESET_PRINT);
-			else				ret = 1;
+		// Como pwd_builtin de bash: si la ruta física no se puede sacar del directorio lógico
+		// (el directorio se ha borrado o movido), se pregunta a getcwd y se toma como el nuevo
+		char *directory = NULL;
+		if (shell.dirs.cwd && physical) directory = physical_path(shell.dirs.cwd);
+		else if (shell.dirs.cwd) directory = ft_strdup(shell.dirs.cwd);
+
+		if (!directory) {
+			directory = get_cwd("pwd");
+			if (!directory) return (1);
+			free(shell.dirs.cwd);
+			shell.dirs.cwd = ft_strdup(directory);
 		}
 
-		return (free_options(result), ret);
+		if (print(STDOUT_FILENO, ft_strjoin(directory, "\n", J_FREE_VAL_1), P_FREE_RESET_PRINT)) {
+			error_print("pwd: write error: %s", strerror(errno));
+			return (1);
+		}
+
+		return (0);
 	}
 
 #pragma endregion

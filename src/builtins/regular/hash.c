@@ -3,6 +3,7 @@
 	#include "internal/shell.h"
 	#include "utils/utils.h"
 	#include "utils/getopt.h"
+	#include "executor/function.h"
 
 #pragma endregion
 
@@ -107,75 +108,74 @@
 		if (find_long_option(result, "version"))	return (free_options(result), version());
 
 
-		int ret = 0;
 		int clear		= has_option(result, 'r', 0);
-		int location	= has_option(result, 't', 0);
-		int pathname	= has_option(result, 'p', 0);
+		int targets		= has_option(result, 't', 0);
 		int delete		= has_option(result, 'd', 0);
 		int reusable	= has_option(result, 'l', 0);
+		const char *pathname = get_option_value(result, 'p', 0);
 
-		// hash -r sin nombres solo vacía la tabla, como en bash
+		// Como hash_builtin de bash: -t y -d necesitan nombres
+		if (!result->argc && (delete || targets)) {
+			error_print("hash: %s: option requires an argument", (delete) ? "-d" : "-t");
+			return (free_options(result), 1);
+		}
+
+		// Sin nombres se lista la tabla, salvo con -r, que solo la vacía
+		if (!result->argc && !clear) {
+			int printed = hash_print(NULL, reusable, 0);
+			int failed = (printed == -1);
+			if (printed == 1 && !reusable) failed = print(STDOUT_FILENO, "hash: hash table empty\n", P_RESET_PRINT);
+			free_options(result);
+			if (failed == 1) return (error_print("hash: write error: %s", strerror(errno)), 1);
+			return (0);
+		}
+
 		if (clear) hash_clear();
-		if (clear && !result->argc && !location && !pathname && !delete) return (free_options(result), 0);
 
-		if (location) {
-			if (!result->argc) {
-				print(STDERR_FILENO, ft_strjoin(error_prefix(), ": hash: -t: option requires an argument\n", J_FREE_NONE), P_FREE_RESET);
-				print(STDERR_FILENO, "hash: usage: hash [-lr] [-p pathname] [-dt] [name ...]\n",                       P_PRINT);
-				ret = 2;
-			} else {
-				for (int i = 0; i < result->argc; ++i) {
-					if (hash_print(result->argv[i], reusable, result->argc > 1)) {
-						ret = exit_error(E_HASH_NOT_FOUND, 1, "hash: ", result->argv[i], EE_FREE_NONE, EE_RETURN);
-					}
-				}
-			}
-			return (free_options(result), ret);
-		}
+		int ret = 0;
 
-		if (pathname) {
-			if (!result->argc) {
-				print(STDERR_FILENO, ft_strjoin(error_prefix(), ": hash: -p: option requires a name\n", J_FREE_NONE), P_FREE_RESET);
-				print(STDERR_FILENO, "hash: usage: hash [-lr] [-p pathname] [-dt] [name ...]\n",                  P_PRINT);
-				ret = 2;
-			} else {
-				const char *path = get_option_value(result, 'p', 0);
-				for (int i = 0; i < result->argc; ++i) {
-					if (hash_add_path(result->argv[i], path)) {
-						if (shell.error == E_NO_MEMORY) {
-							ret = exit_error(E_NO_MEMORY, 1, "hash", NULL, EE_FREE_NONE, EE_RETURN);
-							break;
-						}
-					}
-				}
-			}
-			return (free_options(result), ret);
-		} else if (delete) {
-			if (!result->argc) {
-				print(STDERR_FILENO, ft_strjoin(error_prefix(), ": hash: -d: option requires an argument\n", J_FREE_NONE), P_FREE_RESET);
-				print(STDERR_FILENO, "hash: usage: hash [-lr] [-p pathname] [-dt] [name ...]\n",                       P_PRINT);
-				ret = 2;
-			} else {
-				for (int i = 0; i < result->argc; ++i) {
-					if (hash_delete(result->argv[i])) {
-						ret = exit_error(E_HASH_NOT_FOUND, 1, "hash: ", result->argv[i], EE_FREE_NONE, EE_RETURN);
-					}
-				}
-			}
-			return (free_options(result), ret);
-		}
-
-		if (!result->argc) {
-			// Como bash, el aviso va a la salida estándar y no es un error
-			if (hash_print(NULL, reusable, 0)) print(STDOUT_FILENO, "hash: hash table empty\n", P_RESET_PRINT);
-		} else {
+		if (targets) {
 			for (int i = 0; i < result->argc; ++i) {
-				if (hash_add(result->argv[i])) {
+				if (hash_print(result->argv[i], reusable, result->argc > 1) == 1) {
+					error_print("hash: %s: not found", result->argv[i]);
+					ret = 1;
+				}
+			}
+			return (free_options(result), ret);
+		}
+
+		for (int i = 0; i < result->argc; ++i) {
+			const char *name = result->argv[i];
+
+			// Un nombre con barra no se busca ni se guarda
+			if (strchr(name, '/')) continue;
+
+			if (pathname) {
+				if (is_directory((char *)pathname)) {
+					error_print("hash: %s: %s", pathname, strerror(EISDIR));
+					ret = 1;
+				} else if (hash_add_path(name, pathname) && shell.error == E_NO_MEMORY) {
+					ret = exit_error(E_NO_MEMORY, 1, "hash", NULL, EE_FREE_NONE, EE_RETURN);
+					break;
+				}
+			} else if (delete) {
+				if (hash_delete(name) && hash_exists()) {
+					error_print("hash: %s: not found", name);
+					ret = 1;
+				}
+			} else {
+				// Las funciones y los builtins no se guardan, y no es un error
+				t_builtin *builtin = builtin_find(name);
+				if (function_find(name) || (builtin && !builtin->disabled)) continue;
+
+				hash_delete(name);
+				if (hash_add((char *)name)) {
 					if (shell.error == E_NO_MEMORY) {
 						ret = exit_error(E_NO_MEMORY, 1, "hash", NULL, EE_FREE_NONE, EE_RETURN);
 						break;
 					}
-					if (shell.error == E_HASH_NOT_FOUND) ret = exit_error(E_HASH_NOT_FOUND, 1, "hash: ", result->argv[i], EE_FREE_NONE, EE_RETURN);
+					error_print("hash: %s: not found", name);
+					ret = 1;
 				}
 			}
 		}

@@ -148,7 +148,7 @@
 			}
 		}
 
-		return (free_options(result), ret);
+		return (free_options(result), builtin_write_check("dirs", ret));
 	}
 
 #pragma endregion

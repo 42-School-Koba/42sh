@@ -32,24 +32,24 @@
 		// Los parámetros posicionales y $0 los deja startup_parse, según los argumentos
 		shell.env = env;
 		shell.env->argv0 = argv[0];
-		shell.env->optpos = 1;
 		shell.env->sourced = 0;
 		shell.env->parent = NULL;
 
-		//	uid, euid
-		//	PS1, PS2
-		//	column, row
+		// PPID, UID, EUID y SECONDS se crean con las variables: antes hay que conocerlos
+		shell.pid = getpid();
+		shell.parent_pid = getppid();
+		shell.uid = getuid();
+		shell.euid = geteuid();
+		shell.started = seconds_since(0);
+		srand(shell.started);
+
 		builtin_initialize();
 		options_initialize();
 		shell.options.login_shell = shell.login_shell;
 		variable_initialize(shell.env, envp);
 		functions_import(envp);
 		shell.mode = MD_NO_INTERACTIVE;
-		shell.pid = getpid();
-		shell.parent_pid = getppid();
 		shell.subshell_level = 0;
-		shell.started = seconds_since(0);
-		srand(shell.started);
 		shell.dirs.cwd = get_cwd("shell-init");
 
 		prompt_initialize();

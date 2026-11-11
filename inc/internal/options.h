@@ -144,6 +144,8 @@
 	const char	*option_name(size_t index, int *type);
 	int		option_get_char(char c);
 	void	options_letters(char *out, size_t size);
+	size_t	options_names(int type, char *out, size_t size);
+	void	options_from_names(int type, const char *names);
 	int		option_print(const char *name, int type, int reusable, int suppress);
 	int		options_print(int type, int reusable, int suppress, int filter);
 	void	options_initialize();

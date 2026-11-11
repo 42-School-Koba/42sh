@@ -26,6 +26,7 @@
 	//	---------- DELETE ----------
 	int		hash_delete(const char *name);
 	void	hash_clear();
+	int		hash_exists();
 	//	---------- PRINT -----------
 	int		hash_print(char *name, int reusable, int print_name);
 

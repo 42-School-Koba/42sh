@@ -216,6 +216,8 @@
 				else					ret = exit_error(E_DIRS_RANGE, 1, "pushd", "0",             EE_FREE_NONE, EE_RETURN);
 			}
 		}
+		// Como bash, el fallo al escribir la pila se avisa pero no cambia el estado
+		builtin_write_check("pushd", 0);
 		return (free_options(result), ret);
 	}
 

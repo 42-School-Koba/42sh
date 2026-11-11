@@ -64,7 +64,6 @@
 			int				argc;					// $# - Number of positional parameters
 			char			**argv;					// $1, $2, ... - Positional parameters
 			const char		*argv0;					// $0 - Shell name or script name
-			int				optpos;					// Index used by the 'getopts' builtin
 			t_source		sourced;				// Environment source (SRC_SHELL, SRC_SOURCE, SRC_FUNCTION)
 			t_var			*variable[HASH_SIZE];	// Local variables (or global if base environment)
 			struct s_env	*parent;				// Previous execution environment (NULL for base environment)

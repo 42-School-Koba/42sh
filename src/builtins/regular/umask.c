@@ -89,150 +89,97 @@
 
 #pragma endregion
 
-#pragma region "Symbolic"
-
-	#pragma region "Part"
-
-		int parse_symbolic_part_umask(const char *part, mode_t *umask_val, int uses_equal) {
-			mode_t	who_mask = 0;
-			mode_t	perm_bits = 0;
-			char	op = '\0';
-			int		i = 0;
-
-			// Parse "who" (u, g, o, a)
-			while (part[i] && part[i] != '=' && part[i] != '+' && part[i] != '-') {
-				if		(part[i] == 'u')	who_mask |= 0700;
-				else if (part[i] == 'g')	who_mask |= 0070;
-				else if (part[i] == 'o')	who_mask |= 0007;
-				else if (part[i] == 'a')	who_mask = 0777;
-				else						return (1);
-				i++;
-			}
-
-			// If no "who" specified, default to 'a' (all)
-			if (who_mask == 0) who_mask = 0777;
-
-			// Parse operator
-			if (part[i] == '=' || part[i] == '+' || part[i] == '-') op = part[i++];
-			else return (1);
-
-			// Parse permissions (r, w, x)
-			while (part[i]) {
-				if (part[i] == 'r') {
-					if (who_mask & 0700) perm_bits |= S_IRUSR;
-					if (who_mask & 0070) perm_bits |= S_IRGRP;
-					if (who_mask & 0007) perm_bits |= S_IROTH;
-				} else if (part[i] == 'w') {
-					if (who_mask & 0700) perm_bits |= S_IWUSR;
-					if (who_mask & 0070) perm_bits |= S_IWGRP;
-					if (who_mask & 0007) perm_bits |= S_IWOTH;
-				} else if (part[i] == 'x') {
-					if (who_mask & 0700) perm_bits |= S_IXUSR;
-					if (who_mask & 0070) perm_bits |= S_IXGRP;
-					if (who_mask & 0007) perm_bits |= S_IXOTH;
-				}
-				else return (1);
-				i++;
-			}
-
-			if (uses_equal) {
-				mode_t allowed_perms = perm_bits & who_mask;
-				mode_t blocked_perms = who_mask & ~allowed_perms;
-				*umask_val = (*umask_val & ~who_mask) | blocked_perms;
-			} else {
-				if		(op == '+')	*umask_val &= ~perm_bits;
-				else if (op == '-')	*umask_val |= perm_bits;
-			}
-
-			return (0);
-		}
-
-	#pragma endregion
-
-	#pragma region "Symbolic"
-
-		int parse_symbolic_umask(const char *str, mode_t *mask, mode_t current_mask) {
-			int uses_equal = (strchr(str, '=') != NULL);
-			mode_t working_mask = (uses_equal) ? 0 : current_mask;
-
-			char *saveptr;
-			char *str_copy = strdup(str);
-			if (!str_copy) return (1);
-
-			// Parse comma-separated parts: u=rwx,g=rx,o=
-			char *token = strtok_r(str_copy, ",", &saveptr);
-			while (token) {
-				// Parse each part (who op perms)
-				if (parse_symbolic_part_umask(token, &working_mask, uses_equal)) {
-					free(str_copy);
-					return (1);
-				}
-				token = strtok_r(NULL, ",", &saveptr);
-			}
-
-			*mask = working_mask;
-			free(str_copy);
-
-			return (0);
-		}
-
-	#pragma endregion
-
-#pragma endregion
-
 #pragma region "Octal"
 
-	int parse_octal_umask(const char *str, mode_t *mask) {
-		char *endptr;
-		long val = strtol(str, &endptr, 8);
+	// Como read_octal de bash: solo dígitos octales y como mucho 07777. -1 si no vale
+	static long read_octal(const char *text) {
+		long	value = 0;
+		int		digits = 0;
 
-		// Check for invalid characters or out of range
-		if (*endptr != '\0' || val < 0 || val > 0777) return (1);
+		for (; *text >= '0' && *text <= '7'; ++text, ++digits) {
+			value = value * 8 + (*text - '0');
+			if (value > 07777) return (-1);
+		}
 
-		*mask = (mode_t)val;
-
-		return (0);
+		if (!digits || *text) return (-1);
+		return (value);
 	}
 
 #pragma endregion
 
-#pragma region "Mode"
+#pragma region "Symbolic"
 
-	int parse_umask_mode(const char *str, mode_t *mask, mode_t current_mask) {
-		if (isdigit((unsigned char)str[0]))
-			return (parse_octal_umask(str, mask));
-		return (parse_symbolic_umask(str, mask, current_mask));
+	// Como parse_symbolic_mode de bash, sobre los permisos que se conceden (el complemento de la
+	// máscara): cláusulas [ugoa]*[+-=][rwx]* separadas por comas. -1 si no vale
+	static long parse_symbolic_mode(const char *mode, long bits) {
+		const char *s = mode;
+
+		while (1) {
+			long who = 0, perm = 0;
+
+			for (; *s && strchr("agou", *s); ++s) {
+				if (*s == 'u') who |= S_IRWXU;
+				if (*s == 'g') who |= S_IRWXG;
+				if (*s == 'o') who |= S_IRWXO;
+				if (*s == 'a') who |= S_IRWXU | S_IRWXG | S_IRWXO;
+			}
+
+			char op = *s;
+			if (op != '+' && op != '-' && op != '=') {
+				error_print("umask: `%c': invalid symbolic mode operator", op);
+				return (-1);
+			}
+			s++;
+
+			for (; *s && strchr("rwx", *s); ++s) {
+				if (*s == 'r') perm |= S_IRUSR | S_IRGRP | S_IROTH;
+				if (*s == 'w') perm |= S_IWUSR | S_IWGRP | S_IWOTH;
+				if (*s == 'x') perm |= S_IXUSR | S_IXGRP | S_IXOTH;
+			}
+
+			if (*s && *s != ',') {
+				error_print("umask: `%c': invalid symbolic mode character", *s);
+				return (-1);
+			}
+
+			if (who) perm &= who;
+			if (op == '+') bits |= perm;
+			if (op == '-') bits &= ~perm;
+			if (op == '=') {
+				if (!who) who = S_IRWXU | S_IRWXG | S_IRWXO;
+				bits = (bits & ~who) | perm;
+			}
+
+			if (!*s) break;
+			s++;
+		}
+
+		return (bits);
 	}
 
-#pragma endregion
+	// u=rwx,g=rx,o=rx: los permisos que la máscara deja
+	static void print_symbolic(mode_t mask) {
+		char	text[32];
+		int		i = 0;
 
-#pragma region "Print"
+		const char *who[3] = {"u=", ",g=", ",o="};
+		for (int shift = 6, n = 0; shift >= 0; shift -= 3, ++n) {
+			for (const char *c = who[n]; *c; ++c) text[i++] = *c;
+			if (!(mask & (04 << shift))) text[i++] = 'r';
+			if (!(mask & (02 << shift))) text[i++] = 'w';
+			if (!(mask & (01 << shift))) text[i++] = 'x';
+		}
+		text[i] = '\0';
 
-	void print_umask_symbolic(mode_t mask) {
-		mode_t perms = ~mask & 0777;
-
-		printf("u=");
-		if (perms & S_IRUSR) printf("r");
-		if (perms & S_IWUSR) printf("w");
-		if (perms & S_IXUSR) printf("x");
-
-		printf(",g=");
-		if (perms & S_IRGRP) printf("r");
-		if (perms & S_IWGRP) printf("w");
-		if (perms & S_IXGRP) printf("x");
-
-		printf(",o=");
-		if (perms & S_IROTH) printf("r");
-		if (perms & S_IWOTH) printf("w");
-		if (perms & S_IXOTH) printf("x");
-
-		printf("\n");
+		printf("%s\n", text);
 	}
 
 #pragma endregion
 
 #pragma region "Umask"
 
+	// Como umask_builtin de bash: con un modo lo aplica (y con -S lo escribe); sin él, escribe la
+	// máscara en octal, simbólica con -S, y como orden reutilizable con -p. Lo que sobra se ignora
 	int bt_umask(int argc, char **argv) {
 		t_long_option long_opts[] = {
 			{"help",	NO_ARGUMENT, 0},
@@ -246,91 +193,43 @@
 		if (find_long_option(result, "help"))		return (free_options(result), bt_umask_help(HELP_NORMAL, 0));
 		if (find_long_option(result, "version"))	return (free_options(result), version());
 
+		int symbolic = has_option(result, 'S', 0);
+		int reusable = has_option(result, 'p', 0);
 
-		mode_t new_mask;
-		mode_t current_mask = umask(0);
-		umask(current_mask);
+		mode_t mask = umask(022);
+		umask(mask);
 
-		if (result->argc > 1) {
-			exit_error(E_UMASK_ARGS, 1, "umask", NULL, EE_FREE_NONE, EE_RETURN);
-			return (free_options(result), 1);
+		if (result->argc) {
+			const char *mode = result->argv[0];
+			long value = 0;
+
+			if (isdigit((unsigned char)mode[0])) {
+				value = read_octal(mode);
+				if (value < 0) error_print("umask: %s: octal number out of range", mode);
+			} else {
+				value = parse_symbolic_mode(mode, ~mask & 0777);
+				if (value >= 0) value = ~value & 0777;
+			}
+			free_options(result);
+			if (value < 0) return (1);
+
+			mask = (mode_t)value;
+			umask(mask);
+			if (symbolic) print_symbolic(mask);
+		} else {
+			free_options(result);
+			if (reusable) printf("umask%s ", (symbolic) ? " -S" : "");
+			if (symbolic)	print_symbolic(mask);
+			else			printf("%04lo\n", (unsigned long)mask);
 		}
 
-		if (!result->argc) {
-
-			if		(has_option(result, 'S', 0))	print_umask_symbolic(current_mask);
-			else if (has_option(result, 'p', 0))	printf("umask %04o\n", current_mask);
-			else									printf("%04o\n", current_mask);
-
-			return (free_options(result), 0);
+		if (fflush(stdout) || ferror(stdout)) {
+			error_print("umask: write error: %s", strerror(errno));
+			clearerr(stdout);
+			return (1);
 		}
 
-		if (parse_umask_mode(result->argv[0], &new_mask, current_mask)) {
-			if (isdigit((unsigned char)result->argv[0][0]))	error_print("umask: %s: octal number out of range", result->argv[0]);
-			else											error_print("umask: %s: invalid symbolic mode", result->argv[0]);
-			return (free_options(result), 1);
-		}
-		
-		umask(new_mask);
-
-		return (free_options(result), 0);
+		return (0);
 	}
-
-#pragma endregion
-
-#pragma region "Test"
-
-	// Ver umask actual
-	//
-	// umask                              // Formato octal: 0022
-	// umask -S                           // Formato simbólico: u=rwx,g=rx,o=rx
-	// umask -p                           // Formato reutilizable: umask 0022
-
-	// Establecer umask en formato octal
-	//
-	// umask 0022                         // Estándar: user=rwx, group/other=rx (sin write)
-	// umask 0077                         // Restrictivo: solo user tiene permisos
-	// umask 0002                         // Colaborativo: group puede escribir
-	// umask 0000                         // Permisivo: todos los permisos (peligroso)
-	// umask 0027                         // user=rwx, group=rx, other=nada
-	// umask 0007                         // user y group=rwx, other=nada
-	// umask 022                          // Sin el 0 inicial también funciona
-	// umask 77                           // Igual que 0077
-
-	// Establecer umask en formato simbólico
-	//
-	// umask u=rwx,g=rx,o=rx              // Equivalente a 0022
-	// umask u=rwx,g=rx,o=                // Equivalente a 0027
-	// umask u=rwx,go=                    // Equivalente a 0077
-	// umask a=rwx                        // Equivalente a 0000 (all = user+group+other)
-	// umask u=rwx,g=rwx,o=rx             // Equivalente a 0002
-	// umask u=rwx,g=,o=                  // user=rwx, group y other sin permisos
-
-	// Operadores +, -, =
-	//
-	// umask u=rwx,g=rx,o=rx              // Establece permisos exactos
-	// umask g-w                          // Quita write de group (sobre valor actual)
-	// umask o-rwx                        // Quita todos los permisos de other
-	// umask g+w                          // Añade write a group
-	// umask a+r                          // Añade read a todos
-	// umask u-x,g-x,o-x                  // Quita execute a todos
-
-	// Casos edge/especiales
-	//
-	// umask                              // Sin argumentos
-	// umask -S -p                        // Ambas opciones
-	// umask 9999                         // Valor inválido (fuera de rango)
-	// umask 0888                         // Valor inválido (8 no es octal)
-	// umask xyz                          // Formato simbólico inválido
-	// umask u=rwx extra_arg              // Demasiados argumentos
-	// umask --help                       // Si lo soportas
-	// umask -x                           // Opción inválida
-	// umask u=                           // Solo user, sin permisos
-	// umask a=                           // Todos sin permisos (0777)
-
-	// Verificar herencia
-	//
-	// umask 0022                         // Establece en padre
-	// umask                              // Verifica valor actual
 
 #pragma endregion

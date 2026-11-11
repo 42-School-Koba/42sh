@@ -319,6 +319,20 @@
 
 #pragma endregion
 
+#pragma region "Physical Path"
+
+	// La ruta física, con realpath. Como sh_physpath de bash, conserva un «//» inicial
+	char *physical_path(const char *path) {
+		char *resolved = realpath(path, NULL);
+		if (!resolved || path[0] != '/' || path[1] != '/' || path[2] == '/') return (resolved);
+
+		char *prefixed = ft_strjoin("/", resolved, J_FREE_NONE);
+		free(resolved);
+		return (prefixed);
+	}
+
+#pragma endregion
+
 #pragma region "Correct Path"
 
 	#pragma region "Levenshtein"
@@ -359,6 +373,8 @@
 
 		// Finds the closest matching directory name based on the Levenshtein distance
 		static char *find_closest_dir(const char *input, const char *path) {
+			if (ft_strlen(input) > NAME_MAX) return (NULL);
+
 			DIR *dir = opendir(path);
 			if (!dir) return (NULL);
 
@@ -390,12 +406,18 @@
 		// Corrects a potentially misspelled directory path using fuzzy matching
 		char *correct_path(char *path) {
 			char resolved_path[4096] = {0};
+
+			// Cada trozo corregido mide como mucho dos más que el original: con el directorio actual
+			// y las barras, tres veces la ruta tiene que caber en el búfer
+			if (ft_strlen(path) > 1024) return (NULL);
+
 			char *token, *temp_path = ft_strdup(path);
+			if (!temp_path) return (shell.error = E_NO_MEMORY, NULL);
 
 			// Handle absolute and relative paths
 			if (path[0] == '/') strcpy(resolved_path, "/");
 			else {
-				if (!getcwd(resolved_path, sizeof(resolved_path))) {
+				if (!getcwd(resolved_path, sizeof(resolved_path)) || ft_strlen(resolved_path) + 3 * ft_strlen(path) + 2 >= sizeof(resolved_path)) {
 					free(temp_path);
 					return (NULL);
 				}
