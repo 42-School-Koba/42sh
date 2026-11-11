@@ -881,6 +881,22 @@ def test_prompts(home):
 	return True, ""
 
 
+def test_fichero_de_inicio(home):
+	"""En modo interactivo se lee ~/.42shrc (alias, funciones y PS1), como ~/.bashrc en bash."""
+	with open(os.path.join(home, ".42shrc"), "w") as rc:
+		rc.write("alias hola='echo desde rc'\nPS1='rc> '\nf() { echo func; }\n")
+	term = start(80, 24, home)
+	term.action("hola\r", quiet=0.4)
+	term.action("f\r", quiet=0.4)
+	lines = screen_text(term)
+	term.close()
+	os.remove(os.path.join(home, ".42shrc"))
+	for expected in ("rc> hola", "desde rc", "rc> f", "func"):
+		if expected not in lines:
+			return False, f"falta {expected!r} en {lines!r}"
+	return True, ""
+
+
 def run_one(name):
 	"""Ejecuta un test en su propio HOME. Devuelve (nombre, correcto, detalle)."""
 	func = globals()["test_" + name]

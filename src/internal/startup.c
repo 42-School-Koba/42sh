@@ -3,6 +3,10 @@
 	#include "internal/shell.h"
 	#include "utils/utils.h"
 	#include "terminal/readinput/prompt.h"
+	#include "terminal/input.h"
+	#include "internal/cleanup.h"
+
+	#include <errno.h>
 
 	#include <stdio.h>
 	#include <stdlib.h>
@@ -304,6 +308,30 @@
 		// PS1 y PS2 solo existen en modo interactivo
 		prompt_initialize();
 		return (0);
+	}
+
+#pragma endregion
+
+#pragma region "Startup File"
+
+	// Como ~/.bashrc en bash: en modo interactivo se lee ~/.42shrc, o el de --rcfile, salvo con
+	// --norc. Si no existe no se avisa, como en bash
+	void startup_rcfile(void) {
+		if (shell.mode != MD_INTERACTIVE || shell.startup.norc) return;
+
+		char *path = NULL;
+		if (shell.startup.rcfile)	path = ft_strdup(shell.startup.rcfile);
+		else {
+			char *home = get_home();
+			if (home) path = ft_strjoin(home, "/.42shrc", J_FREE_VAL_1);
+		}
+		if (!path) return;
+
+		t_cleanup cleanup;
+		cleanup_push(&cleanup, free, path);
+		if (run_sourced(path) == -1 && errno != ENOENT) error_print("%s: %s", path, strerror(errno));
+		cleanup_pop(&cleanup);
+		free(path);
 	}
 
 #pragma endregion

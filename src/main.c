@@ -33,13 +33,16 @@
 		startup_parse(argc, argv);
 		signals_set();
 		if (shell.mode == MD_INTERACTIVE) job_control_initialize();
+		startup_rcfile();
 
 		if (shell.mode == MD_ARGUMENT)		read_input((char *)shell.startup.command);
 		else if (shell.mode == MD_FILE)		read_input((char *)shell.startup.script);
 		else if (shell.mode == MD_STDIN)	read_input(NULL);
 		else {
 			// Con -i y la entrada desde un fichero no hay terminal donde mostrar el banner
-			if (isatty(STDIN_FILENO)) bt_banner(argc, (char **)argv);
+			// El banner es un builtin: no tiene que ver los argumentos del shell
+			char *banner[] = {"banner", NULL};
+			if (isatty(STDIN_FILENO)) bt_banner(1, banner);
 			while (!shell.exit && !read_input(NULL)) ;
 		}
 

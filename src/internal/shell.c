@@ -52,7 +52,6 @@
 		shell.subshell_level = 0;
 		shell.dirs.cwd = get_cwd("shell-init");
 
-		//	Execute ~/.42shrc
 		history_initialize();
 
 		return (0);
