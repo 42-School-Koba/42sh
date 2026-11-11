@@ -421,7 +421,7 @@
 	}
 
 	// Como ansic_shouldquote: algo que no se puede imprimir, también un multibyte inválido
-	static int needs_ansi(const char *text) {
+	int ansic_shouldquote(const char *text) {
 		mbstate_t state;
 
 		memset(&state, 0, sizeof(state));
@@ -442,7 +442,7 @@
 	}
 
 	// $'...' como ansic_quote: los escapes de C, \E, y en octal lo que no se puede imprimir
-	static void quote_ansi(const char *text, t_text *out) {
+	void ansic_quote(const char *text, t_text *out) {
 		mbstate_t state;
 
 		memset(&state, 0, sizeof(state));
@@ -496,7 +496,7 @@
 	// almohadilla al principio y la tilde al principio o detrás de : o = también llevan barra
 	static void quote_argument(const char *text, t_text *out) {
 		if (!*text)				return (text_append(out, "''", 2));
-		if (needs_ansi(text))	return (quote_ansi(text, out));
+		if (ansic_shouldquote(text))	return (ansic_quote(text, out));
 
 		for (size_t i = 0; text[i]; ++i) {
 			unsigned char	c = (unsigned char)text[i];

@@ -2,6 +2,7 @@
 
 #pragma region "Includes"
 
+	#include "executor/xtrace.h"
 	#include "executor/executor.h"
 	#include "expansion/expansion.h"
 	#include "expansion/pattern.h"
@@ -167,6 +168,25 @@
 		*values = NULL;
 	}
 
+	// set -x: la cabecera de un for o un select con la lista ya expandida, en cada vuelta
+	static void trace_loop_head(const char *keyword, const t_node *node, char **values, int count) {
+		if (!xtrace_active()) return;
+
+		const char	*name = node->for_loop.name;
+		t_text		list = {0};
+
+		// Sin in, bash escribe la lista tal cual
+		if (!node->for_loop.has_in) text_append(&list, "\"$@\"", 4);
+		for (int i = 0; node->for_loop.has_in && i < count; ++i) {
+			if (i) text_append_char(&list, ' ');
+			xtrace_append_word(&list, values[i]);
+		}
+		char *head = ft_strjoin_sep(keyword, name, " in ", J_FREE_NONE);
+		char *line = ft_strjoin(head, (list.value) ? list.value : "", J_FREE_VAL_1);
+		text_free(&list);
+		xtrace_owned(line);
+	}
+
 	// Las palabras de in, o sin in los parámetros posicionales. Asignar a una variable de solo
 	// lectura avisa y termina el bucle con 1
 	void execute_for(const t_node *node) {
@@ -196,6 +216,7 @@
 			// La trampa DEBUG, antes de cada vuelta, como en bash
 			trap_run_debug();
 			if (executor_stopped()) break;
+			trace_loop_head("for ", node, values, count);
 			if (variable_scalar_set(shell.env, node->for_loop.name, values[i], 0, VAR_NONE, 0)) {
 				if (shell.error == E_VAR_READONLY)	error_print("%s: readonly variable", node->for_loop.name);
 				else								error_print("`%s': not a valid identifier", node->for_loop.name);
@@ -229,8 +250,21 @@
 
 			*value = empty;
 			if (!expression) return (0);
-			int failed = arith_expand(expression, strlen(expression), "((", value);
-			if (failed < 0) shell.exit_code = expansion_status();
+
+			// Se expande y, con set -x, se escribe ya expandida, como bash, antes de evaluarla
+			char *expanded = expand_text(expression, strlen(expression), SEGMENT_DOUBLE, 0);
+			if (!expanded) {
+				shell.exit_code = expansion_status();
+				return (-1);
+			}
+			if (xtrace_active()) {
+				t_cleanup cleanup;
+				cleanup_push(&cleanup, free, expanded);
+				xtrace_owned(ft_strjoin_sep("(( ", expanded, " ))", J_FREE_NONE));
+				cleanup_pop(&cleanup);
+			}
+			int failed = arith_evaluate(expanded, "((", value);
+			free(expanded);
 			return (failed);
 		}
 
@@ -509,6 +543,7 @@
 		int show_menu = 1;
 		shell.loop_level++;
 		while (1) {
+			trace_loop_head("select ", node, values, count);
 			const char *selection = select_query(values, count, show_menu);
 			if (!selection) {
 				exit_code = 1;
@@ -576,6 +611,8 @@
 		trap_run_debug();
 		if (executor_stopped()) return;
 
+		// set -x escribe la palabra como está escrita, como bash
+		xtrace_text("case ", node->case_command.subject->text, " in");
 		char *subject = expand_string(node->case_command.subject);
 		if (!subject) {
 			shell.exit_code = expansion_status();

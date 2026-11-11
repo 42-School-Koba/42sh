@@ -1,0 +1,131 @@
+set -x comparado con bash: órdenes simples, asignaciones, compuestos, niveles, PS4,
+BASH_XTRACEFD y las órdenes de declaración.
+
+@ salida script: órdenes simples y compuestos
+set -x
+echo a "b c" '' $'d\te' 'f$g' "h'i" x=1
+x=1 y="a b"
+z=2 true
+(( x + 1 ))
+[[ $x == 1 && -n $y ]]
+for i in 1 2; do :; done
+for ((i=0; i<1; i++)); do :; done
+case $x in 1) echo uno;; esac
+if true; then false; fi
+while false; do :; done
+f() { echo in f; }
+f arg
+eval 'echo ev'
+echo $(echo sub)
+a=(1 "2 3")
+declare -a b=(4 5)
+export E=6
+echo "${a[@]}" > /dev/null
+: <<< here
+select s in a; do break; done <<< 1
+let 'x=1+1'
+PS4='[x]$LINENO> '; echo ps4
+set +x
+
+@ salida script: órdenes de declaración
+set -x
+declare x=1
+declare -a b=(4 5)
+export E=6
+export F
+readonly z=3
+f() { local y=2 w; local -a q=(1); }; f
+local 2>/dev/null
+typeset t="a b"
+declare -A h=([k]=v)
+export G=$x
+
+@ salida script: niveles, caracteres especiales y BASH_XTRACEFD
+set -x
+echo 'inner' > inc.sh
+. inc.sh
+x=$(echo $(echo deep))
+echo $'\x01' $'a\nb' 'é' '*' '~' '#a' 'a#' 'a=b' '{a}' '!' ';'
+f() { local v=1; g; }; g() { echo g; }; f
+(echo sub)
+{ echo grp; }
+exec 7>trace; BASH_XTRACEFD=7; echo fd7; unset BASH_XTRACEFD; cat trace
+PS4='$((1+1))|'; echo n; PS4='' ; echo vacio; PS4='+ '
+x+=(9); x[2]=3; declare -i n=4; local 2>/dev/null
+echo "$@"
+time true
+! false
+
+@ salida: set -x, caso 1
+set -x; echo $(eval 'echo $(echo a)')
+
+@ salida: set -x, caso 2
+set -x; x=$(f() { echo in; }; f); echo "$x"
+
+@ salida: set -x, caso 3
+set -x; { true | false | cat; } 2>/dev/null; echo ${PIPESTATUS[@]}
+
+@ salida: set -x, caso 4
+set -x; ( ( echo deep ) )
+
+@ salida: set -x, caso 5
+set -x; { echo a; } 2>/dev/null
+
+@ salida: set -x, caso 6
+set -x; BASH_XTRACEFD=abc; echo a
+
+@ salida: set -x, caso 7
+set -x; BASH_XTRACEFD=99; echo a
+
+@ salida: set -x, caso 8
+set -x; PS4='$(echo -n "[$LINENO]") '; echo a; echo b
+
+@ salida: set -x, caso 9
+set -x; PS4='\$ '; eval 'eval "echo n"'
+
+@ salida: set -x, caso 10
+set -x; unset PS4; echo sin
+
+@ salida: set -x, caso 11
+set -x; echo "$(echo "a b")" *nope* '~' 'a b'"c"
+
+@ salida: set -x, caso 12
+set -x; for x in; do :; done; set -- p q; for y; do :; done
+
+@ salida: set -x, caso 13
+set -x; case a in a|b) : ;; esac; [[ -z "" || x = y ]]
+
+@ salida: set -x, caso 14
+set -x; while [[ $i != 2 ]]; do i=2; done
+
+@ salida: set -x, caso 15
+set -x; arr=(); arr+=(x); arr[3]=y; declare -p arr
+
+@ salida: set -x, caso 16
+set -x; let x=1 y=2; (( x++ )); echo $((x+y))
+
+@ salida: set -x, caso 17
+set -x; if [ -n x ]; then echo si; fi
+
+@ salida: set -x, caso 18
+set -x; read v <<< hola; echo $v
+
+@ salida: set -x, caso 19
+set -x; printf '%s\n' a b | while read l; do echo $l; done
+
+@ salida: set -x, caso 20
+set -x; exec 3>&1; echo x >&3
+
+@ salida: set -x, caso 21
+set -ex; false; echo no
+
+@ salida: set -x, caso 22
+set -x; set +x; echo quiet
+
+@ salida: la traza va antes de las redirecciones
+set -x; x=1 true 2>/dev/null; y=2 2>/dev/null; f() { :; }; z=3 f 2>/dev/null; w=4 ls /nonexistent 2>/dev/null; local 2>/dev/null; echo fin
+
+@ salida: PS4 con sustituciones en compuestos
+PS4='$(echo -n "[$LINENO]") '; set -x
+for i in a b; do (( 1 + 1 )); [[ $i == a && -n $i ]]; done
+case x in x) declare -a q=(1); esac

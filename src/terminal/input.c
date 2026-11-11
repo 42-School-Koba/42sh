@@ -249,7 +249,12 @@
 			// $? sigue siendo el de antes hasta la primera orden: false; eval 'echo $?' da 1. Sin
 			// ninguna orden, el código es 0
 			if ((source == SOURCE_EVAL || source == SOURCE_SUBSTITUTION) && shell.lineno > 0) first_line = shell.lineno;
+
+			// Un eval o una sustitución es un nivel más para set -x, como en bash
+			int nested = (source == SOURCE_EVAL || source == SOURCE_SUBSTITUTION);
+			shell.indirection += nested;
 			if (!run_source(read_string_line, &string_source, source, NULL, first_line) && !shell.exit) shell.exit_code = 0;
+			shell.indirection -= nested;
 			return (shell.exit_code);
 		}
 
@@ -398,7 +403,9 @@
 			cleanup_push(&cleanup, free, text);
 
 			t_string_source string_source = { text, 0 };
+			shell.indirection++;
 			if (!run_source(read_string_line, &string_source, SOURCE_FILE, path, 1) && !shell.exit) shell.exit_code = 0;
+			shell.indirection--;
 
 			cleanup_pop(&cleanup);
 			free(text);

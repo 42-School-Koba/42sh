@@ -1,5 +1,6 @@
 #pragma region "Includes"
 
+	#include "executor/xtrace.h"
 	#include "executor/executor.h"
 	#include "expansion/expansion.h"
 	#include "executor/assign.h"
@@ -230,21 +231,38 @@
 
 	#pragma endregion
 
+	#pragma region "Declaration"
+
+		// Las órdenes de declaración, que set -x escribe a su manera
+		static int is_declaration(const char *name) {
+			return (!strcmp(name, "declare") || !strcmp(name, "typeset") || !strcmp(name, "local")
+				|| !strcmp(name, "export") || !strcmp(name, "readonly"));
+		}
+
+	#pragma endregion
+
 	#pragma region "In Shell"
 
 		// Una función, un builtin o autocd se ejecutan en el shell: las redirecciones se deshacen
 		// al terminar, salvo con exec sin comando, que las deja
 		static int run_in_shell(t_command *command, const t_node *node, t_function *function, const t_builtin *builtin, int special) {
 			t_redirections	undo;
+			t_xtrace_hold	hold;
 			int				exit_code = 1;
 
+			xtrace_hold(&hold);
 			redirect_begin(&undo, REDIRECT_DEFAULT);
 			if (redirect_apply(node->redirs, &undo)) {
+				xtrace_release(&hold);
 				redirect_restore(&undo);
 				return (redirection_failed(special));
 			}
 
-			if (!apply_assignments(command, node->simple.assigns, special, &exit_code)) {
+			int failed = apply_assignments(command, node->simple.assigns, special, &exit_code);
+			if (!failed && builtin && is_declaration(command->argv[0]))	xtrace_declaration(command->argc, command->argv);
+			else if (!failed)											xtrace_words(command->argc, command->argv);
+			xtrace_release(&hold);
+			if (!failed) {
 				shell.keep_redirections = 0;
 				if (function)		exit_code = function_call(function, command->argc, command->argv);
 				else if (builtin)	exit_code = run_builtin(builtin, command->argc, command->argv, special);
@@ -278,6 +296,7 @@
 		}
 
 		command->text = command_text(node);
+		xtrace_words(command->argc, command->argv);
 		exit_code = run_external(command, command->argv, node->redirs, SEARCH_DEFAULT);
 		restore_temporary(&command->saved);
 		return (exit_code);
@@ -291,11 +310,14 @@
 			t_redirections	undo;
 			int				exit_code = 0;
 
+			t_xtrace_hold hold;
+			xtrace_hold(&hold);
 			redirect_begin(&undo, REDIRECT_NULL_COMMAND);
 			int failed = 0;
 			int substitutions = command_substitutions();
 			if (redirect_apply(node->redirs, &undo))	exit_code = 1;
 			else failed = assign_permanent(node->simple.assigns);
+			xtrace_release(&hold);
 
 			// Como bash, sin comando el código es el de la última sustitución de comandos
 			if (failed == ASSIGN_EXPANSION)						exit_code = expansion_status();

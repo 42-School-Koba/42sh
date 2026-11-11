@@ -114,6 +114,7 @@ SRCS	=	main.c											\
 			executor/simple.c								\
 			executor/time.c									\
 			executor/words.c									\
+			executor/xtrace.c								\
 															\
 			expansion/arithmetic.c							\
 			expansion/brace.c								\

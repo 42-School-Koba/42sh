@@ -1,5 +1,6 @@
 #pragma region "Includes"
 
+	#include "executor/xtrace.h"
 	#include "executor/executor.h"
 	#include "executor/assign.h"
 	#include "expansion/expansion.h"
@@ -447,6 +448,7 @@
 			if (compound)	text = expand_compound(word);
 			else			text = expand_assignment(word);
 			if (!text) return (ASSIGN_EXPANSION);
+			xtrace_assignment((compound) ? word->text : text, compound);
 
 			int flags = 0;
 			if (shell.options.allexport) flags = VAR_EXPORTED;
@@ -521,6 +523,7 @@
 			t_assignment	assignment;
 
 			if (!text) return (ASSIGN_EXPANSION);
+			xtrace_assignment((word->flags & TOKEN_FLAG_ARRAY) ? word->text : text, (word->flags & TOKEN_FLAG_ARRAY) != 0);
 			if ((word->flags & TOKEN_FLAG_ARRAY) || assignment_parse(text, &assignment) || assignment.subscript) return (free(text), 0);
 
 			shell.error = 0;

@@ -1,5 +1,7 @@
 #pragma region "Includes"
 
+	#include "executor/xtrace.h"
+	#include "utils/utils.h"
 	#include "executor/executor.h"
 	#include "expansion/expansion.h"
 	#include "internal/shell.h"
@@ -88,6 +90,16 @@
 			char *arg = expand_string(cond->left);
 			if (!arg) return (-1);
 
+			// set -x: cada primaria con lo expandido, sin comillas, como bash
+			if (xtrace_active()) {
+				char *text = ft_strjoin_sep("[[ ", (cond->operator) ? cond->operator : "-n", " ", J_FREE_NONE);
+				text = ft_strjoin_sep(text, (*arg) ? arg : "''", " ]]", J_FREE_VAL_1);
+				t_cleanup cleanup;
+				cleanup_push(&cleanup, free, arg);
+				xtrace_owned(text);
+				cleanup_pop(&cleanup);
+			}
+
 			int result = !condition_unary(cond->operator, arg);
 			free(arg);
 			return (result);
@@ -115,6 +127,18 @@
 			else					right = expand_string(cond->right);
 			cleanup_pop(&cleanup);
 			if (!right) return (free(left), -1);
+
+			if (xtrace_active()) {
+				char *text = ft_strjoin_sep("[[ ", (*left) ? left : "''", " ", J_FREE_NONE);
+				text = ft_strjoin_sep(text, op, " ", J_FREE_VAL_1);
+				text = ft_strjoin_sep(text, (*right) ? right : "''", " ]]", J_FREE_VAL_1);
+				t_cleanup cleanup_left, cleanup_right;
+				cleanup_push(&cleanup_left, free, left);
+				cleanup_push(&cleanup_right, free, right);
+				xtrace_owned(text);
+				cleanup_pop(&cleanup_right);
+				cleanup_pop(&cleanup_left);
+			}
 
 			int result = 0;
 			if (is_regex)			result = regex_match(left, right);

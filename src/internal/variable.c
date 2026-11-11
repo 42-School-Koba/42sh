@@ -1,5 +1,6 @@
 #pragma region "Includes"
 
+	#include "executor/xtrace.h"
 	#include "terminal/terminal.h"
 	#include "terminal/readinput/history.h"
 	#include "internal/shell.h"
@@ -68,6 +69,7 @@
 			// Asignar OPTIND reinicia getopts, y OPTERR decide si avisa
 			if (!strcmp(key, "OPTIND"))				getopts_reset(value);
 			if (!strcmp(key, "OPTERR"))				getopts_opterr(value);
+			if (!strcmp(key, "BASH_XTRACEFD"))		xtrace_fd_check(value);
 		}
 
 		void specials_unset(t_env *env, const char *key) {

@@ -142,6 +142,7 @@
 	int			bt_caller_help(int format, int no_print);
 	int			bt_printf(int argc, char **argv);
 	int			bt_printf_help(int format, int no_print);
+	int			ansic_shouldquote(const char *text);
 	size_t		ansic_escape(const char *text, char *out, size_t *out_len, t_escape_mode mode, int *stop);
 	int			bt_pwd(int argc, char **argv);
 	int			bt_pwd_help(int format, int no_print);
