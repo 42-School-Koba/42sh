@@ -98,6 +98,7 @@
 	void	coproc_clear(void);
 	int		executor_loop_control(const char *name, int argc, char **argv, int is_continue);
 	int		executor_number(const char *text, long *number);
+	const char	*executor_number_error(const char *text);
 	int		executor_throw_to_top(void);
 
 	// Pipelines, subshells y segundo plano

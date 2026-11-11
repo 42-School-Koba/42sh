@@ -1,0 +1,99 @@
+printf comparado con bash: conversiones, escapes, entrecomillado, números, -v y errores.
+
+@ salida: conversiones y reutilización del formato
+printf "%d %i\n" 42 -7
+printf "%5d|%-5d|%05d\n" 42 42 42
+printf "%x %X %o %#x %#o\n" 255 255 8 255 8
+printf "%u %d %x\n" -1 -1 -1
+printf "%c%c\n" hello world
+printf "%-5c|%5c|\n" a b
+printf "%s\n" a b c
+printf "%s %s %s\n" a b c d
+printf "x\n" a b
+printf "%s\n"
+printf "%d %d\n" 1
+printf "%10.3s|%5s|%-5s|\n" abcdef ab ab
+printf "%.2f %e %g %E %G\n" 3.14159 31415.9 0.0001 1 1e10
+printf "%08.3f|%-8.3e|%#.3g|%a\n" 3.14159 3.14159 1 1
+printf "%f\n" inf nan 0x10 1e3
+printf "%*d|%-*d|%.*f|\n" 5 1 4 2 2 3.14159
+printf "%*s|%.*s|\n" -5 a -1 abc
+printf "%-+5d|% d|%+d|%.0d|\n" 3 3 3 0
+printf "%'d %#s %+s %0s\n" 1234567 a b c
+printf "%hhd %jd %zd %td %Lf %ld %lld\n" 1 2 3 4 5 6 7
+printf "%%|%s\n" x
+printf "%s\n" -- a
+printf -- "%s\n" x
+
+@ salida: números como en bash
+printf "%d\n" 0x1f 010 -0x10 "'A" '"B' "'é" "'" "'ab" ""
+printf "%x %f\n" "'é" "'é"
+printf "%d\n" 12abc; echo $?
+printf "%i\n" "42 " " 42"; echo $?
+printf "%d\n" " " - 0x 08 09 -08 0x1g; echo $?
+printf "%f\n" abc "" 1,5; echo $?
+printf "%.2f %u\n" 0x1p-2 -5
+printf "%d\n" 99999999999999999999; echo $?
+printf "%o\n" 18446744073709551616; echo $?
+printf "%e\n" 1e999999; echo $?
+
+@ salida: escapes del formato y de %b
+printf "a\0b\n" | od -An -c
+printf "%s\0%s\n" a b | od -An -c
+printf '\e[0m|\a|\v' | od -An -c
+printf '\101\0101\1012|\n' | od -An -c
+printf '\777\n' | od -An -c
+printf '\x41\x4G|é|\U0001F600|\U41|\u41g\n'
+printf "\q|\"|\?|\'|x\cy\n"
+printf "abc\\"; echo
+printf "\xZ\n"; printf "\u\n"
+printf "%b\n" 'a\tb\nc' '\0101' '\x41' '\101' '\01012' '\1012' '\8' 'é'
+printf "%b|" "\q" "\'" "\"" "\?" "\xZ"; echo
+printf "%b" "a\0b" | od -An -c
+printf "%b\n" '\e' | od -An -c
+printf "%b\n" 'a\c' b; echo " $?"
+printf "%5.2b|\n" "ab\tc"
+printf "%s\n" 'a\nb'
+
+@ salida: %q y %Q
+printf "%q\n" 'a b' "it's" '$x' "" "a~b" "~a" "a=~" "#a" "a#" "é ñ" $'a\tb' $'\xff'
+printf "%q\n" "[a]" "{a}" "a,b" "%" "+" "-" "a:~" "x=~y" "~" "a~" "=" "€x" "a^b" "a&b" "a;b" "a|b" "a<b" "a?b" "a#b" 'a`b' '!x' '*'
+printf "%q\n" $'a\nb' $'\x01' $'\e' $'é\x80'
+printf "%.3q|%-8q|%8Q|%.1Q|\n" "a b" "c d" "e f" "g h"
+printf "%Q|%.2Q|%.*Q|%.Q|%5.Q|\n" "a b" "a b c" 2 "a b c" "x y" z
+printf "%.q|%.Q|\n"
+
+@ salida: %(...)T y %n
+TZ=UTC printf "%(%Y-%m-%d %H:%M)T|%10(%Y)T|%()T\n" 86400 0 3600
+export TZ=UTC; printf "%((%Y))T|%(%s)T\n" 0 1234
+TZ=Asia/Tokyo; printf "%(%H)T\n" 0 | grep -c 09
+printf "%(%s)T\n" -2 | wc -c
+printf "%(%Y)X|\n" 0; echo $?
+printf "%n|%n" a b; echo " $a $b"
+printf "%s%n " a x b y; echo "$x $y"
+printf -v v "ab%nc" n; echo "$v $n"
+printf "%n" 1x; echo $?
+
+@ salida: -v
+printf -v v "%s-%s" a b; declare -p v
+printf -v 'a[2]' x; declare -p a
+printf -v x "a\cb%b" "c\cd"; echo "[$x]"
+printf -v x "%z"; echo "[$x] $?"
+printf -v 1x x; echo $?
+printf -v "a[" x; echo $?
+readonly r; printf -v r x; echo $?
+printf -v; echo $?
+printf -v x; echo $?
+
+@ salida: errores de formato y de escritura
+printf "%z\n"; echo $?
+printf "abc%"; echo " $?"
+printf "abc%5"; echo " $?"
+printf "%5%|\n"; echo $?
+printf "%y|"; echo " $?"
+printf; echo $?
+printf -x; echo $?
+printf "%d" 1 >&-; echo $?
+printf "%s" "$(head -c 100000 /dev/zero | tr '\0' a)" | wc -c
+printf "%5000d|\n" 1 | wc -c
+printf "%*s|\n" 99999999 a | wc -c

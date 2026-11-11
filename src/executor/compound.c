@@ -39,6 +39,18 @@
 
 	#pragma endregion
 
+	#pragma region "Number Error"
+
+		// El motivo de un número que no vale, como sh_invalidnum de bash: un 0 delante de un
+		// dígito lo hace octal y 0x, hexadecimal
+		const char *executor_number_error(const char *text) {
+			if (text[0] == '0' && isdigit((unsigned char)text[1]))	return ("invalid octal number");
+			if (text[0] == '0' && text[1] == 'x')					return ("invalid hex number");
+			return ("invalid number");
+		}
+
+	#pragma endregion
+
 	#pragma region "Throw"
 
 		// Un argumento que no es un número en break, continue y algunos builtins más: bash

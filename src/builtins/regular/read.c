@@ -1,6 +1,7 @@
 #pragma region "Includes"
 
 	#include "executor/assign.h"
+	#include "executor/executor.h"
 	#include "internal/cleanup.h"
 	#include "internal/shell.h"
 	#include "internal/trap.h"
@@ -242,7 +243,7 @@
 					case 'n':
 					case 'N':
 						if (!parse_long(value, &number) || number < 0) {
-							error_print("read: %s: invalid number", value);
+							error_print("read: %s: %s", value, executor_number_error(value));
 							return (1);
 						}
 						opts->nchars = number;

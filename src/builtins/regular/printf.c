@@ -1,30 +1,54 @@
 #pragma region "Includes"
 
+	#include "executor/assign.h"
+	#include "executor/executor.h"
 	#include "internal/shell.h"
+	#include "parser/lexer.h"
 	#include "utils/utils.h"
 	#include "utils/getopt.h"
+
+	#include <errno.h>
+	#include <inttypes.h>
+	#include <limits.h>
+	#include <stdint.h>
+	#include <time.h>
+	#include <wchar.h>
+	#include <wctype.h>
 
 #pragma endregion
 
 #pragma region "Variables"
 
-	#define BUFFER_SIZE 8192
+	#define PRINTF_USAGE	"printf [-v var] format [arguments]"
+	#define FLAGS			"#'-+ 0"		// SKIP1 de bash
+	#define LENGTHS			"hjlLtz"		// los modificadores de longitud se descartan
+	#define FLUSH_SIZE		65536
 
-	static char		*g_output;
-	static char		g_output_buffer[BUFFER_SIZE + 1];
-	static size_t	g_buffer_pos;
-	static int		g_conversion_error;		// un argumento no era un número: printf acaba con 1
+	// Una llamada. La salida se guarda con su longitud, porque puede llevar bytes nulos, y se
+	// escribe por bloques; con -v va entera a la variable
+	typedef struct s_printf {
+		t_text		out;
+		int			to_variable;
+		int			write_failed;		// errno del primer fallo al escribir, o 0
+		long long	total;				// bytes producidos, para %n
+		long long	pass_start;			// total al empezar la pasada actual del formato
+		char		**args;
+		int			argc;
+		int			next;				// el siguiente argumento por consumir
+		int			conversion_error;	// un argumento no era un número: printf acaba con 1
+	} t_printf;
 
-	typedef struct s_fmt_token {
-		int			is_spec;
-		const char	*lit;
-		size_t		lit_len;
-		int			flags;
+	// Una especificación de conversión: desde el % hasta donde empiezan los modificadores
+	typedef struct s_spec {
+		const char	*start;
+		size_t		len;
+		int			has_width;			// anchura con *
 		int			width;
-		int			precision;
-		int			length;
-		char		spec;
-	} t_fmt_token;
+		int			has_precision;		// precisión con *
+		int			precision;			// la de *, o la que %Q impone; 0 si no hay
+		const char	*precision_digits;	// la precisión escrita con dígitos, o NULL
+		char		conversion;
+	} t_spec;
 
 #pragma endregion
 
@@ -124,719 +148,735 @@
 
 #pragma endregion
 
-#pragma region "Internal"
+#pragma region "Output"
 
-	#pragma region "Buffer"
+	// Escribe todo lo acumulado. El primer fallo se guarda y lo demás se descarta, como el
+	// error de stdout de bash, que se avisa al final
+	static void output_flush(t_printf *p) {
+		size_t done = 0;
 
-		#pragma region "Char"
+		while (!p->write_failed && done < p->out.len) {
+			ssize_t written = write(STDOUT_FILENO, p->out.value + done, p->out.len - done);
+			if (written < 0 && errno == EINTR) continue;
+			if (written < 0) p->write_failed = errno;
+			else done += (size_t)written;
+		}
+		p->out.len = 0;
+	}
 
-			static void buffer_char(char c) {
-				if (g_buffer_pos >= BUFFER_SIZE) {
-					g_output_buffer[g_buffer_pos] = '\0';
-					g_buffer_pos = 0;
-					g_output = ft_strjoin(g_output, g_output_buffer, J_FREE_VAL_1);
-				}
-				g_output_buffer[g_buffer_pos++] = c;
-			}
+	static void output(t_printf *p, const char *data, size_t len) {
+		text_append(&p->out, data, len);
+		p->total += (long long)len;
+		if (!p->to_variable && p->out.len >= FLUSH_SIZE) output_flush(p);
+	}
 
-		#pragma endregion
+	static void output_char(t_printf *p, char c) {
+		output(p, &c, 1);
+	}
 
-		#pragma region "String"
+	// Espacios de relleno por bloques: una anchura puede ser enorme
+	static void output_padding(t_printf *p, long count) {
+		char spaces[4096];
 
-			static void buffer_string(const char *str, size_t len) {
-				size_t	space;
-				size_t	chunk;
+		memset(spaces, ' ', sizeof(spaces));
+		while (count > 0 && !p->write_failed) {
+			size_t len = sizeof(spaces);
+			if ((long)len > count) len = (size_t)count;
+			output(p, spaces, len);
+			count -= (long)len;
+		}
+	}
 
-				if (!str || len == 0) return;
-				while (len > 0) {
-					if (g_buffer_pos >= BUFFER_SIZE) {
-						g_output_buffer[g_buffer_pos] = '\0';
-						g_buffer_pos = 0;
-						g_output = ft_strjoin(g_output, g_output_buffer, J_FREE_VAL_1);
-						// write(STDOUT_FILENO, g_output_buffer, g_buffer_pos);
-						// g_buffer_pos = 0;
-					}
-					space = BUFFER_SIZE - g_buffer_pos;
-					chunk = (len < space) ? len : space;
-					memcpy(g_output_buffer + g_buffer_pos, str, chunk);
-					g_buffer_pos += chunk;
-					str += chunk;
-					len -= chunk;
-					if (g_buffer_pos == BUFFER_SIZE) {
-						g_output_buffer[g_buffer_pos] = '\0';
-						g_buffer_pos = 0;
-						g_output = ft_strjoin(g_output, g_output_buffer, J_FREE_VAL_1);
-						// write(STDOUT_FILENO, g_output_buffer, g_buffer_pos);
-						// g_buffer_pos = 0;
-					}
-				}
-			}
+#pragma endregion
 
-		#pragma endregion
+#pragma region "Arguments"
 
-		#pragma region "Flash"
+	#pragma region "Text"
 
-			static void flush_buffer() {
-				if (g_buffer_pos > 0) {
-					g_output_buffer[g_buffer_pos] = '\0';
-					g_buffer_pos = 0;
-					g_output = ft_strjoin(g_output, g_output_buffer, J_FREE_VAL_1);
-					// write(STDOUT_FILENO, g_output_buffer, g_buffer_pos);
-					// g_buffer_pos = 0;
-				}
-			}
-
-		#pragma endregion
+		static const char *next_string(t_printf *p) {
+			if (p->next >= p->argc) return ("");
+			return (p->args[p->next++]);
+		}
 
 	#pragma endregion
 
-	#pragma region "Parse"
-
-		#pragma region "Flags"
-
-			static void parse_flags(const char **fmt, int *flags) {
-				*flags = 0;
-				while (**fmt) {
-					if		(**fmt == '-')		*flags |= 1;
-					else if (**fmt == '+')		*flags |= 2;
-					else if (**fmt == ' ')		*flags |= 4;
-					else if (**fmt == '#')		*flags |= 8;
-					else if (**fmt == '0')		*flags |= 16;
-					else						break;
-					(*fmt)++;
-				}
-			}
-
-		#pragma endregion
-
-		#pragma region "Width"
-
-			static int parse_width(const char **fmt) {
-				int	width = 0;
-
-				while (isdigit(**fmt)) {
-					width = width * 10 + (**fmt - '0');
-					(*fmt)++;
-				}
-
-				return (width);
-			}
-
-		#pragma endregion
-
-		#pragma region "Precision"
-
-			static int parse_precision(const char **fmt) {
-				int precision;
-
-				if (**fmt != '.') return (-1);
-				(*fmt)++;
-				precision = 0;
-				while (isdigit(**fmt)) {
-					precision = precision * 10 + (**fmt - '0');
-					(*fmt)++;
-				}
-
-				return (precision);
-			}
-
-		#pragma endregion
-
-		#pragma region "Length"
-
-			static int parse_length(const char **fmt) {
-				if (**fmt == 'l' && *(*fmt + 1) == 'l') {
-					(*fmt) += 2;
-					return (2);
-				}
-				if (**fmt == 'l') {
-					(*fmt)++;
-					return (1);
-				}
-
-				return (0);
-			}
-
-		#pragma endregion
-
-		#pragma region "Signed Len"
-
-			static long long parse_signed_len(const char *arg, int length, int *ok) {
-				char		*endptr;
-				long long	val;
-
-				shell.error = 0;
-				if (length == 2)	val = strtoll(arg, &endptr, 10);
-				else				val = (long long)strtol(arg, &endptr, 10);
-				if (*arg && (*endptr != '\0' || shell.error == ERANGE))	*ok = 0;
-				else												*ok = 1;
-
-				return (val);
-			}
-
-		#pragma endregion
-
-		#pragma region "Unsigned Len"
-
-			static unsigned long long parse_unsigned_len(const char *arg, int length) {
-				if (length == 2) return (strtoull(arg, NULL, 10));
-
-				return ((unsigned long long)strtoul(arg, NULL, 10));
-			}
-
-		#pragma endregion
-
-		#pragma region "Format"
-
-			static int append_token(t_fmt_token **tokens, size_t *count, size_t *cap, t_fmt_token *tok) {
-				t_fmt_token	*new_tokens;
-				size_t		new_cap;
-
-				if (*count >= *cap) {
-					new_cap = (*cap == 0) ? 16 : (*cap * 2);
-					new_tokens = realloc(*tokens, new_cap * sizeof(*new_tokens));
-					if (!new_tokens) return (1);
-					*tokens = new_tokens;
-					*cap = new_cap;
-				}
-				(*tokens)[(*count)++] = *tok;
-
-				return (0);
-			}
-
-			static int parse_format(const char *fmt, t_fmt_token **tokens, size_t *count, int *has_specs) {
-				size_t		cap;
-				const char	*p;
-				const char	*lit_start;
-				t_fmt_token	tok;
-				const char	*spec_ptr;
-
-				*count = 0;
-				*has_specs = 0;
-				cap = 0;
-				*tokens = NULL;
-				p = fmt;
-				lit_start = p;
-				while (*p) {
-					if (*p == '%') {
-						if (p > lit_start) {
-							tok.is_spec = 0;
-							tok.lit = lit_start;
-							tok.lit_len = (size_t)(p - lit_start);
-							if (append_token(tokens, count, &cap, &tok)) return (1);
-						}
-						if (*(p + 1) == '%') {
-							tok.is_spec = 1;
-							tok.flags = 0;
-							tok.width = 0;
-							tok.precision = -1;
-							tok.length = 0;
-							tok.spec = '%';
-							if (append_token(tokens, count, &cap, &tok)) return (1);
-							p += 2;
-							lit_start = p;
-							continue;
-						}
-						spec_ptr = p + 1;
-						parse_flags(&spec_ptr, &tok.flags);
-						tok.width = parse_width(&spec_ptr);
-						tok.precision = parse_precision(&spec_ptr);
-						tok.length = parse_length(&spec_ptr);
-						tok.spec = *spec_ptr;
-						tok.is_spec = 1;
-						if (append_token(tokens, count, &cap, &tok)) return (1);
-						if (tok.spec && tok.spec != '%') *has_specs = 1;
-						if (*spec_ptr) spec_ptr++;
-						p = spec_ptr;
-						lit_start = p;
-						continue;
-					}
-					p++;
-				}
-				if (p > lit_start) {
-					tok.is_spec = 0;
-					tok.lit = lit_start;
-					tok.lit_len = (size_t)(p - lit_start);
-					if (append_token(tokens, count, &cap, &tok)) return (1);
-				}
-
-				return (0);
-			}
-
-		#pragma endregion
-
-	#pragma endregion
-
-	#pragma region "Print"
-
-		#pragma region "Num to Str"
-
-			static int num_to_str(unsigned long long num, char *buffer, int base, int uppercase) {
-				const char	*digits;
-				char		*ptr;
-				int			len;
-
-				digits = uppercase ? "0123456789ABCDEF" : "0123456789abcdef";
-				ptr = buffer + 63;
-				*ptr = '\0';
-				if (num == 0) {
-					buffer[0] = '0';
-					buffer[1] = '\0';
-					return (1);
-				}
-				while (num > 0) {
-					*--ptr = digits[num % base];
-					num /= base;
-				}
-				len = buffer + 63 - ptr;
-				memmove(buffer, ptr, len + 1);
-
-				return (len);
-			}
-
-		#pragma endregion
-
-		#pragma region "Padding"
-
-			static void print_padding(int count, char pad_char) {
-				char	pads[64];
-				int		chunk;
-
-				if (count <= 0) return;
-				memset(pads, pad_char, sizeof(pads));
-				while (count > 0) {
-					chunk = (count > (int)sizeof(pads)) ? (int)sizeof(pads) : count;
-					buffer_string(pads, (size_t)chunk);
-					count -= chunk;
-				}
-			}
-
-		#pragma endregion
-
-		#pragma region "Int"
-
-			static void print_int(long long num, int width, int precision, int flags) {
-				char	buffer[64];
-				int		len;
-				char	sign;
-				int		pad_char;
-				int		is_negative;
-				int		total_len;
-				unsigned long long	abs_num;
-
-				is_negative = (num < 0);
-				if (is_negative)						abs_num = (unsigned long long)(-(num + 1)) + 1;
-				else									abs_num = (unsigned long long)num;
-				if (abs_num == 0 && precision == 0)		len = 0;
-				else									len = num_to_str(abs_num, buffer, 10, 0);
-
-				while (len < precision) {
-					memmove(buffer + 1, buffer, len + 1);
-					buffer[0] = '0';
-					len++;
-				}
-
-				sign = 0;
-				if		(is_negative)	sign = '-';
-				else if (flags & 2)		sign = '+';
-				else if (flags & 4)		sign = ' ';
-
-				total_len = len + (sign ? 1 : 0);
-				pad_char = ((flags & 16) && precision < 0 && !(flags & 1)) ? '0' : ' ';
-
-				if (!(flags & 1) && pad_char == ' ')	print_padding(width - total_len, ' ');
-				if (sign)								buffer_char(sign);
-				if (!(flags & 1) && pad_char == '0')	print_padding(width - total_len, '0');
-				if (len > 0)							buffer_string(buffer, len);
-				if (flags & 1)							print_padding(width - total_len, ' ');
-			}
-
-		#pragma endregion
-
-		#pragma region "Unsigned"
-
-			static void print_unsigned(unsigned long long num, int base, int width, int precision, int flags, int uppercase) {
-				char	buffer[64];
-				int		len;
-				int		pad_char;
-				int		prefix_len;
-				int		total_len;
-
-				if (num == 0 && precision == 0)		len = 0;
-				else								len = num_to_str(num, buffer, base, uppercase);
-
-				while (len < precision) {
-					memmove(buffer + 1, buffer, len + 1);
-					buffer[0] = '0';
-					len++;
-				}
-				prefix_len = 0;
-				if ((flags & 8) && num != 0) {
-					if		(base == 8 && buffer[0] != '0')	prefix_len = 1;
-					else if (base == 16)					prefix_len = 2;
-				}
-				total_len = len + prefix_len;
-
-				pad_char = ((flags & 16) && precision < 0 && !(flags & 1)) ? '0' : ' ';
-				if (!(flags & 1) && pad_char == ' ')	print_padding(width - total_len, ' ');
-				if ((flags & 8) && num != 0) {
-					if (base == 8 && buffer[0] != '0')	buffer_char('0');
-					else if (base == 16) {
-						buffer_char('0');
-						buffer_char(uppercase ? 'X' : 'x');
-					}
-				}
-				if (!(flags & 1) && pad_char == '0')	print_padding(width - total_len, '0');
-				if (len > 0)							buffer_string(buffer, len);
-				if (flags & 1)							print_padding(width - total_len, ' ');
-			}
-
-		#pragma endregion
-
-		#pragma region "Float"
-
-			static void print_float(double num, int width, int precision, int flags) {
-				char	buffer[128];
-				int		len;
-				char	sign;
-				int		pad_char;
-				int		is_negative;
-				int		total_len;
-				long	int_part;
-				double	frac_part;
-				int		i;
-				unsigned long long	mult;
-				unsigned long long	frac;
-
-				if (precision < 0) precision = 6;
-				is_negative = (num < 0);
-				if (is_negative) num = -num;
-
-				int_part = (long long)num;
-				frac_part = num - int_part;
-				mult = 1;
-				for (i = 0; i < precision; i++) mult *= 10;
-				frac = (unsigned long long)(frac_part * (double)mult + 0.5);
-				if (frac >= mult) {
-					int_part++;
-					frac = 0;
-				}
-
-				len = num_to_str((unsigned long long)int_part, buffer, 10, 0);
-				if (precision > 0) {
-					buffer[len++] = '.';
-					for (i = precision - 1; i >= 0; i--) {
-						buffer[len + i] = '0' + (frac % 10);
-						frac /= 10;
-					}
-					len += precision;
-				}
-				buffer[len] = '\0';
-
-				sign = 0;
-				if		(is_negative)	sign = '-';
-				else if (flags & 2)		sign = '+';
-				else if (flags & 4)		sign = ' ';
-
-				total_len = len + (sign ? 1 : 0);
-				pad_char = ((flags & 16) && !(flags & 1)) ? '0' : ' ';
-
-				if (!(flags & 1) && pad_char == ' ')	print_padding(width - total_len, ' ');
-				if (sign)								buffer_char(sign);
-				if (!(flags & 1) && pad_char == '0')	print_padding(width - total_len, '0');
-				buffer_string(buffer, len);
-				if (flags & 1)							print_padding(width - total_len, ' ');
-			}
-
-		#pragma endregion
-
-		#pragma region "Float Scientific"
-
-			static void print_float_scientific(double num, int width, int precision, int flags, char spec) {
-				char	fmt[32];
-				char	out[256];
-				int		pos;
-				int		n;
-				char	*dyn;
-
-				pos = 0;
-				fmt[pos++] = '%';
-				if (flags & 1)		fmt[pos++] = '-';
-				if (flags & 2)		fmt[pos++] = '+';
-				if (flags & 4)		fmt[pos++] = ' ';
-				if (flags & 8)		fmt[pos++] = '#';
-				if (flags & 16)		fmt[pos++] = '0';
-				if (width > 0)		pos += snprintf(fmt + pos, sizeof(fmt) - pos, "%d", width);
-				if (precision >= 0)	pos += snprintf(fmt + pos, sizeof(fmt) - pos, ".%d", precision);
-				fmt[pos++] = spec;
-				fmt[pos] = '\0';
-
-				n = snprintf(out, sizeof(out), fmt, num);
-				if (n < 0) return;
-				if (n < (int)sizeof(out)) {
-					buffer_string(out, (size_t)n);
-					return;
-				}
-				dyn = malloc((size_t)n + 1);
-				if (!dyn) return;
-				snprintf(dyn, (size_t)n + 1, fmt, num);
-				buffer_string(dyn, (size_t)n);
-				free(dyn);
-			}
-
-		#pragma endregion
-
-		#pragma region "String"
-
-			static void print_string(const char *str, int width, int precision, int flags) {
-				int len;
-				int print_len;
-
-				if (!str) str = "(null)";
-				len = ft_strlen(str);
-				print_len = len;
-				if (precision >= 0 && precision < len)	print_len = precision;
-				if (!(flags & 1))						print_padding(width - print_len, ' ');
-				buffer_string(str, print_len);
-				if (flags & 1)							print_padding(width - print_len, ' ');
-			}
-
-		#pragma endregion
-
-	#pragma endregion
-
-	#pragma region "Process"
-
-		#pragma region "Escapes"
-
-			static int has_escape(const char *str) {
-				if (!str) return (0);
-				while (*str) {
-					if (*str == '\\') return (1);
-					str++;
-				}
-
-				return (0);
-			}
-
-			static char *process_escapes(const char *str) {
-				char		*result;
-				char		*dst;
-				const char	*src;
-				int			val;
-				int			count;
-
-				result = malloc(strlen(str) + 1);
-				if (!result) return (NULL);
-				dst = result;
-				src = str;
-				while (*src) {
-					if (*src == '\\' && *(src + 1)) {
-						src++;
-						if		(*src == 'n')		*dst++ = '\n';
-						else if (*src == 't')		*dst++ = '\t';
-						else if (*src == 'r')		*dst++ = '\r';
-						else if (*src == 'b')		*dst++ = '\b';
-						else if (*src == 'a')		*dst++ = '\a';
-						else if (*src == 'v')		*dst++ = '\v';
-						else if (*src == 'f')		*dst++ = '\f';
-						else if (*src == '\\')		*dst++ = '\\';
-						else if (*src == '"')		*dst++ = '"';
-						else if (*src == '\'')		*dst++ = '\'';
-						else if (*src >= '0' && *src <= '7') {
-							val = count = 0;
-							while (*src >= '0' && *src <= '7' && count < 3) {
-								val = val * 8 + (*src - '0');
-								src++;
-								count++;
-							}
-							*dst++ = (char)val;
-							src--;
-						} else if (*src == 'x') {
-							val = count = 0;
-							src++;
-							while (isxdigit(*src) && count < 2) {
-								if		(*src >= '0' && *src <= '9')	val = val * 16 + (*src - '0');
-								else if (*src >= 'a' && *src <= 'f')	val = val * 16 + (*src - 'a' + 10);
-								else if (*src >= 'A' && *src <= 'F')	val = val * 16 + (*src - 'A' + 10);
-								src++;
-								count++;
-							}
-							*dst++ = (char)val;
-							src--;
-						} else if (*src == 'c') {
-							free(result);
-							return (NULL);
-						} else *dst++ = *src;
-						src++;
-					}
-					else *dst++ = *src++;
-				}
-				*dst = '\0';
-
-				return (result);
-			}
-
-		#pragma endregion
-
-		#pragma region "Specifier"
-
-			static int process_specifier_parsed(const t_fmt_token *tok, char **args, int *arg_idx, int arg_count) {
-				int			flags;
-				int			width;
-				int			precision;
-				int			length;
-				char		spec;
-				const char	*arg;
-				long long	num;
-				int			ok;
-
-				flags = tok->flags;
-				width = tok->width;
-				precision = tok->precision;
-				length = tok->length;
-				spec = tok->spec;
-				if (!spec) return (1);
-				arg = (*arg_idx < arg_count) ? args[*arg_idx] : "";
-				if (spec == '%') {
-					buffer_char('%');
-					return (0);
-				}
-
-				if (spec == 'd' || spec == 'i') {
-					num = parse_signed_len(arg, length, &ok);
-					if (!ok) {
-						char err_msg[256];
-						snprintf(err_msg, sizeof(err_msg), "%s: printf: %s: invalid number\n", error_prefix(), arg);
-						write(STDERR_FILENO, err_msg, ft_strlen(err_msg));
-						g_conversion_error = 1;
-						num = 0;
-					}
-					print_int(num, width, precision, flags);
-					(*arg_idx)++;
-				}
-				else if (spec == 'u')
-				{
-					print_unsigned(parse_unsigned_len(arg, length), 10, width, precision, flags, 0);
-					(*arg_idx)++;
-				}
-				else if (spec == 'o')
-				{
-					print_unsigned(parse_unsigned_len(arg, length), 8, width, precision, flags, 0);
-					(*arg_idx)++;
-				}
-				else if (spec == 'x')
-				{
-					print_unsigned(parse_unsigned_len(arg, length), 16, width, precision, flags, 0);
-					(*arg_idx)++;
-				}
-				else if (spec == 'X')
-				{
-					print_unsigned(parse_unsigned_len(arg, length), 16, width, precision, flags, 1);
-					(*arg_idx)++;
-				}
-				else if (spec == 'f' || spec == 'F')
-				{
-					print_float(strtod(arg, NULL), width, precision, flags);
-					(*arg_idx)++;
-				}
-				else if (spec == 'e' || spec == 'E' || spec == 'g' || spec == 'G')
-				{
-					print_float_scientific(strtod(arg, NULL), width, precision, flags, spec);
-					(*arg_idx)++;
-				}
-				else if (spec == 's')
-				{
-					print_string(arg, width, precision, flags);
-					(*arg_idx)++;
-				}
-				else if (spec == 'c')
-				{
-					char c = arg[0] ? arg[0] : 0;
-					if (!(flags & 1))	print_padding(width - 1, ' ');
-					buffer_char(c);
-					if (flags & 1)		print_padding(width - 1, ' ');
-					(*arg_idx)++;
-				}
-				else if (spec == 'b')
-				{
-					if (has_escape(arg)) {
-						char *processed = process_escapes(arg);
-						if (!processed) return (1);
-						print_string(processed, width, precision, flags);
-						free(processed);
-					} else {
-						print_string(arg, width, precision, flags);
-					}
-					(*arg_idx)++;
-				}
-				else
-				{
-					buffer_char('%');
-					buffer_char(spec);
-					return (1);
-				}
-				return (0);
-			}
-
-		#pragma endregion
-
-	#pragma endregion
-
-	#pragma region "Main"
-
-		static int printf_main(int argc, char **argv) {
-			char		*format;
-			char		*processed_fmt;
-			int			arg_idx = 1;
-			int			ret = 0;
-			int			has_format_specs;
-			int			free_fmt;
-			t_fmt_token	*tokens;
-			size_t		count;
-			size_t		i;
-
-			g_buffer_pos = 0;
-			if (!argc) return (1);
-			format = argv[0];
-
-			processed_fmt = format;
-			free_fmt = 0;
-			if (has_escape(format)) {
-				processed_fmt = process_escapes(format);
-				if (!processed_fmt) return (1);
-				free_fmt = 1;
-			}
-			if (parse_format(processed_fmt, &tokens, &count, &has_format_specs)) {
-				if (free_fmt) free(processed_fmt);
-				return (1);
-			}
-
-			do {
-				for (i = 0; i < count; i++) {
-					if (tokens[i].is_spec) {
-						if (process_specifier_parsed(&tokens[i], argv, &arg_idx, argc) != 0) {
-							ret = 1;
-							break;
-						}
-					} else {
-						buffer_string(tokens[i].lit, tokens[i].lit_len);
-					}
-				}
-			} while (has_format_specs && arg_idx < argc && !ret);
-
-			free(tokens);
-			if (free_fmt) free(processed_fmt);
-			flush_buffer();
-
-			return (ret);
+	#pragma region "Numbers"
+
+		static void invalid_number(t_printf *p, const char *arg) {
+			error_print("printf: %s: %s", arg, executor_number_error(arg));
+			p->conversion_error = 1;
+		}
+
+		static void out_of_range(const char *arg) {
+			error_print("printf: warning: %s: %s", arg, strerror(ERANGE));
+		}
+
+		// 'c o "c: el código del carácter que sigue, multibyte si lo es
+		static intmax_t char_code(const char *arg) {
+			wchar_t		wc = 0;
+			mbstate_t	state;
+
+			memset(&state, 0, sizeof(state));
+			size_t len = mbrtowc(&wc, arg + 1, strlen(arg + 1), &state);
+			if (len != (size_t)-1 && len != (size_t)-2 && len > 0) return ((intmax_t)wc);
+			return ((unsigned char)arg[1]);
+		}
+
+		static int is_char_code(const char *arg) {
+			return (arg[0] == '\'' || arg[0] == '"');
+		}
+
+		// Como getintmax de bash: base 0 (0x1f, 010), basura detrás da error pero vale lo leído,
+		// y fuera de rango solo avisa
+		static intmax_t next_signed(t_printf *p) {
+			if (p->next >= p->argc) return (0);
+			const char *arg = p->args[p->next++];
+			if (is_char_code(arg)) return (char_code(arg));
+
+			char *end = NULL;
+			errno = 0;
+			intmax_t value = strtoimax(arg, &end, 0);
+			if (*end)					invalid_number(p, arg);
+			else if (errno == ERANGE)	out_of_range(arg);
+			return (value);
+		}
+
+		static uintmax_t next_unsigned(t_printf *p) {
+			if (p->next >= p->argc) return (0);
+			const char *arg = p->args[p->next++];
+			if (is_char_code(arg)) return ((uintmax_t)char_code(arg));
+
+			char *end = NULL;
+			errno = 0;
+			uintmax_t value = strtoumax(arg, &end, 0);
+			if (*end)					invalid_number(p, arg);
+			else if (errno == ERANGE)	out_of_range(arg);
+			return (value);
+		}
+
+		static long double next_float(t_printf *p) {
+			if (p->next >= p->argc) return (0);
+			const char *arg = p->args[p->next++];
+			if (is_char_code(arg)) return ((long double)char_code(arg));
+
+			char *end = NULL;
+			errno = 0;
+			long double value = strtold(arg, &end);
+			if (*end)					invalid_number(p, arg);
+			else if (errno == ERANGE)	out_of_range(arg);
+			return (value);
+		}
+
+		// La anchura o la precisión de un *: un int, recortado con aviso. Como getint de bash,
+		// el aviso nombra el argumento siguiente, y sin más argumentos ni se avisa ni se recorta
+		static int next_int(t_printf *p) {
+			intmax_t value = next_signed(p);
+
+			if (p->next >= p->argc) return ((int)value);
+			if (value > INT_MAX || value < INT_MIN) out_of_range(p->args[p->next]);
+			if (value > INT_MAX) value = INT_MAX;
+			if (value < INT_MIN) value = INT_MIN;
+			return ((int)value);
 		}
 
 	#pragma endregion
 
 #pragma endregion
 
+#pragma region "Escapes"
+
+	static int hex_value(char c) {
+		if (isdigit((unsigned char)c)) return (c - '0');
+		return (tolower((unsigned char)c) - 'a' + 10);
+	}
+
+	// Un código Unicode en UTF-8
+	static size_t utf8_encode(unsigned long code, char *out) {
+		if (code < 0x80)	{ out[0] = (char)code; return (1); }
+		if (code < 0x800)	{ out[0] = (char)(0xC0 | (code >> 6)); out[1] = (char)(0x80 | (code & 0x3F)); return (2); }
+		if (code < 0x10000) {
+			out[0] = (char)(0xE0 | (code >> 12));
+			out[1] = (char)(0x80 | ((code >> 6) & 0x3F));
+			out[2] = (char)(0x80 | (code & 0x3F));
+			return (3);
+		}
+		out[0] = (char)(0xF0 | ((code >> 18) & 0x07));
+		out[1] = (char)(0x80 | ((code >> 12) & 0x3F));
+		out[2] = (char)(0x80 | ((code >> 6) & 0x3F));
+		out[3] = (char)(0x80 | (code & 0x3F));
+		return (4);
+	}
+
+	// Como tescape de bash: text apunta detrás de la barra. Deja en out los bytes que salen y
+	// devuelve cuántos caracteres de text se consumen; 0 si la barra sale tal cual y el carácter
+	// siguiente se trata como uno normal. in_argument es %b: \0 lleva hasta tres octales más,
+	// \', \" y \? se quedan con la barra, y \c (stop) corta toda la salida
+	static size_t escape(const char *text, char *out, size_t *out_len, int in_argument, int *stop) {
+		const char	*p = text;
+		char		c = *p++;
+
+		*out_len = 1;
+		switch (c) {
+			case 'a':	*out = '\a';	break;
+			case 'b':	*out = '\b';	break;
+			case 'e':
+			case 'E':	*out = '\033';	break;
+			case 'f':	*out = '\f';	break;
+			case 'n':	*out = '\n';	break;
+			case 'r':	*out = '\r';	break;
+			case 't':	*out = '\t';	break;
+			case 'v':	*out = '\v';	break;
+			case '\\':	*out = '\\';	break;
+			case '0': case '1': case '2': case '3': case '4': case '5': case '6': case '7': {
+				int value = c - '0';
+				int more = 2 + (value == 0 && in_argument);
+				for (; *p >= '0' && *p <= '7' && more--; ++p) value = value * 8 + (*p - '0');
+				*out = (char)(value & 0xFF);
+				break;
+			}
+			case 'x': {
+				int value = 0, more = 2;
+				for (; isxdigit((unsigned char)*p) && more--; ++p) value = value * 16 + hex_value(*p);
+				if (p == text + 1) {
+					error_print("printf: missing hex digit for \\x");
+					*out = '\\';
+					return (0);
+				}
+				*out = (char)(value & 0xFF);
+				break;
+			}
+			case 'u':
+			case 'U': {
+				unsigned long	value = 0;
+				int				more = (c == 'u') ? 4 : 8;
+				for (; isxdigit((unsigned char)*p) && more--; ++p) value = value * 16 + hex_value(*p);
+				if (p == text + 1) {
+					error_print("printf: missing unicode digit for \\%c", c);
+					*out = '\\';
+					return (0);
+				}
+				if (value > 0x10FFFF) value = 0xFFFD;
+				*out_len = utf8_encode(value, out);
+				break;
+			}
+			case '\'':
+			case '"':
+			case '?':
+				if (in_argument) {
+					*out = '\\';
+					return (0);
+				}
+				*out = c;
+				break;
+			case 'c':
+				if (in_argument) {
+					*stop = 1;
+					*out_len = 0;
+					break;
+				}
+				*out = '\\';
+				return (0);
+			default:
+				*out = '\\';
+				return (0);
+		}
+		return ((size_t)(p - text));
+	}
+
+	// %b: el argumento con sus escapes resueltos. Puede llevar bytes nulos
+	static void expand_argument(const char *arg, t_text *out, int *stop) {
+		for (size_t i = 0; arg[i]; ) {
+			if (arg[i] != '\\' || !arg[i + 1]) {
+				text_append(out, arg + i++, 1);
+				continue;
+			}
+
+			char	bytes[8];
+			size_t	len = 0;
+			i++;
+			i += escape(arg + i, bytes, &len, 1, stop);
+			if (*stop) return;
+			text_append(out, bytes, len);
+		}
+	}
+
+#pragma endregion
+
+#pragma region "Quote"
+
+	// Los caracteres que sh_backslash_quote de bash protege con una barra
+	static int needs_backslash(unsigned char c) {
+		return (c && strchr(" \t\n!\"$&'()*,;<>?[\\]^`{|}", c) != NULL);
+	}
+
+	// Como ansic_shouldquote: algo que no se puede imprimir, también un multibyte inválido
+	static int needs_ansi(const char *text) {
+		mbstate_t state;
+
+		memset(&state, 0, sizeof(state));
+		for (size_t i = 0; text[i]; ) {
+			unsigned char c = (unsigned char)text[i];
+			if (c < 0x80) {
+				if (!isprint(c)) return (1);
+				i++;
+				continue;
+			}
+
+			wchar_t	wc = 0;
+			size_t	len = mbrtowc(&wc, text + i, MB_CUR_MAX, &state);
+			if (len == (size_t)-1 || len == (size_t)-2 || !len || !iswprint((wint_t)wc)) return (1);
+			i += len;
+		}
+		return (0);
+	}
+
+	// $'...' como ansic_quote: los escapes de C, \E, y en octal lo que no se puede imprimir
+	static void quote_ansi(const char *text, t_text *out) {
+		mbstate_t state;
+
+		memset(&state, 0, sizeof(state));
+		text_append(out, "$'", 2);
+		for (size_t i = 0; text[i]; ) {
+			unsigned char	c = (unsigned char)text[i];
+			char			escaped = 0;
+
+			switch (c) {
+				case 033:	escaped = 'E';	break;
+				case '\a':	escaped = 'a';	break;
+				case '\v':	escaped = 'v';	break;
+				case '\b':	escaped = 'b';	break;
+				case '\f':	escaped = 'f';	break;
+				case '\n':	escaped = 'n';	break;
+				case '\r':	escaped = 'r';	break;
+				case '\t':	escaped = 't';	break;
+				case '\\':
+				case '\'':	escaped = (char)c;	break;
+			}
+			if (escaped) {
+				text_append_char(out, '\\');
+				text_append_char(out, escaped);
+				i++;
+				continue;
+			}
+
+			size_t len = 1;
+			int printable = (c < 0x80 && isprint(c));
+			if (c >= 0x80) {
+				wchar_t wc = 0;
+				len = mbrtowc(&wc, text + i, MB_CUR_MAX, &state);
+				printable = (len != (size_t)-1 && len != (size_t)-2 && len && iswprint((wint_t)wc));
+				if (!printable) {
+					memset(&state, 0, sizeof(state));
+					len = 1;
+				}
+			}
+			if (!printable) {
+				char octal[8];
+				snprintf(octal, sizeof(octal), "\\%03o", c);
+				text_append(out, octal, 4);
+			}
+			else text_append(out, text + i, len);
+			i += len;
+		}
+		text_append_char(out, '\'');
+	}
+
+	// %q: '' si está vacío, $'...' si hay algo que no se imprime y si no, con barras. La
+	// almohadilla al principio y la tilde al principio o detrás de : o = también llevan barra
+	static void quote_argument(const char *text, t_text *out) {
+		if (!*text)				return (text_append(out, "''", 2));
+		if (needs_ansi(text))	return (quote_ansi(text, out));
+
+		for (size_t i = 0; text[i]; ++i) {
+			unsigned char	c = (unsigned char)text[i];
+			int				tilde = (c == '~' && (!i || text[i - 1] == ':' || text[i - 1] == '='));
+			if (needs_backslash(c) || (c == '#' && !i) || tilde) text_append_char(out, '\\');
+			text_append_char(out, (char)c);
+		}
+	}
+
+#pragma endregion
+
+#pragma region "Conversions"
+
+	#pragma region "String"
+
+		// Como printstr de bash: el texto con la anchura y la precisión de la especificación,
+		// contando bytes, también los nulos. Una precisión escrita con dígitos sube hasta la de
+		// spec->precision, que es como %Q evita cortar lo entrecomillado
+		static void print_string(t_printf *p, const t_spec *spec, const char *data, size_t len) {
+			const char	*f = spec->start + 1;
+			const char	*end = spec->start + spec->len;
+			int			left = 0;
+			long		width = 0, precision = -1;
+
+			for (; f < end && strchr(FLAGS, *f); ++f) if (*f == '-') left = 1;
+			if (f < end && *f == '*') {
+				f++;
+				width = spec->width;
+				if (width < 0) {
+					width = -width;
+					left = 1;
+				}
+			} else {
+				for (; f < end && isdigit((unsigned char)*f); ++f) if (width < INT_MAX) width = width * 10 + (*f - '0');
+			}
+			if (f < end && *f == '.') {
+				f++;
+				precision = 0;
+				if (f < end && *f == '*') precision = spec->precision;
+				else if (f < end && isdigit((unsigned char)*f)) {
+					for (; f < end && isdigit((unsigned char)*f); ++f) if (precision < INT_MAX) precision = precision * 10 + (*f - '0');
+					if (precision < spec->precision && spec->precision < INT_MAX) precision = spec->precision;
+				}
+			}
+
+			size_t count = len;
+			if (precision >= 0 && (size_t)precision < len) count = (size_t)precision;
+			long pad = width - (long)count;
+			if (pad < 0) pad = 0;
+
+			if (!left) output_padding(p, pad);
+			output(p, data, count);
+			if (left) output_padding(p, pad);
+		}
+
+	#pragma endregion
+
+	#pragma region "Number"
+
+		// Los números van a snprintf con la especificación tal cual, los modificadores de
+		// longitud cambiados por los de intmax_t o long double, como mklong de bash
+		static void spec_format(const t_spec *spec, const char *length, char *format, size_t size) {
+			snprintf(format, size, "%.*s%s%c", (int)spec->len, spec->start, length, spec->conversion);
+		}
+
+		#define FORMAT_NUMBER(p, spec, format, value)															\
+			do {																								\
+				int needed = 0;																					\
+				if ((spec)->has_width && (spec)->has_precision)	needed = snprintf(NULL, 0, format, (spec)->width, (spec)->precision, value);	\
+				else if ((spec)->has_width)						needed = snprintf(NULL, 0, format, (spec)->width, value);						\
+				else if ((spec)->has_precision)					needed = snprintf(NULL, 0, format, (spec)->precision, value);					\
+				else											needed = snprintf(NULL, 0, format, value);										\
+				if (needed < 0) break;																			\
+				char *number = malloc((size_t)needed + 1);														\
+				if (!number) break;																				\
+				if ((spec)->has_width && (spec)->has_precision)	snprintf(number, (size_t)needed + 1, format, (spec)->width, (spec)->precision, value);	\
+				else if ((spec)->has_width)						snprintf(number, (size_t)needed + 1, format, (spec)->width, value);					\
+				else if ((spec)->has_precision)					snprintf(number, (size_t)needed + 1, format, (spec)->precision, value);				\
+				else											snprintf(number, (size_t)needed + 1, format, value);									\
+				output(p, number, (size_t)needed);																\
+				free(number);																					\
+			} while (0)
+
+		// %c va a printf, que no hace caso de la precisión, con el primer byte o un nulo
+		static void print_char(t_printf *p, const t_spec *spec) {
+			char	format[128];
+			int		value = (unsigned char)next_string(p)[0];
+
+			spec_format(spec, "", format, sizeof(format));
+			FORMAT_NUMBER(p, spec, format, value);
+		}
+
+		static void print_signed(t_printf *p, const t_spec *spec) {
+			char		format[128];
+			intmax_t	value = next_signed(p);
+
+			spec_format(spec, "j", format, sizeof(format));
+			FORMAT_NUMBER(p, spec, format, value);
+		}
+
+		static void print_unsigned(t_printf *p, const t_spec *spec) {
+			char		format[128];
+			uintmax_t	value = next_unsigned(p);
+
+			spec_format(spec, "j", format, sizeof(format));
+			FORMAT_NUMBER(p, spec, format, value);
+		}
+
+		static void print_float(t_printf *p, const t_spec *spec) {
+			char		format[128];
+			long double	value = next_float(p);
+
+			spec_format(spec, "L", format, sizeof(format));
+			FORMAT_NUMBER(p, spec, format, value);
+		}
+
+	#pragma endregion
+
+	#pragma region "Time"
+
+		// %(formato)T: el argumento son segundos desde la época, -1 ahora y -2 el arranque del
+		// shell; sin argumento, ahora. Con TZ del shell, no la del entorno del proceso
+		static void print_time(t_printf *p, const t_spec *spec, const char *format) {
+			intmax_t	arg = -1;
+			time_t		seconds = 0;
+			char		buffer[1024];
+
+			if (p->next < p->argc) arg = next_signed(p);
+			if (arg == -1)		seconds = time(NULL);
+			else if (arg == -2)	seconds = (time_t)shell.started;
+			else				seconds = (time_t)arg;
+
+			// Como sv_tz de bash, solo cuenta si está exportada
+			t_var		*tz_var = variable_get(shell.env, "TZ", 1);
+			const char	*tz = NULL;
+			if (tz_var && (tz_var->flags & VAR_EXPORTED)) tz = variable_scalar_get(shell.env, "TZ");
+			shell.error = 0;
+			if (tz)	setenv("TZ", tz, 1);
+			else	unsetenv("TZ");
+			tzset();
+
+			struct tm *tm = localtime(&seconds);
+			if (!tm) {
+				seconds = 0;
+				tm = localtime(&seconds);
+			}
+
+			size_t len = 0;
+			if (tm) len = strftime(buffer, sizeof(buffer), *format ? format : "%X", tm);
+			print_string(p, spec, buffer, len);
+		}
+
+		// Lo de dentro de %( ... )T, con paréntesis anidados. Devuelve el formato, o NULL si no
+		// sigue una T, con *fmt en el carácter que no vale
+		static char *time_format(const char **fmt) {
+			const char	*begin = *fmt + 1;
+			const char	*f = begin;
+			int			depth = 1;
+
+			for (; *f; ++f) {
+				if (*f == '(')	depth++;
+				if (*f == ')')	depth--;
+				if (!depth) break;
+			}
+			char *format = ft_substr(begin, 0, (int)(f - begin));
+			if (*f) f++;
+			*fmt = f;
+			if (*f != 'T') return (free(format), NULL);
+			return (format);
+		}
+
+	#pragma endregion
+
+	#pragma region "Assign"
+
+		// %n: lo escrito en esta pasada del formato, a la variable que da el argumento
+		static int assign_count(t_printf *p) {
+			const char *name = next_string(p);
+
+			if (!*name) return (0);
+			for (size_t i = 0; name[i]; ++i) {
+				if ((!i && isdigit((unsigned char)name[i])) || (!isalnum((unsigned char)name[i]) && name[i] != '_')) {
+					error_print("printf: `%s': not a valid identifier", name);
+					return (1);
+				}
+			}
+
+			char text[64];
+			snprintf(text, sizeof(text), "=%lld", p->total - p->pass_start);
+			char *assignment = ft_strjoin(name, text, J_FREE_NONE);
+			if (!assignment) return (1);
+			int failed = assign_text(assignment, NULL, 0, 0, 0);
+			free(assignment);
+			return (failed != 0);
+		}
+
+	#pragma endregion
+
+	#pragma region "Quoted"
+
+		// %q y %Q. En %Q, la precisión escrita con dígitos corta el argumento antes de
+		// entrecomillarlo y lo entrecomillado no se corta; una precisión vacía sí lo deja vacío,
+		// como en bash
+		static void print_quoted(t_printf *p, t_spec *spec) {
+			const char	*text = next_string(p);
+			char		*cut = NULL;
+
+			if (spec->conversion == 'Q' && spec->precision_digits) {
+				long precision = 0;
+				for (const char *d = spec->precision_digits; isdigit((unsigned char)*d); ++d) if (precision < INT_MAX) precision = precision * 10 + (*d - '0');
+				spec->precision = (int)precision;
+				if ((size_t)precision < strlen(text)) text = cut = ft_substr(text, 0, (int)precision);
+				if (!text) text = "";
+			}
+
+			t_text quoted = {0};
+			quote_argument(text, &quoted);
+			if (spec->conversion == 'Q' && (long)quoted.len > spec->precision) spec->precision = (int)quoted.len;
+			print_string(p, spec, quoted.value ? quoted.value : "", quoted.len);
+			text_free(&quoted);
+			free(cut);
+		}
+
+	#pragma endregion
+
+#pragma endregion
+
+#pragma region "Format"
+
+	// Resultado de una especificación: seguir, o parar con un código
+	enum e_spec_result {
+		SPEC_CONTINUE,
+		SPEC_FAILED,			// error: printf termina con 1
+		SPEC_STOP				// \c de %b: termina con lo que llevaba
+	};
+
+	// Una especificación a partir del %, con *fmt en él. Deja *fmt en su último carácter
+	static int conversion(t_printf *p, const char **fmt) {
+		const char	*start = *fmt;
+		const char	*f = start + 1;
+		t_spec		spec = { .start = start };
+
+		for (; *f && strchr(FLAGS, *f); ++f);
+		if (*f == '*') {
+			f++;
+			spec.has_width = 1;
+			spec.width = next_int(p);
+		}
+		else for (; isdigit((unsigned char)*f); ++f);
+		if (*f == '.') {
+			f++;
+			if (*f == '*') {
+				f++;
+				spec.has_precision = 1;
+				spec.precision = next_int(p);
+			} else {
+				if (*f == '-') f++;
+				if (isdigit((unsigned char)*f)) spec.precision_digits = f;
+				for (; isdigit((unsigned char)*f); ++f);
+			}
+		}
+		spec.len = (size_t)(f - start);
+		for (; *f && strchr(LENGTHS, *f); ++f);
+
+		if (!*f) {
+			error_print("printf: `%s': missing format character", start);
+			return (SPEC_FAILED);
+		}
+		spec.conversion = *f;
+		*fmt = f;
+
+		switch (spec.conversion) {
+			case 'c':
+				print_char(p, &spec);
+				break;
+			case 's': {
+				const char *text = next_string(p);
+				print_string(p, &spec, text, strlen(text));
+				break;
+			}
+			case 'b': {
+				t_text	expanded = {0};
+				int		stop = 0;
+				expand_argument(next_string(p), &expanded, &stop);
+				print_string(p, &spec, expanded.value ? expanded.value : "", expanded.len);
+				text_free(&expanded);
+				if (stop) return (SPEC_STOP);
+				break;
+			}
+			case 'q':
+			case 'Q':
+				print_quoted(p, &spec);
+				break;
+			case '(': {
+				char *format = time_format(fmt);
+				if (!format) {
+					error_print("printf: warning: `%c': invalid time format specification", **fmt);
+					*fmt = start;
+					output_char(p, '%');
+					break;
+				}
+				print_time(p, &spec, format);
+				free(format);
+				break;
+			}
+			case 'n':
+				if (assign_count(p)) return (SPEC_FAILED);
+				break;
+			case 'd':
+			case 'i':
+				print_signed(p, &spec);
+				break;
+			case 'o': case 'u': case 'x': case 'X':
+				print_unsigned(p, &spec);
+				break;
+			case 'e': case 'E': case 'f': case 'F': case 'g': case 'G': case 'a': case 'A':
+				print_float(p, &spec);
+				break;
+			default:
+				error_print("printf: `%c': invalid format character", spec.conversion);
+				return (SPEC_FAILED);
+		}
+		return (SPEC_CONTINUE);
+	}
+
+	// Una pasada del formato. En el formato, \c no corta: sale tal cual, como en bash
+	static int format_pass(t_printf *p, const char *format) {
+		for (const char *fmt = format; *fmt; ++fmt) {
+			if (*fmt == '\\') {
+				char	bytes[8];
+				size_t	len = 0;
+				int		stop = 0;
+				fmt += escape(fmt + 1, bytes, &len, 0, &stop);
+				output(p, bytes, len);
+				continue;
+			}
+			if (*fmt != '%') {
+				output_char(p, *fmt);
+				continue;
+			}
+			if (fmt[1] == '%') {
+				output_char(p, '%');
+				fmt++;
+				continue;
+			}
+
+			int result = conversion(p, &fmt);
+			if (result != SPEC_CONTINUE) return (result);
+		}
+		return (SPEC_CONTINUE);
+	}
+
+#pragma endregion
+
 #pragma region "Printf"
+
+	// -v: un nombre o un elemento de array
+	static int valid_variable(const char *name) {
+		const char *bracket = strchr(name, '[');
+		size_t		len = bracket ? (size_t)(bracket - name) : strlen(name);
+
+		if (!len || (!isalpha((unsigned char)*name) && *name != '_')) return (0);
+		for (size_t i = 1; i < len; ++i) {
+			if (!isalnum((unsigned char)name[i]) && name[i] != '_') return (0);
+		}
+		if (!bracket) return (1);
+		size_t end = strlen(name);
+		return (end > len + 2 && name[end - 1] == ']');
+	}
+
+	// Como PRETURN de bash: lo producido va a la variable o se termina de escribir, y un fallo
+	// al escribir se avisa y da 1
+	static int finish(t_printf *p, const char *variable, int code) {
+		if (variable) {
+			char *assignment = ft_strjoin(variable, "=", J_FREE_NONE);
+			if (assignment) assignment = ft_strjoin(assignment, p->out.value ? p->out.value : "", J_FREE_VAL_1);
+			int failed = (!assignment || assign_text(assignment, NULL, 0, 0, 0) != 0);
+			free(assignment);
+			text_free(&p->out);
+			if (failed) return (1);
+			return (code);
+		}
+
+		output_flush(p);
+		text_free(&p->out);
+		if (p->write_failed) {
+			error_print("printf: write error: %s", strerror(p->write_failed));
+			return (1);
+		}
+		return (code);
+	}
 
 	int bt_printf(int argc, char **argv) {
 		t_long_option long_opts[] = {
@@ -845,133 +885,45 @@
 			{NULL, 0, 0}
 		};
 
-		t_parse_result *result = parse_options(argc, argv, "v:", NULL, long_opts, "printf [-v var] format [arguments]", IGNORE_OFF);
+		t_parse_result *result = parse_options(argc, argv, "v:", NULL, long_opts, PRINTF_USAGE, IGNORE_OFF);
 		if (!result) return (free_options(result), (shell.error == E_OPT_MAX || shell.error == E_OPT_INVALID || shell.error == E_OPT_NO_ARGUMENT) ? 2 : 1);
 
 		if (find_long_option(result, "help"))		return (free_options(result), bt_printf_help(HELP_NORMAL, 0));
 		if (find_long_option(result, "version"))	return (free_options(result), version());
 
-
-		int ret = 0;
-		g_conversion_error = 0;
-
+		const char *variable = NULL;
+		if (has_option(result, 'v', 0)) variable = get_option_value(result, 'v', 0);
+		if (variable && !valid_variable(variable)) {
+			error_print("printf: `%s': not a valid identifier", variable);
+			return (free_options(result), 2);
+		}
 		if (!result->argc) {
-			print(STDERR_FILENO, "printf: usage: printf [-v var] format [arguments]\n", P_RESET_PRINT);
+			print(STDERR_FILENO, "printf: usage: " PRINTF_USAGE "\n", P_RESET_PRINT);
 			shell.builtin_failed = 1;
 			return (free_options(result), 2);
 		}
 
-		const char *name = NULL;
-		t_var *var = NULL;
+		t_printf p;
+		memset(&p, 0, sizeof(p));
+		p.to_variable = (variable != NULL);
+		p.args = result->argv + 1;
+		p.argc = result->argc - 1;
 
-		if (has_option(result, 'v', 0)) {
-			name = get_option_value(result, 'v', 0);
-			var = variable_get(shell.env, name, 1);
-			if (!var) {
-				if (shell.error == E_NO_MEMORY)				ret = exit_error(E_NO_MEMORY,           1, "printf",   NULL,         EE_FREE_NONE, EE_RETURN);
-				if (shell.error == E_VAR_IDENTIFIER)		ret = exit_error(E_VAR_IDENTIFIER,      1, "printf: ", (char *)name, EE_FREE_NONE, EE_RETURN);
-				if (shell.error == E_VAR_MAX_REFERENCES)	ret = exit_error(E_VAR_MAX_REFERENCES,  1, "printf: ", (char *)name, EE_FREE_NONE, EE_RETURN);
-				if (shell.error == E_VAR_CYCLE_REFERENCE)	ret = exit_error(E_VAR_CYCLE_REFERENCE, 1, "printf: ", (char *)name, EE_FREE_NONE, EE_RETURN);
-				if (ret) return (free_options(result), 1);
-			}
-		}
+		// El formato se repite mientras queden argumentos y los consuma. Con \c de %b se
+		// termina con 0 aunque algún número no valiera, como en bash
+		int code = 0;
+		int status = SPEC_CONTINUE;
+		do {
+			int consumed = p.next;
+			p.pass_start = p.total;
+			status = format_pass(&p, result->argv[0]);
+			if (status == SPEC_FAILED)	code = 1;
+			if (status != SPEC_CONTINUE || p.next == consumed) break;
+		} while (p.next < p.argc);
 
-		printf_main(result->argc, result->argv);
-		if (g_output) {
-			if (has_option(result, 'v', 0)) {
-				if (var && (var->flags & VAR_READONLY)) {
-					ret = exit_error(E_VAR_READONLY, 1, "printf: ", (char *)name, EE_FREE_NONE, EE_RETURN);
-				} else {
-					ret = variable_scalar_set(shell.env, name, g_output, 0, VAR_NONE, 0);
-					if (ret) {
-						if (shell.error == E_NO_MEMORY)			return (exit_error(E_NO_MEMORY,      1, "printf",   NULL,         EE_FREE_NONE, EE_RETURN));
-						if (shell.error == E_VAR_IDENTIFIER)	return (exit_error(E_VAR_IDENTIFIER, 1, "printf: ", (char *)name, EE_FREE_NONE, EE_RETURN));
-						// invalid type...
-					}
-				}
-			} else {
-				if (write(STDOUT_FILENO, g_output, ft_strlen(g_output)) == -1) ret = 1;
-			}
-			free(g_output);
-			g_output = NULL;
-		}
-
-		if (g_conversion_error && !ret) ret = 1;
-		return (free_options(result), ret);
+		if (p.conversion_error && status != SPEC_STOP) code = 1;
+		code = finish(&p, variable, code);
+		return (free_options(result), code);
 	}
-
-#pragma endregion
-
-#pragma region "Tests"
-
-	// Comandos básicos:
-	// 
-	// printf "Hola mundo\n"
-	// printf "Número: %d\n" 42
-	// printf "String: %s\n" "texto"
-	// printf "Carácter: %c\n" A
-	// printf "Hexadecimal: %x\n" 255
-	// printf "Octal: %o\n" 64
-	// printf "Float: %f\n" 3.14159
-
-	// Ancho, precisión y flags:
-	// 
-	// printf "%10s\n" "derecha"
-	// printf "%-10s\n" "izquierda"
-	// printf "%05d\n" 42
-	// printf "%.2f\n" 3.14159265
-	// printf "%10.2f\n" 3.14159265
-	// printf "%+d\n" 42
-	// printf "% d\n" 42
-	// printf "%#x\n" 255
-	// printf "%#o\n" 64
-
-	// Secuencias de escape y %b:
-	// 
-	// printf "Línea 1\nLínea 2\n"
-	// printf "Tab\taqui\n"
-	// printf "Comillas: \"%s\"\n" texto
-	// printf "Backslash: \\\n"
-	// printf "Retorno: antes\rdespués\n"
-	// printf "%b\n" "Hola\tmundo\n"
-	// printf "%b\n" "Octal:\040ABC\n"
-	// printf "%b\n" "Hex:\x41\x42\x43\n"
-
-	// Formatos científicos y generales:
-	// 
-	// printf "Sci: %e\n" 1234.5
-	// printf "Sci: %E\n" 0.0000123
-	// printf "Gen: %g\n" 1234.5
-	// printf "Gen: %G\n" 0.0000123
-	// printf "%.3e\n" 1234.5
-	// printf "%.3g\n" 1234.5
-	// printf "%#g\n" 10.0
-
-	// Reutilización de formato:
-	// 
-	// printf "%s\n" uno dos tres cuatro
-	// printf "%d %d\n" 1 2 3 4 5
-	// printf "%s-%d\n" a 1 b 2 c 3
-
-	// Modificadores de longitud:
-	// 
-	// printf "%ld\n" 2147483648
-	// printf "%lld\n" 9223372036854775807
-	// printf "%lu\n" 4294967295
-	// printf "%llu\n" 18446744073709551615
-	// printf "%llx\n" 18446744073709551615
-
-	// Otros:
-	// 
-	// printf ""
-	// printf "\n"
-	// printf "%s"
-	// printf "%s" ""
-	// printf "%d\n"
-	// printf "%d\n" abc
-	// printf "%s\n" 123
-	// printf "%%\n"
-	// printf "%10s %-10s\n" "Col1" "Col2"
-	// printf "|%-20s| %5d |\n" "Producto" 100
 
 #pragma endregion
