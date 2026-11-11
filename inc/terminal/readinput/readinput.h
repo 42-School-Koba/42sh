@@ -44,6 +44,7 @@
 	//	--------- READINPUT --------
 	void	disable_raw_mode();
 	char	*readinput(char *prompt);
+	char	*readinput_line(const char *prompt, const char *initial);
 	int		buffer_swap_chars(void);
 	void	readinput_free(void);
 

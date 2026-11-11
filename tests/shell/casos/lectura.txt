@@ -1,0 +1,184 @@
+read y mapfile comparados con bash: división con IFS, barras, opciones, errores y descriptores.
+
+@ salida: read divide con IFS y el último nombre se queda el resto
+read a b c <<< "  uno  dos  tres cuatro  "; declare -p a b c
+read x y <<< "a"; declare -p x y
+read x <<< "  a   b  "; declare -p x
+read <<< "  a   b  "; declare -p REPLY
+unset IFS; read x y <<< "  a  b  c  "; declare -p x y
+IFS=; read x y <<< "  a  b  c  "; declare -p x y
+read x <<< "a	b"; declare -p x
+IFS=$'\t' read a b c <<< $'x\t\ty'; declare -p a b c
+
+@ salida: read con separadores que no son blancos
+IFS=: read a b <<< "1:2:3:"; declare -p a b
+IFS=: read a b <<< "1:2:"; declare -p a b
+IFS=: read a b <<< "1:2:  "; declare -p a b
+IFS=": " read a b <<< "1 : 2 :"; declare -p a b
+IFS=x read a b c <<< "1x2x3x4x"; declare -p a b c
+IFS=x read a b c <<< "1x2xx"; declare -p a b c
+IFS=" x" read a b c <<< "1 2  x  "; declare -p a b c
+
+@ salida: read -a
+read -a x <<< "  a b  c "; declare -p x
+IFS=: read -a a <<< "::1::2::"; declare -p a
+IFS=" :" read -a a <<< "  :1 : :2 :: "; declare -p a
+IFS=; read -a x <<< "  a  b  "; declare -p x
+read -a a <<< ""; declare -p a
+a=(1 2 3); read -a a < /dev/null; echo $?; declare -p a
+x=5; read -a x <<< "1 2"; declare -p x
+read -a x y <<< "1 2"; declare -p x; echo ${y-nada}
+read -a a -a b <<< "1 2"; declare -p b; echo ${a-nada}
+read -a x <<< "a\ b c"; declare -p x
+declare -A h; read -a h <<< "1 2"; echo $?
+readonly ro; read -a ro <<< x; echo $?
+read -a 1x <<< a; echo $?
+read -a "a[1]" <<< x; echo $?
+
+@ salida: read y las barras
+read x <<< "  a \  b  "; declare -p x
+read <<< "  a \  b  "; declare -p REPLY
+read x y <<< "  a\ b  c\ "; declare -p x y
+read x <<< "\\\\"; declare -p x
+read -r x <<< 'a\b\'; declare -p x
+printf 'a\\\nb\n' | { read x; declare -p x; }
+printf 'a\\\nb\n' | { read -r x; declare -p x; }
+printf 'a\\' | { read x; echo $?; declare -p x; }
+read -n 3 a <<< 'a\bcd'; declare -p a
+read -n 3 -r a <<< 'a\bcd'; declare -p a
+read -N 4 a <<< 'a\bcd'; declare -p a
+
+@ salida: read al final de la entrada, -d, -n y -N
+read x < /dev/null; echo $?; declare -p x
+printf ab | { read x; echo $?; declare -p x; }
+printf 'a b c' | { read -a x; echo $?; declare -p x; }
+read -d abc x <<< "xyzbq"; declare -p x
+printf 'a\0b\0' | { read -d '' x; read -d '' y; declare -p x y; }
+read -d '' x <<< $'a b\nc'; echo $?; declare -p x
+read -r -d '' x <<< 'a\b'; declare -p x
+read -N 5 a <<< $'a b\ncdef'; declare -p a
+read -N 5 a b <<< "a b c d"; declare -p a b
+read -n 0 x <<< abc; echo $?; declare -p x
+read -n 2 a <<< "ñéx"; declare -p a
+read -d '' -n 3 x < <(printf 'a\nbcd'); declare -p x
+read -n 3 x < <(printf 'a\nbcd'); declare -p x
+read -n ' 2' x <<< abc; echo "$? $x"
+read -n +2 x <<< abc; echo "$? $x"
+
+@ salida: read asigna con los atributos de cada variable
+read 'a[1]' <<< hola; declare -p a
+read 'a[1+1]' <<< v; declare -p a
+x=(1 2 3); read x <<< z; declare -p x
+declare -i n; read n <<< "2+3"; declare -p n
+declare -u u; read u <<< abc; declare -p u
+declare -n r=t; read r <<< hi; declare -p t
+set -a; read zz <<< 1; env | grep '^zz='
+
+@ salida: errores de read
+read 1a b <<< x; echo $?
+read a 1b c <<< "x y z"; echo $?; declare -p a; echo ${c-nada}
+readonly b; read a b c <<< "x y z"; echo $?; echo ${c-nada}
+read 'a[' <<< x; echo $?
+read 'a[]' <<< x; echo $?
+read 'a]' <<< x; echo $?
+read -t abc x; echo $?
+read -t -1 x; echo $?
+read -t 1e1 x <<< a; echo $?
+read -t ' 1' x <<< a; echo $?
+read -n abc x; echo $?
+read -n -1 x <<< a; echo $?
+read -n '' x <<< a; echo $?
+read -n 99999999999999999999 x <<< a; echo $?
+read -u abc x; echo $?
+read -u -1 x; echo $?
+read -u '' x; echo $?
+read -u 9 x; echo $?
+read x <&-; echo $?
+read -d; echo $?
+read -z; echo $?
+
+@ salida: read -t
+read -t 0 x <<< a; echo $?
+x=5; read -t 0 x <<< a; echo "$? $x"
+read -t 0 1x <<< a; echo $?
+read -t 0 x < /dev/null; echo $?
+read -t 0 x <&-; echo $?
+read -t 0 -u 9; echo $?
+read -t . x <<< a; echo $?
+read -t .5 x <<< a; echo $?
+read -t 5. x <<< a; echo $?
+read -t 99999999999999999999 x <<< a; echo $?
+sleep 1 | { read -t 0.2 x; echo $?; }
+{ printf ab; sleep 1; } | { read -t 0.3 x; echo $?; declare -p x; }
+TMOUT=0.2; sleep 1 | { read x; echo $?; }
+TMOUT=abc; read x <<< a; echo $?
+
+@ salida: read con descriptores y ficheros
+read -u 3 x 3<<< hola; declare -p x
+printf 'l1\nl2\nl3\n' > f; { read a; read b; cat; } < f; echo "$a $b"
+printf 'l1\nl2\nl3\n' > f; while read -r l; do echo "<$l>"; done < f
+printf 'a b c\n1 2 3\n' | while read x y; do echo "$y|$x"; done
+exec 4< f; read -u 4 a; read -u 4 b; exec 4<&-; echo "$a $b"
+read -p 'no sale: ' x <<< a; declare -p x
+read -e -i ini x <<< a; declare -p x
+read -- x <<< a; echo $x
+
+@ salida: read con una trampa sigue leyendo
+trap 'echo T' USR1; (sleep 0.3; kill -USR1 $$) & read x < <(sleep 1); echo $?
+
+@ salida stdin: read lee la línea siguiente del script
+read x
+esto lo lee read
+echo "[$x]"
+read -r a b
+uno dos tres
+echo "[$a] [$b]"
+
+@ salida: mapfile y readarray
+printf 'a\nb\nc\n' | { mapfile; declare -p MAPFILE; }
+printf 'a\nb\nc' | { mapfile -t x; declare -p x; }
+printf 'a\nb\nc\n' | { mapfile -n 2 -s 1 x; declare -p x; }
+x=(9 9 9 9 9); printf 'a\nb\n' | { mapfile -O 3 x; declare -p x; }
+x=(9 9 9 9 9); printf 'a\nb\n' | { mapfile x; declare -p x; }
+printf 'a,b,c' | { readarray -d , -t x; declare -p x; }
+printf 'a\0b\0' | { mapfile -d '' x; declare -p x; }
+printf 'a\0b\nc\n' | { mapfile x; declare -p x; }
+printf 'a\nb\n' | { mapfile -t -s 5 x; declare -p x; }
+printf 'a\nb\n' | { mapfile -n 0 x; declare -p x; }
+declare -i n; printf '1+1\n' | { mapfile -t n; declare -p n; }
+printf 'a\r\nb\n' | { mapfile -t x; declare -p x; }
+printf 'a\nb\n' | { mapfile -O 2 -t x; declare -p x; }
+printf 'a\nb\n' | { mapfile -d xy x; declare -p x; }
+x=5; mapfile x < /dev/null; declare -p x
+mapfile x <&-; echo $?; declare -p x
+mapfile a b < /dev/null; echo $?; declare -p a
+
+@ salida: mapfile -C
+printf '1\n2\n3\n4\n5\n' | { mapfile -C 'echo cb' -c 2 x; declare -p x; }
+printf '1\n2\n' | { mapfile -C 'echo cb' x; declare -p x; }
+printf "1\n2\n3\n" | { mapfile -C 'f(){ echo "$@"; return 1; }; f' -c 1 x; echo $?; declare -p x; }
+printf '1\n2\n' | { mapfile -t -C 'printf "<%s>"' -c 1 x; echo; declare -p x; }
+printf "a'b\n" | { mapfile -t -C 'printf "<%s>"' -c 1 x; echo; }
+printf 'a\nb\n' | { mapfile -t -C 'x[9]=z;:' -c 1 x; declare -p x; }
+printf '1\n2\n3\n' | { mapfile -C 'exit 3' -c 1 x; echo no; }; echo $?
+
+@ salida: mapfile deja la entrada en su sitio
+printf 'a\nb\nc\n' > f; { mapfile -n 1 x; read y; } < f; declare -p x y
+printf 'a\nb\nc\n' | { mapfile -n 1 x; read y; declare -p x y; }
+
+@ salida: errores de mapfile
+mapfile -n abc x; echo $?
+mapfile -n -1 x; echo $?
+mapfile -O abc x; echo $?
+mapfile -O -1 x < /dev/null; echo $?
+mapfile -s abc x; echo $?
+mapfile -c 0 x; echo $?
+mapfile -c abc x; echo $?
+mapfile -u 9 x; echo $?
+mapfile -u abc x; echo $?
+mapfile 1x < /dev/null; echo $?
+mapfile 'a[1]' < /dev/null; echo $?
+mapfile -z; echo $?
+readarray -z; echo $?
+readonly r; mapfile r < /dev/null; echo $?
+declare -A h; mapfile h < /dev/null; echo $?

@@ -383,6 +383,59 @@
 
 #pragma endregion
 
+#pragma region "Indexed List"
+
+	// read -a y mapfile: deja el array listo para recibir elementos. Uno de solo lectura o un
+	// asociativo dan error, una escalar pasa a ser un array con su valor en el 0 y, con clear,
+	// los elementos anteriores desaparecen pero los atributos se quedan. Devuelve el nombre de
+	// verdad, a través de las referencias, que hay que liberar, o NULL con el error avisado
+	char *assign_array_prepare(const char *name, const char *builtin, int clear) {
+		char *target = reference_target(name);
+		if (!target) return (NULL);
+
+		t_var *var = variable_get(shell.env, target, 1);
+		shell.error = 0;
+		if (var && (var->flags & VAR_READONLY)) {
+			shell.error = E_VAR_READONLY;
+			assignment_error(NULL, name, NULL);
+			return (free(target), NULL);
+		}
+		if (var && (var->flags & VAR_ASSOCIATIVE)) {
+			error_print("%s: %s: not an indexed array", builtin, name);
+			return (free(target), NULL);
+		}
+
+		int flags = 0;
+		if (shell.options.allexport) flags = VAR_EXPORTED;
+
+		int failed = 0;
+		if (!var)		failed = (variable_scalar_set(shell.env, target, NULL, 0, flags, 0) || variable_array_convert(shell.env, target, 0));
+		else if (clear)	failed = (variable_array_clear(shell.env, target) != 0);
+		else			failed = (variable_array_convert(shell.env, target, 0) != 0);
+		if (failed) {
+			assignment_error(NULL, name, NULL);
+			return (free(target), NULL);
+		}
+
+		var = variable_get(shell.env, target, 1);
+		if (var) var->flags &= ~VAR_UNASSIGNED;
+		return (target);
+	}
+
+	// Un elemento de un array preparado con assign_array_prepare. Devuelve 1 si falla, con el
+	// error avisado
+	int assign_array_element(const char *name, long index, const char *value) {
+		char subscript[32];
+
+		shell.error = 0;
+		if (!variable_array_set(shell.env, name, index, value, 0, 0)) return (0);
+		snprintf(subscript, sizeof(subscript), "%ld", index);
+		assignment_error(NULL, name, subscript);
+		return (1);
+	}
+
+#pragma endregion
+
 #pragma region "Permanent"
 
 	#pragma region "Word"

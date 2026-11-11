@@ -763,6 +763,68 @@ def test_operadores_vi_4(home):
 	return check_vi_operators(home, 3)
 
 
+def screen_text(term):
+	return [line.rstrip() for line in term.lines()]
+
+
+def test_read_en_el_terminal(home):
+	"""read en el terminal: -s no muestra lo escrito, -n vuelve sin Enter, -p sale por pantalla
+	y una barra al final pide la línea siguiente con PS2, como bash."""
+	term = start(80, 24, home)
+	term.action("read -s -p 'clave: ' x; echo \"[$x]\"\r", quiet=0.4)
+	term.action("secreto\r", quiet=0.4)
+	term.action("read -n 3 y; echo \"[$y]\"\r", quiet=0.4)
+	term.action("abc", quiet=0.5)
+	term.action("read z; echo \"[$z]\"\r", quiet=0.4)
+	term.action("ab\\\r", quiet=0.4)
+	term.action("cd\r", quiet=0.4)
+	lines = screen_text(term)
+	term.close()
+	if "clave: [secreto]" not in lines:
+		return False, f"read -s: {lines!r}"
+	if "abc[abc]" not in lines:
+		return False, f"read -n: {lines!r}"
+	if "> cd" not in lines or "[abcd]" not in lines:
+		return False, f"continuación: {lines!r}"
+	return True, ""
+
+
+def test_read_e_con_el_editor(home):
+	"""read -e edita la línea con el editor y el texto de -i; Ctrl+D en la línea vacía es el
+	final de la entrada y Ctrl+C corta la orden con 130."""
+	term = start(80, 24, home)
+	term.action("read -e -p 'ed: ' -i medio x; echo \"[$x]\"\r", quiet=0.5)
+	term.action("\x01A\x05Z\r", quiet=0.5)
+	term.action("read -e x; echo \"$? [$x]\"\r", quiet=0.5)
+	term.action("\x04", quiet=0.5)
+	term.action("read -e x; echo no\r", quiet=0.5)
+	term.action("ab\x03", quiet=0.5)
+	term.action("echo \"rc=$?\"\r", quiet=0.4)
+	lines = screen_text(term)
+	term.close()
+	if "ed: AmedioZ" not in lines or "[AmedioZ]" not in lines:
+		return False, f"read -e -i: {lines!r}"
+	if "1 []" not in lines:
+		return False, f"Ctrl+D: {lines!r}"
+	if "no" in lines or "rc=130" not in lines:
+		return False, f"Ctrl+C: {lines!r}"
+	if history_lines(home)[-2:] != ["echo \"rc=$?\"", "exit"]:
+		return False, f"historial {history_lines(home)!r}"
+	return True, ""
+
+
+def test_read_ctrl_c(home):
+	"""Ctrl+C mientras read espera corta la línea entera con 130, como bash."""
+	term = start(80, 24, home)
+	term.action("read x; echo no\r", quiet=0.4)
+	term.action("ab\x03", quiet=0.5)
+	term.action("echo \"rc=$?\"\r", quiet=0.4)
+	lines = screen_text(term)
+	term.close()
+	if "no" in lines or "rc=130" not in lines:
+		return False, f"pantalla: {lines!r}"
+	return True, ""
+
 #pragma endregion
 
 #pragma region "Main"

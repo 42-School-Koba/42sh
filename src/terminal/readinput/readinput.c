@@ -21,6 +21,8 @@
 	int			vi_mode;
 
 	static int	paste_mode;
+	static int	plain_line;			// read -e: sin expansión del historial
+	static char	*g_initial;			// read -i: el texto con el que empieza la línea
 
 #pragma endregion
 
@@ -287,6 +289,20 @@
 			buffer.position = buffer.length = vi_mode = 0;
 			buffer.value = calloc(buffer.size, sizeof(char));
 			buffer.CTRL = buffer.ALT = buffer.SHIFT = 0;
+			if (buffer.value && g_initial) {
+				size_t initial_len = strlen(g_initial);
+				if (initial_len + 1 >= buffer.size) {
+					char *grown = realloc(buffer.value, initial_len + 1024);
+					if (grown) {
+						buffer.value = grown;
+						buffer.size = initial_len + 1024;
+					}
+				}
+				if (initial_len + 1 < buffer.size) {
+					memcpy(buffer.value, g_initial, initial_len + 1);
+					buffer.position = buffer.length = initial_len;
+				}
+			}
 
 			enable_raw_mode();
 
@@ -355,7 +371,7 @@
 					continue;
 				}
 
-				if (history_expansion()) result = 0;
+				if (!plain_line && history_expansion()) result = 0;
 			}
 
 			history_set_pos_last();
@@ -365,6 +381,24 @@
 			disable_raw_mode();
 
 			return (buffer.value);
+		}
+
+	#pragma endregion
+
+	#pragma region "Read"
+
+		// read -e: una línea con el editor, con el texto de -i ya escrito y sin expansión del
+		// historial. Devuelve NULL con Ctrl+D en una línea vacía
+		char *readinput_line(const char *prompt, const char *initial) {
+			if (!isatty(STDIN_FILENO)) return (read_plain_line(prompt));
+
+			plain_line = 1;
+			if (initial && *initial) g_initial = ft_strdup(initial);
+			char *line = readinput((char *)prompt);
+			free(g_initial);
+			g_initial = NULL;
+			plain_line = 0;
+			return (line);
 		}
 
 	#pragma endregion
