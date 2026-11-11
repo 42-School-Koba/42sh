@@ -4,6 +4,8 @@
 	#include "utils/utils.h"
 	#include "utils/getopt.h"
 
+	#include <errno.h>
+
 #pragma endregion
 
 #pragma region "Help / Version"
@@ -104,48 +106,59 @@
 		if (find_long_option(result, "version"))	return (free_options(result), version());
 
 
-		int ret = 0;
-		int type = has_option(result, 'o', 0) ? O_SET : O_SHOPT;
-		int reusable = has_option(result, 'p', 0);
-		int suppress = has_option(result, 'q', 0);
-		int enable = -1;
-		if (!reusable) {
-			for (t_opt_value *curr = result->options; curr; curr = curr->next) {
-				if (curr->opt == 'u') enable = 0;
-				if (curr->opt == 's') enable = 1;
-			}
+		int type		= has_option(result, 'o', 0) ? O_SET : O_SHOPT;
+		int reusable	= has_option(result, 'p', 0);
+		int suppress	= has_option(result, 'q', 0);
+		int enable		= -1;
+
+		for (t_opt_value *curr = result->options; curr; curr = curr->next) {
+			if (curr->opt == 'u') enable = (enable == 1) ? 2 : 0;
+			if (curr->opt == 's') enable = (enable == 0) ? 2 : 1;
+		}
+		if (enable == 2) {
+			error_print("shopt: cannot set and unset shell options simultaneously");
+			return (free_options(result), 1);
 		}
 
+		const char *kind = (type == O_SET) ? "invalid option name" : "invalid shell option name";
+		int ret = 0;
+
+		// Sin nombres, la lista: con -s solo las activadas y con -u las desactivadas
 		if (!result->argc) {
-			if (options_print(type, reusable, suppress)) {
-				if (shell.error == E_NO_MEMORY) exit_error(E_NO_MEMORY, 1, "shopt", NULL, EE_FREE_NONE, EE_RETURN);
+			if (options_print(type, reusable, suppress, enable)) {
+				error_print("shopt: write error: %s", strerror(errno));
 				ret = 1;
 			}
 			return (free_options(result), ret);
 		}
 
-		if (enable == -1) {
+		// Con -s o -u se cambian. Un nombre que no existe da error y se sigue con los demás
+		if (enable >= 0) {
 			for (int i = 0; i < result->argc; ++i) {
-				if (option_print(result->argv[i], type, reusable, suppress)) {
-					if (shell.error == E_NO_MEMORY) {
-						exit_error(E_NO_MEMORY, 1, "shopt", NULL, EE_FREE_NONE, EE_RETURN);
-						return (free_options(result), 1);
-					}
-					if (shell.error == E_SOPT_INVALID) exit_error(E_SOPT_INVALID, 1, "shopt: ", result->argv[i], EE_FREE_NONE, EE_RETURN);
+				if (option_set(result->argv[i], enable, type)) {
+					error_print("shopt: %s: %s", result->argv[i], kind);
 					ret = 1;
 				}
 			}
-		} else {
-			for (int i = 0; i < result->argc; ++i) {
-				if (option_set(result->argv[i], enable, type)) {
-					if (shell.error == E_SOPT_INVALID) exit_error(E_SOPT_INVALID, 1, "shopt: ", result->argv[i], EE_FREE_NONE, EE_RETURN);
-					ret = 1;
-				}
+			return (free_options(result), ret);
+		}
+
+		// Si no, cada una se escribe, y el código es 1 si alguna está desactivada o no existe
+		for (int i = 0; i < result->argc; ++i) {
+			int value = option_value(result->argv[i], type);
+			if (value < 0) {
+				error_print("shopt: %s: %s", result->argv[i], kind);
+				ret = 1;
+				continue;
+			}
+			if (!value) ret = 1;
+			if (option_print(result->argv[i], type, reusable, suppress)) {
+				error_print("shopt: write error: %s", strerror(errno));
+				return (free_options(result), 1);
 			}
 		}
 
 		return (free_options(result), ret);
-
 	}
 
 #pragma endregion

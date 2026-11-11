@@ -215,17 +215,6 @@
 
 	#pragma region "File"
 
-		static int write_all(int fd, const char *data, size_t len) {
-			while (len > 0) {
-				ssize_t written = write(fd, data, len);
-				if (written < 0 && errno == EINTR) continue;
-				if (written <= 0) return (1);
-				data += written;
-				len -= written;
-			}
-			return (0);
-		}
-
 		// Si no cabe, un fichero temporal en TMPDIR (o /tmp), creado con O_EXCL y borrado en
 		// cuanto se abre para leer, como bash 5.2
 		static int content_file(const char *data, size_t len) {

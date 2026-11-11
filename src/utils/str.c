@@ -1,5 +1,7 @@
 #pragma region "Includes"
 
+	#include <errno.h>
+
 	#include "utils/utils.h"
 
 #pragma endregion
@@ -520,7 +522,7 @@
 		//	Write the buffer if the mode indicates it
 		int ret = 0;
 		if (mode % 2 && msg[fd] && fd > 0) {
-			if (write(fd, msg[fd], len[fd]) == -1) ret = 1;
+			if (write_all(fd, msg[fd], len[fd])) ret = 1;
 			free(msg[fd]);
 			msg[fd] = NULL;
 			len[fd] = 0;
@@ -531,6 +533,23 @@
 		if ((mode >= P_FREE_RESET && mode <= P_FREE_PRINT) && str) free((void *)str);
 
 		return (ret);
+	}
+
+#pragma endregion
+
+#pragma region "Write All"
+
+	// Escribe todo, aunque write escriba a trozos o lo corte una señal. Devuelve 0, o -1 con
+	// errno si falla, como cuando stdout está cerrado o el disco lleno
+	int		write_all(int fd, const char *data, size_t len) {
+		while (len) {
+			ssize_t written = write(fd, data, len);
+			if (written < 0 && errno == EINTR) continue;
+			if (written < 0) return (-1);
+			data += written;
+			len -= (size_t)written;
+		}
+		return (0);
 	}
 
 #pragma endregion

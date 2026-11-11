@@ -6,6 +6,8 @@
 	#include "utils/utils.h"
 	#include "utils/getopt.h"
 
+	#include <errno.h>
+
 #pragma endregion
 
 #pragma region "Help / Version"
@@ -169,6 +171,21 @@
 		free(functions);
 	}
 
+	// set -N, propia de 42sh: solo los nombres, como declare -F
+	static void function_names_print(void) {
+		int			count = 0;
+		t_function	**functions = functions_sorted(&count);
+
+		print(STDOUT_FILENO, NULL, P_RESET);
+		for (int i = 0; i < count; ++i) {
+			print(STDOUT_FILENO, "declare -f ", P_JOIN);
+			print(STDOUT_FILENO, functions[i]->name, P_JOIN);
+			print(STDOUT_FILENO, "\n", P_JOIN);
+		}
+		print(STDOUT_FILENO, NULL, P_PRINT);
+		free(functions);
+	}
+
 #pragma endregion
 
 #pragma region "Set"
@@ -180,7 +197,7 @@
 			{NULL, 0, 0}
 		};
 
-		t_parse_result *result = parse_options(argc, argv, "abefhmno.puvxBCEHPTSVXLFN", "abefhmno.puvxBCEHPT", long_opts, "set [-abefhkmnptuvxBCEHPT] [-o option-name] [--] [-] [arg ...]", IGNORE_OFF);
+		t_parse_result *result = parse_options(argc, argv, "abefhkmno.ptuvxBCEHPTSVXLFN", "abefhkmno.ptuvxBCEHPT", long_opts, "set [-abefhkmnptuvxBCEHPT] [-o option-name] [--] [-] [arg ...]", IGNORE_OFF);
 		if (!result) return (free_options(result), (shell.error == E_OPT_MAX || shell.error == E_OPT_INVALID || shell.error == E_OPT_NO_ARGUMENT) ? 2 : 1);
 
 		if (find_long_option(result, "help"))		return (free_options(result), bt_set_help(HELP_NORMAL, 0));
@@ -213,10 +230,10 @@
 			return (free_options(result), ret);
 		}
 
+		// -F las definiciones de las funciones y -N sus nombres, propias de 42sh
 		if (func || func_name) {
-			print(STDOUT_FILENO, "mostrar funciones\n", P_RESET_PRINT);
-			// function_print(shell.env, ((exported) ? VAR_EXPORTED : VAR_NONE), SORT_NORMAL, local, func_name);
-			if (shell.error == E_NO_MEMORY) ret = exit_error(E_NO_MEMORY, 1, "set", NULL, EE_FREE_NONE, EE_RETURN);
+			if (func)	functions_print();
+			else		function_names_print();
 			return (free_options(result), ret);
 		}
 
@@ -236,11 +253,9 @@
 						ret = 1;
 					}
 				} else {
-					if (options_print(O_SET, 0, 0)) {
-						if (shell.error == E_NO_MEMORY) {
-							exit_error(E_NO_MEMORY, 1, "set", NULL, EE_FREE_NONE, EE_RETURN);
-							return (free_options(result), 1);
-						}
+					// set -o lista las opciones y set +o las escribe como órdenes
+					if (options_print(O_SET, curr->is_plus, 0, -1)) {
+						error_print("set: write error: %s", strerror(errno));
 						ret = 1;
 					}
 				}

@@ -123,3 +123,16 @@ hola
 [1]+  Done                    sleep 1
 42sh> echo a
 ```
+
+## Opciones propias del editor
+
+**bash:** `set -o` y `shopt` solo tienen las opciones de bash; las de readline van aparte, en `bind` y en `~/.inputrc`.
+
+**42sh:** el editor tiene dos opciones más en `set -o`: `hide_ctrl_chars` (no escribir `^C` al cortar una línea) y `multiwidth_chars` (calcular el ancho de los caracteres anchos y combinados). Salen al final de `set -o` y de `set +o`, y lo que escribe `set +o` se relee igual. Todas las demás opciones de bash existen con su nombre, su orden y su valor por defecto, y fuera de un terminal se listan con el formato de bash; en un terminal, con colores.
+
+```
+$ 42sh -c 'set +o' | tail -3
+set +o xtrace
+set +o hide_ctrl_chars
+set -o multiwidth_chars
+```

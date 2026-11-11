@@ -223,7 +223,7 @@
 				if (reusable) {
 					t_hash *hash = hash_find(name, 1);
 					if (hash) {
-						print(STDOUT_FILENO, "hash -p ", P_JOIN);
+						print(STDOUT_FILENO, "builtin hash -p ", P_JOIN);
 						if (contains_spaces(hash->path))	print(STDOUT_FILENO, ft_strjoin_sep("'", hash->path, "'", J_FREE_NONE), P_FREE_JOIN);
 						else								print(STDOUT_FILENO, hash->path, P_JOIN);
 						print(STDOUT_FILENO, " ", P_JOIN);
@@ -256,7 +256,7 @@
 					for (unsigned int index = 0; index < HASH_SIZE; ++index) {
 						t_hash *hash = shell.hash[index];
 						for (; hash; hash = hash->next) {
-							print(STDOUT_FILENO, "hash -p ", P_JOIN);
+							print(STDOUT_FILENO, "builtin hash -p ", P_JOIN);
 							if (contains_spaces(hash->path))	print(STDOUT_FILENO, ft_strjoin_sep("'", hash->path, "'", J_FREE_NONE), P_FREE_JOIN);
 							else								print(STDOUT_FILENO, hash->path, P_JOIN);
 							print(STDOUT_FILENO, " ", P_JOIN);

@@ -70,3 +70,28 @@ test 1 -eq x; echo $?
 @ salida: [ con ]
 [ -d / ] && echo directorio
 [ ! -f / ] && echo no es fichero
+
+@ salida: set -o, set +o y shopt con el formato y el orden de bash
+set -o | grep -v -e hide_ctrl_chars -e multiwidth_chars
+set +o | grep -v -e hide_ctrl_chars -e multiwidth_chars
+shopt; shopt -p; shopt -s; shopt -u; shopt -o -p | grep -v -e hide_ctrl_chars -e multiwidth_chars
+shopt extglob nullglob; echo $?; shopt -s extglob; shopt extglob; echo $?
+shopt -q extglob; echo $?; shopt -q nullglob; echo $?; shopt -q; echo $?
+shopt -s -u extglob; echo $?
+shopt foo; echo $?; shopt -o foo; echo $?; shopt -s foo dotglob; echo $?; shopt -p dotglob
+shopt -po errexit; shopt -op noglob; echo $?; shopt -qp extglob; echo $?
+set -o vi; shopt -o emacs vi; set +o vi; shopt -o emacs vi; set -o emacs; set -o vi; shopt -o emacs vi
+set -k; set -t; echo $-
+set -o interactive_comments; echo $?; shopt -s interactive-comments; echo $?
+
+@ salida: alias que se releen y nombres como bash
+alias; echo $?
+alias q="it's" e= n="a
+b" "-x=1" "é=x" "a!b=x" "a{b=x" "a:b=x" a=b=c
+alias; alias -p q; alias q nope; echo $?
+alias a/b=x "a b=x" 'a$b=x' "a|b=x" "a'b=x" 'a\b=x' "a(b=x" 'a`b=x'; echo $?
+eval "$(alias)"; alias q n
+unalias; echo $?; unalias -a; alias; echo $?
+
+@ salida: hash -l
+hash ls cat; hash -l

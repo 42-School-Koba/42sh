@@ -139,6 +139,7 @@
 		#pragma region "PRINT"
 
 			int		print(int fd, const char *str, int mode);
+			int		write_all(int fd, const char *data, size_t len);
 
 		#pragma endregion
 

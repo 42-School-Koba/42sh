@@ -4,6 +4,8 @@
 	#include "utils/utils.h"
 	#include "utils/getopt.h"
 
+	#include <errno.h>
+
 #pragma endregion
 
 #pragma region "Help / Version"
@@ -104,44 +106,46 @@
 
 		int ret = 0;
 
+		// Sin nombres, o con -p, todas, y después lo que se pida
 		if (!result->argc || has_option(result, 'p', 0)) {
-			ret = alias_print(SORT_NORMAL);
-			if (shell.error == E_NO_MEMORY) ret = exit_error(E_NO_MEMORY, 1, "alias", NULL, EE_FREE_NONE, EE_RETURN);
-			return (free_options(result), ret);
+			if (alias_print()) {
+				if (shell.error == E_NO_MEMORY)	exit_error(E_NO_MEMORY, 1, "alias", NULL, EE_FREE_NONE, EE_RETURN);
+				else							error_print("alias: write error: %s", strerror(errno));
+				return (free_options(result), 1);
+			}
 		}
 
+		// nombre=valor define; nombre solo escribe la definición. Si el primer = está al
+		// principio no separa nada: es un nombre que se busca, como en bash
 		for (int i = 0; i < result->argc; ++i) {
-			if (result->argv[i][0] != '=' && strchr(result->argv[i], '=')) {
-				// Add alias
-				char *key = NULL, *value = NULL;
-				get_key_value(result->argv[i], &key, &value, '=');
-				if (shell.error == E_NO_MEMORY) {
+			const char *argument = result->argv[i];
+			const char *equal = strchr(argument, '=');
+
+			if (equal && equal != argument) {
+				char *key = ft_substr(argument, 0, (int)(equal - argument));
+				if (!key) {
 					exit_error(E_NO_MEMORY, 1, "alias", NULL, EE_FREE_NONE, EE_RETURN);
 					return (free_options(result), 1);
 				}
-
-				if (alias_add(key, value)) {
-					if (shell.error == E_NO_MEMORY) {
-						exit_error(E_NO_MEMORY, 1, "alias", NULL, EE_FREE_NONE, EE_RETURN);
-						return (free_options(result), 1);
-					}
-					if (shell.error == E_ALIAS_INVALID) exit_error(E_ALIAS_INVALID, 1, "alias: ", result->argv[i], EE_FREE_NONE, EE_RETURN);
+				if (alias_validate(key)) {
+					error_print("alias: `%s': invalid alias name", key);
 					ret = 1;
+				} else if (alias_add(key, equal + 1)) {
+					exit_error(E_NO_MEMORY, 1, "alias", NULL, EE_FREE_NONE, EE_RETURN);
+					free(key);
+					return (free_options(result), 1);
 				}
-
 				free(key);
-				free(value);
-			} else {
-				// Print alias
-				t_alias *alias = alias_get(result->argv[i]);
-				if (alias) {
-					print(STDOUT_FILENO, ft_strjoin_sep("alias ", alias->name, "='", J_FREE_NONE), P_FREE_RESET);
-					print(STDOUT_FILENO, ft_strjoin(alias->value, "'\n",             J_FREE_NONE), P_FREE_PRINT);
-				} else {
-					exit_error(E_ALIAS_NOT_FOUND, 1, "alias: ", result->argv[i], EE_FREE_NONE, EE_RETURN);
-					ret = 1;
-				}
+				continue;
+			}
 
+			t_alias *alias = alias_get(argument);
+			if (!alias) {
+				error_print("alias: %s: not found", argument);
+				ret = 1;
+			} else if (alias_print_one(alias)) {
+				error_print("alias: write error: %s", strerror(errno));
+				return (free_options(result), 1);
 			}
 		}
 

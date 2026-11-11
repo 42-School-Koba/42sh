@@ -28,7 +28,8 @@
 	//	---------- EXPORT ----------
 	t_alias	*alias_get(const char *key);
 	char	*alias_get_value(const char *key);
-	int		alias_print(int sort);
+	int		alias_print(void);
+	int		alias_print_one(const t_alias *alias);
 	//	---------- DELETE ----------
 	int		alias_delete(const char *key);
 	void	alias_clear();

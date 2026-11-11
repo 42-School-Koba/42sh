@@ -97,6 +97,10 @@
 
 		int ret = 0;
 
+		if (!has_option(result, 'a', 0) && !result->argc) {
+			print(STDERR_FILENO, "unalias: usage: unalias [-a] name [name ...]\n", P_RESET_PRINT);
+			return (free_options(result), 2);
+		}
 		if (has_option(result, 'a', 0)) {
 			alias_clear();
 			return (free_options(result), 0);

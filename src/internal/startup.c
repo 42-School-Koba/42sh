@@ -187,7 +187,7 @@
 
 			if (letter == 'O') type = O_SHOPT;
 			if (arguments->index + 1 >= arguments->argc) {
-				options_print(type, !value, 0);
+				options_print(type, !value, 0, -1);
 				return;
 			}
 			add_pending(arguments, 0, arguments->argv[++arguments->index], type, value);
@@ -260,6 +260,7 @@
 		else							shell.mode = MD_STDIN;
 
 		if (shell.mode != MD_INTERACTIVE) return;
+		option_set("emacs", 1, O_SET);
 		option_set("history", 1, O_SET);
 		option_set("histexpand", 1, O_SET);
 		option_set("expand_aliases", 1, O_SHOPT);
@@ -295,8 +296,9 @@
 		apply_pending(&arguments);
 		free(arguments.pending);
 
-		// Sin edición, el editor usa el modo tonto. emacs y vi van acoplados en option_set
-		if (shell.startup.noediting) shell.options.emacs = shell.options.vi = 0;
+		// Sin edición, el editor usa el modo tonto. Como en bash, fuera del modo interactivo
+		// no hay edición aunque se pida con -o
+		if (shell.startup.noediting || shell.mode != MD_INTERACTIVE) shell.options.emacs = shell.options.vi = 0;
 		return (0);
 	}
 

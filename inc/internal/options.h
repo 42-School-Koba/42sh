@@ -112,6 +112,23 @@
 			int	interactive_comments;		//	O_SET		1 = Allow # comments in interactive commands			0 = No comments
 			int	posix;						//	SET			1 = POSIX mode, like bash --posix						0 = bash behavior
 
+			//	=== SOLO COMPATIBILIDAD ===
+			// Existen para que set y shopt los acepten y los listen como bash
+			int	keyword;					//	SET -k		Las asignaciones en cualquier sitio de la orden
+			int	nolog;						//	SET			Sin efecto en bash
+			int	onecmd;						//	SET -t		Salir después de una orden
+			int	cmdhist;					//	SHOPT		Las órdenes de varias líneas en una entrada (siempre)
+			int	compat31;					//	SHOPT
+			int	compat32;					//	SHOPT
+			int	compat40;					//	SHOPT
+			int	compat41;					//	SHOPT
+			int	compat42;					//	SHOPT
+			int	compat43;					//	SHOPT
+			int	compat44;					//	SHOPT
+			int	mailwarn;					//	SHOPT
+			int	noexpand_translation;		//	SHOPT
+			int	varredir_close;				//	SHOPT
+
 		} t_options;
 
 	#pragma endregion
@@ -121,13 +138,14 @@
 #pragma region "Methods"
 
 	int		option_set(const char *name, int value, int type);
+	int		option_value(const char *name, int type);
 	int		option_set_char(char c, int value);
 	int		option_get(const char *name);
 	const char	*option_name(size_t index, int *type);
 	int		option_get_char(char c);
 	void	options_letters(char *out, size_t size);
 	int		option_print(const char *name, int type, int reusable, int suppress);
-	int		options_print(int type, int reusable, int suppress);
+	int		options_print(int type, int reusable, int suppress, int filter);
 	void	options_initialize();
 
 #pragma endregion

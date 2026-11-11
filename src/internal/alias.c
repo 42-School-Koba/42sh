@@ -1,5 +1,7 @@
 #pragma region "Includes"
 
+	#include "parser/lexer.h"
+
 	#include "internal/shell.h"
 	#include "utils/utils.h"
 
@@ -18,16 +20,14 @@
 
 #pragma region "Validate"
 
+	// Como legal_alias_name de bash: cualquier carácter salvo los que separan palabras, las
+	// comillas, la barra invertida, $ y /. Devuelve 1 si no vale
 	int alias_validate(const char *key) {
-		if (!key) return (1);
+		if (!key || !*key) return (1);
 
-		size_t len = ft_strlen(key);
-
-		if (!len || (!isalpha(key[0]) && key[0] != '_')) return (1);
-
-		for (size_t i = 1; i < len; ++i)
-			if (!isalnum(key[i]) && key[i] != '_') return (1);
-
+		for (const char *c = key; *c; ++c) {
+			if (strchr(" \t\n()<>;&|\"'\\`$/", *c)) return (1);
+		}
 		return (0);
 	}
 
@@ -161,54 +161,68 @@
 
 #pragma region "Print"
 
-	int alias_print(int sort) {
-		size_t count = shell.error = 0;
+	// Como alias_compare de bash: el primer byte con signo y después strcmp, así que los
+	// nombres que empiezan por un carácter no ASCII van delante
+	static int alias_compare(const void *first, const void *second) {
+		const t_alias	*a = *(t_alias * const *)first;
+		const t_alias	*b = *(t_alias * const *)second;
+		int				result = (signed char)a->name[0] - (signed char)b->name[0];
 
+		if (!result) result = strcmp(a->name, b->name);
+		return (result);
+	}
+
+	// Una definición que se relee: alias nombre='valor', con '\'' para las comillas y con --
+	// si el nombre empieza por un guion
+	static void alias_append(t_text *out, const t_alias *alias) {
+		text_append(out, "alias ", 6);
+		if (alias->name[0] == '-') text_append(out, "-- ", 3);
+		text_append(out, alias->name, strlen(alias->name));
+		text_append(out, "='", 2);
+		for (const char *c = alias->value; *c; ++c) {
+			if (*c == '\'')	text_append(out, "'\\''", 4);
+			else			text_append(out, c, 1);
+		}
+		text_append(out, "'\n", 2);
+	}
+
+	// Una sola definición. Devuelve 1 si falla al escribir, con errno
+	int alias_print_one(const t_alias *alias) {
+		t_text	out = {0};
+
+		alias_append(&out, alias);
+		int failed = (write_all(STDOUT_FILENO, out.value, out.len) != 0);
+		text_free(&out);
+		return (failed);
+	}
+
+	// Todas, en el orden de bash. Devuelve 1 si falla al escribir, con errno, o sin memoria,
+	// con shell.error
+	int alias_print(void) {
+		size_t count = 0;
+
+		shell.error = 0;
 		for (unsigned int index = 0; index < HASH_SIZE; index++) {
-			t_alias *alias = shell.alias[index];
-			while (alias) {
-				if (alias->name && alias->value) count++;
-				alias = alias->next;
-			}
+			for (t_alias *alias = shell.alias[index]; alias; alias = alias->next) count++;
 		}
+		if (!count) return (0);
 
-		if (!count) return (1);
-		char **array = malloc((count + 1) * sizeof(char *));
-		if (!array) return (shell.error = E_NO_MEMORY, 1);
+		t_alias **sorted = malloc(count * sizeof(t_alias *));
+		if (!sorted) return (shell.error = E_NO_MEMORY, 1);
 
-		int i = 0;
+		size_t i = 0;
 		for (unsigned int index = 0; index < HASH_SIZE; ++index) {
-			t_alias *alias = shell.alias[index];
-			while (alias) {
-				array[i] = ft_strjoin_sep("alias ", alias->name, "='", J_FREE_NONE);
-				if (array[i]) array[i] = ft_strjoin_sep(array[i], alias->value, "'", J_FREE_VAL_1);
-				if (!array[i]) {
-					array_free(array);
-					return (shell.error = E_NO_MEMORY, 1);
-				}
-				i++;
-				alias = alias->next;
-			}
+			for (t_alias *alias = shell.alias[index]; alias; alias = alias->next) sorted[i++] = alias;
 		}
-		array[i] = NULL;
+		qsort(sorted, count, sizeof(t_alias *), alias_compare);
 
-		if (sort) array_nsort(array, sort, 6);
+		t_text out = {0};
+		for (i = 0; i < count; ++i) alias_append(&out, sorted[i]);
+		free(sorted);
 
-		if (array && array[0]) {
-
-			print(STDOUT_FILENO, NULL, P_RESET);
-
-			for (size_t i = 0; array[i]; ++i) {
-				print(STDOUT_FILENO, array[i], P_JOIN);
-				print(STDOUT_FILENO, "\n", P_JOIN);
-			}
-
-			print(STDOUT_FILENO, NULL, P_PRINT);
-		}
-
-		array_free(array);
-
-		return (0);
+		int failed = (write_all(STDOUT_FILENO, out.value, out.len) != 0);
+		text_free(&out);
+		return (failed);
 	}
 
 #pragma endregion
