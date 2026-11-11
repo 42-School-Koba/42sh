@@ -212,31 +212,6 @@
 
 #pragma endregion
 
-#pragma region "Not Implemented"
-
-	// Lo que llega en etapas posteriores avisa en vez de hacer algo a medias
-	static void execute_not_implemented(const t_node *node) {
-		const char *name = "command";
-
-		switch (node->type) {
-			case NODE_IF:			name = "if";			break;
-			case NODE_WHILE:		name = "while";			break;
-			case NODE_UNTIL:		name = "until";			break;
-			case NODE_FOR:			name = "for";			break;
-			case NODE_SELECT:		name = "select";		break;
-			case NODE_CASE:			name = "case";			break;
-			case NODE_FUNCTION:		name = "function";		break;
-			case NODE_CONDITIONAL:	name = "[[";			break;
-			case NODE_COPROC:		name = "coproc";		break;
-			default:										break;
-		}
-
-		error_print("%s: not implemented yet", name);
-		shell.exit_code = 2;
-	}
-
-#pragma endregion
-
 #pragma region "Execute"
 
 	// Un comando simple en el shell deja también PIPESTATUS, como un pipeline de uno
@@ -273,7 +248,7 @@
 			case NODE_COPROC:		execute_coproc(node);						break;
 			case NODE_ARITH:		execute_arith(node);	check_failure();	break;
 			case NODE_ARITH_FOR:	execute_arith_for(node);					break;
-			default:				execute_not_implemented(node);				break;
+			case NODE_CONDITIONAL:	execute_conditional(node);	check_failure();	break;
 		}
 	}
 

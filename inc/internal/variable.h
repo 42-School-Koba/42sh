@@ -25,7 +25,8 @@
 			VAR_REFERENCE		= 1 << 5,	// 0x20
 			VAR_LOWER			= 1 << 6,	// declare -l: minúsculas al asignar
 			VAR_UPPER			= 1 << 7,	// declare -u: mayúsculas al asignar
-			VAR_TRACE			= 1 << 8	// declare -t
+			VAR_TRACE			= 1 << 8,	// declare -t
+			VAR_UNASSIGNED		= 1 << 9	// array de declare -a o -A que no se ha asignado
 		} t_var_type;
 
 		// Set:					var->flags |= VAR_EXPORTED

@@ -326,6 +326,10 @@
 			else if (!append && variable_array_clear(shell.env, name)) return (1);
 			else if (append && variable_array_convert(shell.env, name, (var->flags & VAR_ASSOCIATIVE) != 0)) return (1);
 
+			// nombre=() también es una asignación: declare -p lo muestra con =()
+			var = variable_get(shell.env, name, 1);
+			if (var) var->flags &= ~VAR_UNASSIGNED;
+
 			int			count = 0;
 			t_element	*elements = compound_parse(list, &count);
 			if (!elements && count) return (shell.error = E_NO_MEMORY, 1);

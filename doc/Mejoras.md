@@ -39,6 +39,18 @@ $ 42sh profundo.sh        # echo $(( ((((…1…)))) )) con 200000 paréntesis
 profundo.sh: line 1: ((((…1…)))) : expression recursion level exceeded (error token is "((((…")
 ```
 
+## `test` con paréntesis muy anidados
+
+**bash:** `test` y `[` evalúan los paréntesis de forma recursiva y sin tope. Con unos 104000 `(` seguidos (fáciles de reunir con `"$@"`) agota la pila y muere con `SIGSEGV`.
+
+**42sh:** cada paréntesis pasa por la misma guarda de pila que la aritmética. Al pasar de tres cuartos del límite da `expression recursion level exceeded`, `test` devuelve 2 y el shell sigue vivo. Medido: unos 39000 paréntesis sin ASan; por debajo, el resultado y los mensajes son los de bash. Las cadenas de `-a` y `-o` se evalúan en un bucle, sin recursión.
+
+```
+$ 42sh -c 'set -- $(yes "(" | head -200000); test "$@" a; echo $?'
+42sh: line 1: test: expression recursion level exceeded
+2
+```
+
 ## Expansión de llaves enorme
 
 **bash:** genera todos los resultados de una expansión de llaves antes de seguir, sin tope. `echo {1..99999999}` o `{a..z}{a..z}{a..z}{a..z}{a..z}{a..z}` reservan cientos de megas o gigas, y en una máquina con poca memoria el proceso muere sin dar un mensaje. Solo una secuencia de más de `INT_MAX` términos se queda sin expandir.

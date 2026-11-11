@@ -1,6 +1,7 @@
 #pragma region "Includes"
 
 	#include "expansion/expansion.h"
+	#include "executor/executor.h"
 	#include "executor/function.h"
 	#include "internal/shell.h"
 	#include "utils/utils.h"
@@ -46,14 +47,20 @@
 
 	#pragma region "Add"
 
+		// El espacio crece al doble: "$@" con miles de parámetros no puede copiar la lista cada vez
 		void value_add(t_value *value, const char *item) {
-			char **items = lex_alloc((value->count + 2) * sizeof(char *));
+			if (value->count >= value->capacity) {
+				int		capacity = value->capacity * 2;
+				if (capacity < 8) capacity = 8;
+				char	**items = lex_alloc((capacity + 1) * sizeof(char *));
 
-			for (int i = 0; i < value->count; ++i) items[i] = value->items[i];
-			items[value->count++] = lex_strdup(item);
-			items[value->count] = NULL;
-			free(value->items);
-			value->items = items;
+				for (int i = 0; i < value->count; ++i) items[i] = value->items[i];
+				free(value->items);
+				value->items = items;
+				value->capacity = capacity;
+			}
+			value->items[value->count++] = lex_strdup(item);
+			value->items[value->count] = NULL;
 			value->set = 1;
 		}
 
@@ -328,6 +335,46 @@
 
 			*subscript = strndup(text + len + 1, close - len - 1);
 			return (close + 1);
+		}
+
+	#pragma endregion
+
+	#pragma region "Is Set"
+
+		// -v y -R de test y [[ ]], como en bash: un nombre con o sin [índice] que tiene valor (en
+		// un array, el elemento 0), o un número que no pasa de $#. Con reference, el nombre tiene
+		// que ser una referencia (declare -n) a lo que sea
+		int parameter_is_set(const char *text, int reference) {
+			long number = 0;
+
+			if (reference) {
+				t_var *var = variable_get(shell.env, text, 0);
+				shell.error = 0;
+				return (var && (var->flags & VAR_REFERENCE) && var->data.scalar);
+			}
+			if (!is_name_start(text[0])) {
+				if (!executor_number(text, &number)) return (0);
+				return (number >= 0 && number <= shell.env->argc);
+			}
+
+			char	*name = NULL, *subscript = NULL;
+			size_t	len = parse_name(text, &name, &subscript);
+			t_value	value = {0};
+			int		set = 0;
+
+			// El índice se expande: un hijo de una sustitución tiene que poder liberar el nombre
+			t_cleanup name_cleanup, subscript_cleanup;
+			expansion_hold(&name_cleanup, release_string, &name);
+			expansion_hold(&subscript_cleanup, release_string, &subscript);
+			if (len && !text[len] && value_get(name, subscript, &value) == 0) set = value.set;
+			cleanup_pop(&subscript_cleanup);
+			cleanup_pop(&name_cleanup);
+
+			shell.error = 0;
+			value_free(&value);
+			free(name);
+			free(subscript);
+			return (set);
 		}
 
 	#pragma endregion

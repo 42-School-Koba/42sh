@@ -111,7 +111,7 @@ wait -p 1x 3; echo $?
 wait -x; echo $?
 
 @ salida: wait -n y -p
-sleep 0.2 &
+sleep 1 &
 a=$!
 sh -c 'exit 4' &
 b=$!

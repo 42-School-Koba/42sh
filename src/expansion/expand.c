@@ -886,6 +886,81 @@
 
 	#pragma endregion
 
+	#pragma region "Regex"
+
+		#pragma region "Bracket"
+
+			// Una expresión entre corchetes de la regex, desde el [ sin comillas: se copia tal cual,
+			// también lo entrecomillado, como quote_string_for_globbing de bash. Un ] al principio
+			// (o detrás de ^) y uno entre comillas no la cierran, ni el de [:clase:], [=x=] o [.x.].
+			// Devuelve el índice del ] que la cierra, o 0 si no se cierra
+			static size_t regex_bracket(const t_field *field, size_t start) {
+				size_t	i = start + 1;
+				char	inner = 0;
+
+				if (i < field->len && field->value[i] == '^' && field->mask[i] != MASK_QUOTED) i++;
+				if (i < field->len && field->value[i] == ']' && field->mask[i] != MASK_QUOTED) i++;
+				for (; i < field->len; ++i) {
+					char c = field->value[i];
+					if (field->mask[i] == MASK_QUOTED) continue;
+					if (inner && c == inner && i + 1 < field->len && field->value[i + 1] == ']') {
+						inner = 0;
+						i++;
+					}
+					else if (!inner && c == '[' && i + 1 < field->len && strchr(":=.", field->value[i + 1])) inner = field->value[++i];
+					else if (!inner && c == ']') return (i);
+				}
+				return (0);
+			}
+
+		#pragma endregion
+
+		#pragma region "Field"
+
+			// El campo como regex de =~: lo entrecomillado que es especial en una regex extendida
+			// lleva una barra delante, salvo dentro de corchetes. Lo expandido sin comillas se queda
+			// como está, así una variable puede tener la regex entera
+			static char *field_regex(const t_field *field) {
+				t_text out = {0};
+
+				for (size_t i = 0; field && i < field->len; ++i) {
+					char c = field->value[i];
+					if (c == '[' && field->mask[i] != MASK_QUOTED) {
+						size_t end = regex_bracket(field, i);
+						if (end) {
+							text_append(&out, field->value + i, end - i + 1);
+							i = end;
+							continue;
+						}
+					}
+					if (field->mask[i] == MASK_QUOTED && c && strchr(".[\\()*+?{|^$", c)) text_append_char(&out, '\\');
+					text_append_char(&out, c);
+				}
+
+				return (text_take(&out));
+			}
+
+		#pragma endregion
+
+		// La regex de la derecha de =~ en [[ ]], expandida como un patrón
+		char *expand_regex(const t_word *word) {
+			t_expander exp;
+
+			expander_init(&exp, EXPAND_SINGLE | EXPAND_TILDE);
+			if (expand_parts(&exp, word->parts, 1)) {
+				expander_free(&exp);
+				return (NULL);
+			}
+			expander_append(&exp, "", 0, MASK_QUOTED);
+
+			t_field *field = expander_finish(&exp);
+			char *regex = field_regex(field);
+			field_free(field);
+			return (regex);
+		}
+
+	#pragma endregion
+
 	#pragma region "Heredoc"
 
 		// El cuerpo de un heredoc con el delimitador sin comillas: $, ` y la barra delante de $, `,

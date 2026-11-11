@@ -1,0 +1,182 @@
+test, [ y [[ ]] comparados con bash: operadores, precedencia, errores y BASH_REMATCH.
+
+@ salida: test según el número de argumentos
+test; echo $?
+test ""; echo $?
+test -n; echo $?
+test !; echo $?
+test ! ""; echo $?
+test -z ""; echo $?
+test a = a; echo $?
+test a -a ""; echo $?
+test "" -o a; echo $?
+test ! a = b; echo $?
+test \( a \); echo $?
+test \( "" \); echo $?
+test \( -n a \); echo $?
+test ! ! a; echo $?
+test -- a; echo $?
+test --help; echo $?
+
+@ salida: test con más de cuatro argumentos: -a antes que -o, ! y paréntesis
+test a = b -o b = b -a c = c; echo $?
+test a = a -o b = c -a c = d; echo $?
+test \( a = a -o b = c \) -a c = d; echo $?
+test ! \( a = b \) -a ! -z x; echo $?
+test 1 -ne 2 -a 3 -ge 3 -a 4 -le 5; echo $?
+test \( \( a \) \) -a b; echo $?
+test -n a -o -z a -a -z a; echo $?
+
+@ salida: errores de test
+test a -eq 1; echo $?
+test 1 -eq 99999999999999999999; echo $?
+test "" -eq 0; echo $?
+test a b c; echo $?
+test -x a b; echo $?
+test a -a; echo $?
+test a =~ a; echo $?
+test 1 -eq 1 -a; echo $?
+test a -o b c; echo $?
+test a -a b -x; echo $?
+test \( a = a x y; echo $?
+test \( a = a; echo $?
+test -q a b; echo $?
+[ a; echo $?
+[ ] ]; echo $?
+[ \( x = / ]; echo $?
+[ --help; echo $?
+
+@ salida: números de test con blancos y signo, sin aritmética
+test " 3 " -ge 3; echo $?
+test -1 -lt +1; echo $?
+test 010 -eq 10; echo $?
+test 0x10 -eq 16; echo $?
+
+@ salida: -t, -v y -o
+test -t; echo $?
+test -t x; echo $?
+test -t 99999999999; echo $?
+test -t 0 </dev/null; echo $?
+x=1; test -v x; echo $?; test -v y; echo $?
+set -- a; test -v 1; echo $?; test -v 2; echo $?; test -v 0; echo $?
+a=([2]=x); test -v a; echo $?; test -v 'a[2]'; echo $?
+test -o errexit; echo $?; set -o noglob; test -o noglob; echo $?
+test -o nope; echo $?; test -o extglob; echo $?
+
+@ salida: ficheros, también /dev/fd y /dev/stdin
+touch f; mkdir d; ln -s f l; ln f h; mkfifo p
+for op in -a -e -f -d -h -L -p -s -r -w -x -O -G -k -u -g -N; do
+	printf '%s:' $op
+	for x in f d l p /dev/null "" noexiste /dev/fd/0 /dev/fd/9 /dev/fd/x /dev/stdin; do
+		test $op "$x" && printf ' %s' "$x"
+	done
+	echo
+done
+test f -ef h; echo $?; test f -ef l; echo $?; test f -ef d; echo $?; test f -ef noexiste; echo $?
+test f -nt noexiste; echo $?; test noexiste -ot f; echo $?; test noexiste -nt f; echo $?
+touch -d '2001-01-01' viejo; test viejo -ot f; echo $?; test f -nt viejo; echo $?
+
+@ salida: < y > comparan bytes en test
+test b \< a; echo $?
+test a \< b; echo $?
+test B \> a; echo $?
+
+@ salida: [[ ]] con cadenas, patrones y comillas
+[[ a ]]; echo $?
+[[ "" ]]; echo $?
+x=; [[ $x ]]; echo $?
+[[ abc == a* ]]; echo $?
+[[ abc == "a*" ]]; echo $?
+p='a*'; [[ abc == $p ]]; echo $?; [[ abc == "$p" ]]; echo $?
+[[ a*c == a\*c ]]; echo $?
+[[ abc != a?c ]]; echo $?
+[[ a = [a] ]]; echo $?; [[ a = "[a]" ]]; echo $?
+x='a b'; [[ $x == a\ b ]]; echo $?
+set -- a b; [[ $@ == "a b" ]]; echo $?
+[[ * == \* ]]; echo $?
+HOME=/casa; [[ ~ == /casa ]]; echo $?
+
+@ salida: [[ ]] con extglob siempre y nocasematch
+shopt -u extglob
+[[ ab == a@(b|c) ]]; echo $?
+[[ abc == !(x*) ]]; echo $?
+shopt -s nocasematch
+[[ ABC == a* ]]; echo $?; [[ ABC = abc ]]; echo $?; [[ ABC != abc ]]; echo $?; [[ ABC =~ ^ab ]]; echo $?
+
+@ salida: [[ ]] con números: los dos lados son expresiones aritméticas
+[[ 2 -lt 10 ]]; echo $?
+[[ 2 < 10 ]]; echo $?
+[[ 1+1 -eq 2 ]]; echo $?
+[[ "" -eq 0 ]]; echo $?
+a=5; [[ a -eq 5 && a+1 -gt 5 ]]; echo $?
+[[ 08 -eq 8 ]]; echo $?
+[[ 0x10 -eq 16 ]]; echo $?
+[[ 1+ -eq 1 ]]; echo $?
+[[ 1/0 -eq 1 ]]; echo $?
+
+@ salida: [[ ]] con ficheros, -v, -R y -o
+touch a
+[[ -e a && -f a && ! -d a ]]; echo $?
+[[ -f / || -d / ]]; echo $?
+[[ a -nt noexiste ]]; echo $?; [[ a -ef ./a ]]; echo $?
+x=1; [[ -v x ]]; echo $?
+a=([2]=x); [[ -v a ]]; echo $?; [[ -v a[2] ]]; echo $?; [[ -v a[1+1] ]]; echo $?; [[ -v a[@] ]]; echo $?
+declare -A h=([k]=1); [[ -v h[k] ]]; echo $?
+set -- a; [[ -v 1 ]]; echo $?; [[ -v 2 ]]; echo $?; [[ -v @ ]]; echo $?
+[[ -v a[-5] ]]; echo $?
+declare -n r=a s=nope; [[ -R r ]]; echo $?; [[ -v s ]]; echo $?; [[ -R s ]]; echo $?; [[ -R x ]]; echo $?
+declare y; [[ -v y ]]; echo $?
+[[ -o errexit ]]; echo $?; [[ -o nope ]]; echo $?
+
+@ salida: [[ ]] evalúa los operandos solo cuando hace falta
+[[ a || $(echo no >&2) ]]; echo $?
+[[ "" && $(echo no >&2) ]]; echo $?
+[[ "" || $(echo sí >&2) ]]; echo $?
+[[ ! ( a == b ) ]]; echo $?
+[[ ! a == b ]]; echo $?
+[[ ( -n a || -z a ) && ! -z "" ]]; echo $?
+
+@ salida: =~ con lo entrecomillado literal salvo dentro de corchetes
+[[ a.b =~ "a.b" ]]; echo $?; [[ axb =~ "a.b" ]]; echo $?; [[ axb =~ a"."b ]]; echo $?
+r="a.b"; [[ axb =~ $r ]]; echo $?; [[ axb =~ "$r" ]]; echo $?
+[[ "\\" =~ ["."] ]]; echo $?; [[ . =~ ["."] ]]; echo $?
+[[ a1 =~ a"1" ]]; echo $?; [[ ab =~ a"b" ]]; echo $?; [[ "a<" =~ a"<" ]]; echo $?
+[[ "]" =~ ["]"] ]]; echo $?; [[ a =~ ["^"a] ]]; echo $?; [[ "^" =~ ["^"a] ]]; echo $?
+[[ - =~ [a"-"c] ]]; echo $?; [[ b =~ [a"-"c] ]]; echo $?
+[[ a =~ [[:alpha:]"]" ]]; echo $?; [[ "x]" =~ ^[x]"]" ]]; echo $?
+[[ "a b" =~ a\ b ]]; echo $?; [[ "a b" =~ (a b) ]]; echo $?
+[[ 'a|b' =~ "a|b" ]]; echo $?; [[ a =~ "a|b" ]]; echo $?
+[[ é =~ ^.$ ]]; echo $?
+
+@ salida: BASH_REMATCH
+[[ xaby =~ a(x)?(b) ]]; declare -p BASH_REMATCH
+[[ x =~ y ]]; declare -p BASH_REMATCH
+[[ a =~ "" ]]; declare -p BASH_REMATCH
+[[ 'x' =~ ([a-z]) ]] && echo "${BASH_REMATCH[1]}"
+r="("; [[ x =~ $r ]]; echo $?; declare -p BASH_REMATCH
+f() { local BASH_REMATCH=z; [[ ab =~ b ]]; declare -p BASH_REMATCH; }; f; declare -p BASH_REMATCH
+readonly BASH_REMATCH; [[ ab =~ b ]]; echo $?; declare -p BASH_REMATCH
+
+@ salida: [[ ]] con set -e, ERR, redirecciones y pipelines
+trap 'echo err' ERR; [[ a == b ]]; echo $?
+set -e; [[ a == b ]] || echo sí; if [[ a == b ]]; then :; fi; ! [[ a ]]; echo $?
+[[ a ]] > out; echo $?; cat out
+[[ a ]] | cat; echo $?
+(set -e; [[ a == b ]]; echo no); echo $?
+
+@ salida: [[ ]] con errores de expansión
+[[ $u == a ]]; echo $?
+[[ ${x?no} ]]; echo después
+(set -u; [[ a == $u ]]; echo no); echo $?
+
+@ salida: [[ ]] en funciones y en declare -f
+f() { [[ ! ( -n $1 && $1 =~ ^[0-9]+$ ) || a < b ]]; }; declare -f f
+f 12; echo $?; f x; echo $?
+
+@ salida: declare -a sin valor y un array vacío
+declare -a x; declare -p x; x=(); declare -p x
+declare -A y; declare -p y; y=(); declare -p y
+a=(1); unset a[0]; declare -p a
+declare -a z; z[0]=1; unset z[0]; declare -p z
+declare -a w=(); declare -p w
+declare -a v; v+=(); declare -p v

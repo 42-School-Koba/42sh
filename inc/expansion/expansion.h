@@ -57,6 +57,7 @@
 		typedef struct s_value {
 			char			**items;
 			int				count;
+			int				capacity;		// espacio reservado en items, sin contar el NULL final
 			int				list;			// varios elementos: @, * o [@] y [*]
 			int				star;			// $* o [*]: entre comillas se unen en un campo
 			int				set;			// el parámetro existe
@@ -75,6 +76,7 @@
 	char	*expand_compound(const t_word *word);
 	char	*expand_target(const t_word *word, int *ambiguous);
 	char	*expand_pattern(const t_word *word);
+	char	*expand_regex(const t_word *word);
 	char	*expand_heredoc(const char *body);
 	int		expansion_status(void);
 
@@ -100,6 +102,7 @@
 
 	// Parámetros (parameter.c y operator.c)
 	int		parameter_expand(t_expander *exp, const t_part *part);
+	int		parameter_is_set(const char *text, int reference);
 	void	parameter_array_values(const char *name, t_value *value, int keys);
 	void	value_free(t_value *value);
 	void	value_add(t_value *value, const char *item);

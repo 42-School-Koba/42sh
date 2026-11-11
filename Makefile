@@ -97,6 +97,8 @@ SRCS	=	main.c											\
 															\
 			executor/assign.c								\
 			executor/compound.c								\
+			executor/condition.c							\
+			executor/conditional.c							\
 			executor/coproc.c								\
 			executor/execute.c								\
 			executor/function.c								\

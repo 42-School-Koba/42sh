@@ -96,3 +96,14 @@ sigue 1
 --- stderr
 42sh: line 1: brace expansion: too many words (more than 2000000)
 --- ficheros
+
+@ mejora: test con paréntesis muy anidados da error en vez de agotar la pila
+set -- $(yes '(' | head -200000)
+test "$@" a; echo $?
+@@
+rc: 0
+--- stdout
+2
+--- stderr
+42sh: line 2: test: expression recursion level exceeded
+--- ficheros

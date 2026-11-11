@@ -23,6 +23,14 @@
 			SEARCH_DEFAULT_PATH		= 1 << 0		// command -p: el PATH estándar del sistema
 		} t_search_flags;
 
+		// Operadores de test y [[ ]] (condition.c)
+		typedef enum e_condition_flags {
+			CONDITION_DEFAULT	= 0,
+			CONDITION_PATTERN	= 1 << 0,	// =, == y != con el de la derecha como patrón
+			CONDITION_ARITH		= 1 << 1,	// -eq y compañía evalúan expresiones aritméticas
+			CONDITION_LOCALE	= 1 << 2	// < y > con el orden del locale
+		} t_condition_flags;
+
 		// Cómo se aplican las redirecciones con una lista para deshacerlas
 		typedef enum e_redirect_flags {
 			REDIRECT_DEFAULT		= 0,
@@ -73,6 +81,16 @@
 	void	execute_select(const t_node *node);
 	void	execute_case(const t_node *node);
 	void	execute_function_definition(const t_node *node);
+
+	// [[ ]] (conditional.c)
+	void	execute_conditional(const t_node *node);
+
+	// Operadores de test y [[ ]] (condition.c). condition_unary devuelve 1 si se cumple, y
+	// condition_binary además -1 si es un error, ya avisado con command como prefijo
+	int		condition_is_unary(const char *op);
+	int		condition_is_binary(const char *op);
+	int		condition_unary(const char *op, const char *arg);
+	int		condition_binary(const char *left, const char *op, const char *right, int flags, const char *command);
 
 	// coproc
 	void	execute_coproc(const t_node *node);

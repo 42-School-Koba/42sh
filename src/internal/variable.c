@@ -688,6 +688,7 @@
 				elem->flags = 0;
 				elem->next = var->data.array[hash];
 				var->data.array[hash] = elem;
+				var->flags &= ~VAR_UNASSIGNED;
 
 				return (0);
 			}
@@ -926,6 +927,7 @@
 				elem->order = ++g_assoc_order;
 				elem->next = var->data.array[hash];
 				var->data.array[hash] = elem;
+				var->flags &= ~VAR_UNASSIGNED;
 
 				return (0);
 			}
@@ -1251,8 +1253,8 @@
 				else if (var->data.scalar && reuse)		value = format_for_shell(var->data.scalar);
 				else if (var->data.scalar)				value = format_for_set(var->data.scalar);
 
-				// Un array sin elementos sale como declarado, sin =(), como en bash tras declare -a
-				if (value && !strcmp(value, "()")) {
+				// Un array declarado y sin asignar sale sin =(), como en bash tras declare -a
+				if (value && (var->flags & VAR_UNASSIGNED) && !strcmp(value, "()")) {
 					free(value);
 					value = NULL;
 				}
@@ -1456,6 +1458,7 @@
 			}
 
 			if (!var->data.array) return (shell.error = E_NO_MEMORY, 1);
+			var->flags &= ~VAR_UNASSIGNED;
 			return (0);
 		}
 
@@ -1497,8 +1500,10 @@
 				array[hash_index("0")] = elem;
 			}
 
+			// Sin valor, queda declarado pero sin asignar: declare -p lo muestra sin =(), como bash
 			var->data.array = array;
 			var->flags |= wanted;
+			if (!old_value) var->flags |= VAR_UNASSIGNED;
 			return (0);
 		}
 

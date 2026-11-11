@@ -1,8 +1,13 @@
 #pragma region "Includes"
 
+	#include "executor/executor.h"
+	#include "executor/function.h"
+	#include "internal/error.h"
 	#include "internal/shell.h"
 	#include "utils/utils.h"
 	#include "utils/getopt.h"
+
+	#include <string.h>
 
 #pragma endregion
 
@@ -52,24 +57,6 @@
 				}
 
 				if (!no_print) print(STDOUT_FILENO, NULL, P_PRINT);
-
-				return (0);
-			}
-
-		#pragma endregion
-
-		#pragma region "Version"
-
-			static int version_bracket() {
-				char *msg =
-					"[ 1.0.\n"
-					"Copyright (C) 2026 Kobayashi Corp ⓒ.\n"
-					"This is free software: you are free to change and redistribute it.\n"
-					"There is NO WARRANTY, to the extent permitted by law.\n\n"
-
-					"Written by "DEVELOPER" ("LOGIN42").\n";
-
-				print(STDOUT_FILENO, msg, P_RESET_PRINT);
 
 				return (0);
 			}
@@ -205,20 +192,242 @@
 
 	#pragma endregion
 
-	#pragma region "Version"
+#pragma endregion
 
-		static int version() {
-			char *msg =
-				"test 1.0.\n"
-				"Copyright (C) 2026 Kobayashi Corp ⓒ.\n"
-				"This is free software: you are free to change and redistribute it.\n"
-				"There is NO WARRANTY, to the extent permitted by law.\n\n"
+// test y [, como test.c de bash: con 4 argumentos o menos, las reglas de POSIX según cuántos
+// hay; con más, un descenso recursivo con -o, -a, ! y paréntesis, en ese orden de precedencia
 
-				"Written by "DEVELOPER" ("LOGIN42").\n";
+#pragma region "State"
 
-			print(STDOUT_FILENO, msg, P_RESET_PRINT);
+	typedef struct s_test {
+		char		**argv;
+		int			argc;
+		int			pos;
+		int			failed;				// error de sintaxis, ya avisado
+		const char	*name;				// test o [, para los mensajes
+	} t_test;
 
-			return (0);
+	// Un error termina la evaluación con 2. Lo que queda por evaluar devuelve falso sin mirar nada
+	static int test_error(t_test *test, const char *message, const char *arg) {
+		if (test->failed) return (0);
+		if (arg)	error_print("%s: %s: %s", test->name, arg, message);
+		else		error_print("%s: %s", test->name, message);
+		test->failed = 1;
+		return (0);
+	}
+
+	static int is_word(const char *arg, const char *word) {
+		return (arg && !strcmp(arg, word));
+	}
+
+	// Avanza un argumento. Con needed, tiene que quedar alguno detrás
+	static int advance(t_test *test, int needed) {
+		test->pos++;
+		if (needed && test->pos >= test->argc) return (test_error(test, "argument expected", NULL), 0);
+		return (1);
+	}
+
+#pragma endregion
+
+#pragma region "Operators"
+
+	#pragma region "Unary"
+
+		// -t puede ir sin argumento (vale -t 1) o con uno que no es un número, y entonces es falso
+		// sin consumirlo. Los demás toman el argumento siguiente
+		static int unary_operator(t_test *test) {
+			const char	*op = test->argv[test->pos];
+			long		number = 0;
+
+			if (!condition_is_unary(op)) return (0);
+			if (op[1] == 't') {
+				test->pos++;
+				if (test->pos >= test->argc)							return (condition_unary(op, "1"));
+				if (!executor_number(test->argv[test->pos], &number))	return (0);
+				test->pos++;
+				return (condition_unary(op, test->argv[test->pos - 1]));
+			}
+
+			if (test->pos + 1 >= test->argc) return (test_error(test, "argument expected", NULL));
+			test->pos += 2;
+			return (condition_unary(op, test->argv[test->pos - 1]));
+		}
+
+	#pragma endregion
+
+	#pragma region "Binary"
+
+		// =~ no es un operador de test. < y > comparan byte a byte, como bash 5.2 incluso en modo
+		// POSIX; en [[ ]] usan el orden del locale
+		static int binary_operator(t_test *test) {
+			const char	*left = test->argv[test->pos];
+			const char	*op = test->argv[test->pos + 1];
+			const char	*right = test->argv[test->pos + 2];
+
+			if (!condition_is_binary(op)) return (test_error(test, "binary operator expected", op));
+
+			test->pos += 3;
+			int value = condition_binary(left, op, right, CONDITION_DEFAULT, test->name);
+			if (value < 0) test->failed = 1;
+			return (value > 0);
+		}
+
+	#pragma endregion
+
+#pragma endregion
+
+#pragma region "Expression"
+
+	static int test_or(t_test *test);
+
+	#pragma region "Term"
+
+		// ! término, ( expresión ), a op b, -op a o una cadena, que es cierta si no está vacía
+		static int test_term(t_test *test) {
+			char **argv = test->argv;
+
+			if (test->failed) return (0);
+			if (test->pos >= test->argc) return (test_error(test, "argument expected", NULL));
+
+			if (is_word(argv[test->pos], "!")) {
+				int negate = 0;
+				while (test->pos < test->argc && is_word(argv[test->pos], "!")) {
+					if (!advance(test, 1)) return (0);
+					negate = !negate;
+				}
+				int value = test_term(test);
+				if (negate) return (!value);
+				return (value);
+			}
+
+			if (is_word(argv[test->pos], "(")) {
+				// bash recursa sin tope y se cae; aquí la misma guarda de pila que la aritmética
+				if (executor_stack_exhausted()) return (test_error(test, "expression recursion level exceeded", NULL));
+				if (!advance(test, 1)) return (0);
+
+				int value = test_or(test);
+				if (test->failed) return (0);
+				// Como bash, se mira el argumento y no la cuenta: con [, el ] del final es el que falta
+				if (!argv[test->pos])					return (test_error(test, "`)' expected", NULL));
+				if (!is_word(argv[test->pos], ")")) {
+					error_print("%s: `)' expected, found %s", test->name, argv[test->pos]);
+					test->failed = 1;
+					return (0);
+				}
+				test->pos++;
+				return (value);
+			}
+
+			if (test->pos + 3 <= test->argc && condition_is_binary(argv[test->pos + 1]))	return (binary_operator(test));
+			if (test->pos + 2 <= test->argc && condition_is_unary(argv[test->pos]))		return (unary_operator(test));
+
+			return (argv[test->pos++][0] != '\0');
+		}
+
+	#pragma endregion
+
+	#pragma region "And Or"
+
+		// a -a b -a c y a -o b -o c en un bucle: bash los evalúa todos, sin cortocircuito
+		static int test_and(t_test *test) {
+			int value = test_term(test);
+
+			while (!test->failed && test->pos < test->argc && is_word(test->argv[test->pos], "-a")) {
+				test->pos++;
+				int next = test_term(test);
+				value = (value && next);
+			}
+			return (value);
+		}
+
+		static int test_or(t_test *test) {
+			int value = test_and(test);
+
+			while (!test->failed && test->pos < test->argc && is_word(test->argv[test->pos], "-o")) {
+				test->pos++;
+				int next = test_and(test);
+				value = (value || next);
+			}
+			return (value);
+		}
+
+		static int test_expression(t_test *test) {
+			if (test->pos >= test->argc) return (test_error(test, "argument expected", NULL));
+			return (test_or(test));
+		}
+
+	#pragma endregion
+
+#pragma endregion
+
+#pragma region "POSIX"
+
+	#pragma region "Two"
+
+		// ! a, o -op a
+		static int two_arguments(t_test *test) {
+			const char *first = test->argv[test->pos];
+
+			if (is_word(first, "!"))		return (test->argv[test->pos + 1][0] == '\0');
+			if (condition_is_unary(first))	return (unary_operator(test));
+			return (test_error(test, "unary operator expected", first));
+		}
+
+	#pragma endregion
+
+	#pragma region "Three"
+
+		// a op b, a -a b, a -o b, ! x y, o ( a )
+		static int three_arguments(t_test *test) {
+			char	**argv = test->argv;
+			int		pos = test->pos;
+			int		value = 0;
+
+			if (condition_is_binary(argv[pos + 1]))	return (binary_operator(test));
+			if (is_word(argv[pos + 1], "-a"))		value = (argv[pos][0] && argv[pos + 2][0]);
+			else if (is_word(argv[pos + 1], "-o"))	value = (argv[pos][0] || argv[pos + 2][0]);
+			else if (is_word(argv[pos], "!")) {
+				test->pos++;
+				value = !two_arguments(test);
+			}
+			else if (is_word(argv[pos], "(") && is_word(argv[pos + 2], ")")) value = (argv[pos + 1][0] != '\0');
+			else return (test_error(test, "binary operator expected", argv[pos + 1]));
+
+			test->pos = test->argc;
+			return (value);
+		}
+
+	#pragma endregion
+
+	#pragma region "Count"
+
+		// Según el número de argumentos, como posixtest de bash
+		static int posix_test(t_test *test) {
+			char	**argv = test->argv;
+			int		value = 0;
+
+			switch (test->argc - 1) {
+				case 0:	break;
+				case 1:	value = (argv[1][0] != '\0');		break;
+				case 2:	value = two_arguments(test);		break;
+				case 3:	return (three_arguments(test));
+				case 4:
+					if (is_word(argv[1], "!")) {
+						test->pos++;
+						return (!three_arguments(test));
+					}
+					if (is_word(argv[1], "(") && is_word(argv[4], ")")) {
+						test->pos++;
+						value = two_arguments(test);
+						break;
+					}
+					return (test_expression(test));
+				default:
+					return (test_expression(test));
+			}
+
+			test->pos = test->argc;
+			return (value);
 		}
 
 	#pragma endregion
@@ -227,77 +436,25 @@
 
 #pragma region "Test"
 
+	// 0 si la expresión se cumple, 1 si no y 2 si es un error. [ necesita un ] al final
 	int bt_test(int argc, char **argv) {
-		t_long_option long_opts[] = {
-			{"help",	NO_ARGUMENT, 0},
-			{"version",	NO_ARGUMENT, 0},
-			{NULL, 0, 0}
-		};
+		t_test test = { .argv = argv, .argc = argc, .pos = 1, .name = argv[0] };
 
-		char *syntax = "test [expr]";
-		if (argc && !strcmp(argv[0], "[")) syntax = "[ arg... ]";
+		if (is_word(argv[0], "[")) {
+			test.argc = --argc;
+			if (!is_word(argv[argc], "]")) return (test_error(&test, "missing `]'", NULL), 2);
+		}
+		if (test.argc < 2) return (1);
 
-		t_parse_result *result = parse_options(argc, argv, "", NULL, long_opts, syntax, IGNORE_OFF);
-		if (!result) return (free_options(result), (shell.error == E_OPT_MAX || shell.error == E_OPT_INVALID || shell.error == E_OPT_NO_ARGUMENT) ? 2 : 1);
+		int value = posix_test(&test);
+		if (!test.failed && test.pos != test.argc) {
+			if (test.argv[test.pos][0] == '-')	error_print("%s: syntax error: `%s' unexpected", test.name, test.argv[test.pos]);
+			else								error_print("%s: too many arguments", test.name);
+			test.failed = 1;
+		}
 
-		if (find_long_option(result, "help") && !strcmp(argv[0], "bracket"))		return (free_options(result), bt_bracket_help(HELP_NORMAL, 0));
-		if (find_long_option(result, "help"))										return (free_options(result), bt_test_help(HELP_NORMAL, 0));
-		if (find_long_option(result, "version") && !strcmp(argv[0], "bracket"))		return (free_options(result), version_bracket());
-		if (find_long_option(result, "version"))									return (free_options(result), version());
-
-
-		int ret = 0;
-
-
-		return (free_options(result), ret);
+		if (test.failed) return (2);
+		return (!value);
 	}
-
-#pragma endregion
-
-#pragma region "Info"
-
-	// [] es un alias de test, por decirlo de alguna manera
-
-	// El builtin test evalúa condiciones relacionadas con archivos, cadenas y números.
-	// Aquí tienes una descripción de los operadores que necesitas implementar:
-	//
-	//	Operadores para archivos
-	//		-b: Verdadero si el archivo es un especial de bloque.
-	//		-c: Verdadero si el archivo es un especial de carácter.
-	//		-d: Verdadero si el archivo es un directorio.
-	//		-e: Verdadero si el archivo existe.
-	//		-f: Verdadero si el archivo es un archivo regular.
-	//		-g: Verdadero si el archivo tiene el bit SGID activado.
-	//		-L: Verdadero si el archivo es un enlace simbólico.
-	//		-p: Verdadero si el archivo es un FIFO o pipe con nombre.
-	//		-r: Verdadero si el archivo es legible.
-	//		-S: Verdadero si el archivo es un socket.
-	//		-s: Verdadero si el archivo tiene un tamaño mayor que 0.
-	//		-u: Verdadero si el archivo tiene el bit SUID activado.
-	//		-w: Verdadero si el archivo es escribible.
-	//		-x: Verdadero si el archivo es ejecutable.
-	//
-	//	Operadores para cadenas
-	//		-z: Verdadero si la longitud de la cadena es 0.
-	//		=: Verdadero si dos cadenas son iguales.
-	//		!=: Verdadero si dos cadenas son diferentes.
-	//
-	//	Operadores para números
-	//		-eq: Verdadero si los números son iguales.
-	//		-ne: Verdadero si los números son diferentes.
-	//		-ge: Verdadero si el primer número es mayor o igual al segundo.
-	//		-lt: Verdadero si el primer número es menor que el segundo.
-	//		-le: Verdadero si el primer número es menor o igual al segundo.
-	//	Otros operadores
-	//		!: Negación de la condición.
-	//		Sin operador: Un solo operando se evalúa como verdadero si no está vacío.
-	//
-	//	Notas importantes
-	//		Las expresiones tienen que evaluarse de manera estricta con la sintaxis esperada.
-	//		El builtin debe manejar tanto expresiones simples como compuestas. Ejemplo:
-	//
-	//	Ejemplo
-	//		test -f archivo.txt && echo "Es un archivo regular"
-	//
 
 #pragma endregion
