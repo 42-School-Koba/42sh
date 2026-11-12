@@ -94,6 +94,7 @@
 	char	*expand_text(const char *text, size_t len, t_segment_mode mode, int tilde);
 	char	*expand_text_pattern(const char *text, size_t len);
 	t_field	*expand_text_field(const char *text, size_t len);
+	t_field	*expand_text_split(const char *text, size_t len);
 	char	*field_pattern(const t_field *field);
 	void	field_free(t_field *field);
 	void	expansion_discard(void);

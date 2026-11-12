@@ -78,6 +78,7 @@ SRCS	=	main.c											\
 			terminal/readinput/common/undo.c				\
 			terminal/readinput/completion/candidates.c		\
 			terminal/readinput/completion/complete.c			\
+			terminal/readinput/completion/programmable.c	\
 			terminal/readinput/completion/context.c			\
 															\
 			parser/lexer/construct.c						\
@@ -135,6 +136,7 @@ SRCS	=	main.c											\
 			builtins/42sh/disown.c							\
 			builtins/42sh/enable.c							\
 			builtins/42sh/help.c							\
+			builtins/42sh/compgen.c							\
 			builtins/42sh/history.c							\
 			builtins/42sh/let.c								\
 			builtins/42sh/local.c							\

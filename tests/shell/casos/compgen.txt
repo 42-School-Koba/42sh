@@ -1,0 +1,53 @@
+compgen comparado con bash: las acciones y sus letras, -G, -W, -F, -C, -X, -P, -S y -o, en el
+orden en que bash las genera. Los ficheros se ordenan con sort, porque salen en el orden del
+directorio.
+
+@ salida: -W, -P, -S, -X y la palabra
+compgen -W "b a c ab" a; echo "rc=$?"; compgen -W "b a"
+compgen -P "<" -S ">" -W "x y"; compgen -W "x" nope; echo rc=$?
+compgen -X "!a*" -W "ab ba"; compgen -X "&b" -W "ab xb" a; echo rc=$?; compgen -X 'a\&' -W 'a& ab'
+compgen -W a b c; echo rc=$?; compgen -o nospace -W ""; echo rc=$?
+
+@ salida: -W expande y divide como bash, sin rutas
+touch zz; v="uno dos"; compgen -W "\$v tres 'cu atro' \"\$v\" \$(echo sub) z*"
+IFS=:; w="p:q"; compgen -W '$w r'
+
+@ salida: ficheros, directorios y -G
+touch zb za .oculto; mkdir dir1; touch dir1/dentro
+compgen -f | sort; echo ---; compgen -f -X "z*" | sort; echo ---; compgen -d
+compgen -f dir1/; compgen -f dir1/d; compgen -d d; compgen -G "z*" x; compgen -G 'nada*'; echo rc=$?
+HOME=$PWD; compgen -f "~/z"
+
+@ salida: -o dirnames, plusdirs y default
+mkdir dir1 dos; touch da
+compgen -o plusdirs -W "x" d; compgen -o dirnames -W "q" ""; compgen -o dirnames -W "q" d
+compgen -o default da; compgen -o nospace -W "" zz; echo rc=$?
+
+@ salida: alias, funciones, variables y builtins
+compgen -A function; f(){ :; }; fg2(){ :; }; compgen -A function; compgen -A function f
+compgen -a; alias zl=ls za=ls; compgen -a z; compgen -A alias zl
+mivar=1 mivar2=2; export miexp=1; compgen -v miv; compgen -A export mie; compgen -e miv; echo rc=$?
+arr=(1); declare -A asoc; compgen -A arrayvar ar; compgen -A arrayvar aso; compgen -A variable -A function f
+g(){ local mivar3; compgen -v mivar; }; g
+compgen -b ec; compgen -A builtin -A keyword ti; enable -n echo; compgen -A disabled; compgen -A enabled ech; echo rc=$?
+
+@ salida: palabras reservadas, opciones, señales y órdenes
+compgen -k | tr "\n" " "; echo; compgen -k fu
+compgen -A setopt ver; compgen -A shopt xpg; compgen -A signal SIGINT; compgen -A signal | head -3
+compgen -A signal | tail -3; compgen -c compg; compgen -c ./nada; echo rc=$?
+
+@ salida: usuarios y grupos
+compgen -u root; compgen -g roo
+
+@ salida: -F y -C
+g(){ echo "args:$#:$1:$2:$3"; COMPREPLY=(r1 "r 2" ab); }
+compgen -F g pal; echo rc=$?; declare -p COMPREPLY
+compgen -C 'echo -e c1\\nc2' w; compgen -X 'r*' -F g x
+h(){ COMPREPLY=solo; }; compgen -F h; compgen -F nohay; echo rc=$?
+
+@ salida: errores y sin opciones
+compgen; echo rc=$?; compgen x; echo rc=$?; compgen -A nope; echo rc=$?; compgen -o nope; echo rc=$?
+compgen -x; echo rc=$?; compgen -A; echo rc=$?
+
+@ salida: trabajos
+sleep 5 & compgen -j; compgen -A running; compgen -A stopped; echo rc=$?; kill %1; wait

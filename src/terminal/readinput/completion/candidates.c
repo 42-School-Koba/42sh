@@ -5,10 +5,14 @@
 	#include "executor/function.h"
 	#include "utils/utils.h"
 
+	#include "executor/jobs.h"
+	#include "terminal/terminal.h"
+
 	#include <ctype.h>
 	#include <dirent.h>
 	#include <fcntl.h>
-	#include <pwd.h>
+	#include <signal.h>
+	#include <stdio.h>
 	#include <stdlib.h>
 	#include <string.h>
 	#include <sys/stat.h>
@@ -241,12 +245,23 @@
 
 	#pragma region "Users"
 
-		static void add_users(t_matches *matches, const char *prefix) {
-			struct passwd *entry;
+		// El primer campo de cada línea de un fichero del sistema. Se lee el fichero y no se usa
+		// getpwent: NSS carga módulos con dlopen que se quedan en memoria hasta el final
+		static void add_file_names(t_matches *matches, const char *path, const char *separators, const char *prefix) {
+			FILE *file = fopen(path, "re");
+			if (!file) return;
 
-			setpwent();
-			while ((entry = getpwent())) add_if_prefix(matches, entry->pw_name, prefix, 0);
-			endpwent();
+			char line[4096];
+			while (fgets(line, sizeof(line), file)) {
+				if (line[0] == '#' || line[0] == '+' || line[0] == '-') continue;
+				line[strcspn(line, separators)] = '\0';
+				if (line[0] && line[0] != '\n') add_if_prefix(matches, line, prefix, 0);
+			}
+			fclose(file);
+		}
+
+		static void add_users(t_matches *matches, const char *prefix) {
+			add_file_names(matches, "/etc/passwd", ":\n", prefix);
 		}
 
 	#pragma endregion
@@ -315,6 +330,287 @@
 				add_if_prefix(matches, option, prefix, 0);
 			}
 			free(syntax);
+		}
+
+	#pragma endregion
+
+#pragma endregion
+
+#pragma region "Actions"
+
+	// Las acciones de compgen y complete, como gen_action_completions de bash: cada una en el
+	// orden en que bash la genera, sin ordenar el conjunto ni quitar repetidas
+
+	#pragma region "Sorted"
+
+		static int compare_names(const void *left, const void *right) {
+			return (strcmp(*(char *const *)left, *(char *const *)right));
+		}
+
+		// Añade los nombres de un array ordenados, sin repetir, y lo libera
+		static void add_sorted(t_matches *matches, char **names, size_t count, const char *prefix) {
+			if (!names) return;
+
+			qsort(names, count, sizeof(char *), compare_names);
+			for (size_t i = 0; i < count; ++i) {
+				if (!i || strcmp(names[i], names[i - 1])) add_if_prefix(matches, names[i], prefix, 0);
+			}
+			free(names);
+		}
+
+	#pragma endregion
+
+	#pragma region "Variables"
+
+		// Las variables visibles, ordenadas: la de un ámbito interior tapa a la de fuera
+		static void add_visible_variables(t_matches *matches, const char *prefix, unsigned int need) {
+			size_t	count = 0, capacity = 64;
+			char	**names = malloc(capacity * sizeof(char *));
+			if (!names) return;
+
+			for (t_env *env = shell.env; env; env = env->parent) {
+				for (int i = 0; i < HASH_SIZE; ++i) {
+					for (t_var *var = env->variable[i]; var; var = var->next) {
+						t_var *visible = variable_get(shell.env, var->key, 0);
+						shell.error = 0;
+						if (visible != var) continue;
+						if (need && !(var->flags & need)) continue;
+						// Las declaradas sin valor no se ven, como en bash
+						if (!(var->flags & (VAR_ARRAY | VAR_ASSOCIATIVE)) && !var->data.scalar) continue;
+						if (count == capacity) {
+							char **grown = realloc(names, (capacity *= 2) * sizeof(char *));
+							if (!grown) { free(names); return; }
+							names = grown;
+						}
+						names[count++] = var->key;
+					}
+				}
+			}
+			add_sorted(matches, names, count, prefix);
+		}
+
+	#pragma endregion
+
+	#pragma region "Tables"
+
+		static void add_aliases_sorted(t_matches *matches, const char *prefix) {
+			size_t	count = 0;
+			for (int i = 0; i < HASH_SIZE; ++i)
+				for (t_alias *alias = shell.alias[i]; alias; alias = alias->next) count++;
+
+			char **names = (count) ? malloc(count * sizeof(char *)) : NULL;
+			if (!names) return;
+			count = 0;
+			for (int i = 0; i < HASH_SIZE; ++i)
+				for (t_alias *alias = shell.alias[i]; alias; alias = alias->next) names[count++] = alias->name;
+			add_sorted(matches, names, count, prefix);
+		}
+
+		static void add_functions_sorted(t_matches *matches, const char *prefix) {
+			size_t	count = 0;
+			for (int i = 0; i < HASH_SIZE; ++i)
+				for (t_function *function = shell.function[i]; function; function = function->next) count++;
+
+			char **names = (count) ? malloc(count * sizeof(char *)) : NULL;
+			if (!names) return;
+			count = 0;
+			for (int i = 0; i < HASH_SIZE; ++i)
+				for (t_function *function = shell.function[i]; function; function = function->next) names[count++] = function->name;
+			add_sorted(matches, names, count, prefix);
+		}
+
+		// disabled: 0 los activos, 1 los desactivados (enable -n) y 2 todos
+		static void add_builtins_sorted(t_matches *matches, const char *prefix, int disabled) {
+			char	**names = builtin_to_array(disabled, 0, 0);
+			size_t	count = 0;
+
+			while (names && names[count]) count++;
+			if (!names) return;
+			qsort(names, count, sizeof(char *), compare_names);
+			for (size_t i = 0; i < count; ++i) add_if_prefix(matches, names[i], prefix, 0);
+			array_free(names);
+		}
+
+		// Las palabras reservadas en el orden de bash
+		static void add_keywords(t_matches *matches, const char *prefix) {
+			static const char *keywords[] = {
+				"if", "then", "else", "elif", "fi", "case", "esac", "for", "select", "while", "until",
+				"do", "done", "in", "function", "time", "{", "}", "!", "[[", "]]", "coproc", NULL
+			};
+
+			for (size_t i = 0; keywords[i]; ++i) add_if_prefix(matches, keywords[i], prefix, 0);
+		}
+
+	#pragma endregion
+
+	#pragma region "Jobs"
+
+		// El nombre de un trabajo es la primera palabra de su orden, como en bash
+		static void add_jobs(t_matches *matches, const char *prefix, t_comp_action action) {
+			for (t_job *job = jobs_list(); job; job = job->next) {
+				if (job->internal || !job->processes || !job->processes->text) continue;
+				if (action == CA_RUNNING && !job_is_running(job)) continue;
+				if (action == CA_STOPPED && !job_is_stopped(job)) continue;
+
+				const char	*text = job->processes->text;
+				char		*name = ft_strndup(text, strcspn(text, " \t"));
+				if (name) add_if_prefix(matches, name, prefix, 0);
+				free(name);
+			}
+		}
+
+	#pragma endregion
+
+	#pragma region "Signals"
+
+		// EXIT, las señales por número y las trampas propias del shell, como bash
+		static void add_signals(t_matches *matches, const char *prefix) {
+			add_if_prefix(matches, "EXIT", prefix, 0);
+			for (int sig = 1; sig < NSIG; ++sig) add_if_prefix(matches, signal_to_str(sig), prefix, 0);
+			add_if_prefix(matches, "DEBUG", prefix, 0);
+			add_if_prefix(matches, "ERR", prefix, 0);
+			add_if_prefix(matches, "RETURN", prefix, 0);
+		}
+
+	#pragma endregion
+
+	#pragma region "System"
+
+		static void add_groups(t_matches *matches, const char *prefix) {
+			add_file_names(matches, "/etc/group", ":\n", prefix);
+		}
+
+		static void add_services(t_matches *matches, const char *prefix) {
+			add_file_names(matches, "/etc/services", " \t\n", prefix);
+		}
+
+		// Los nombres de HOSTFILE o de /etc/hosts: lo que va detrás de la dirección de cada línea
+		static void add_hostnames(t_matches *matches, const char *prefix) {
+			const char *path = variable_scalar_get(shell.env, "HOSTFILE");
+			shell.error = 0;
+			if (!path || !*path) path = "/etc/hosts";
+
+			FILE *file = fopen(path, "re");
+			if (!file) return;
+
+			char line[1024];
+			while (fgets(line, sizeof(line), file)) {
+				char *comment = strchr(line, '#');
+				if (comment) *comment = '\0';
+
+				char *save = NULL;
+				char *field = strtok_r(line, " \t\n", &save);
+				while (field && (field = strtok_r(NULL, " \t\n", &save))) add_if_prefix(matches, field, prefix, 0);
+			}
+			fclose(file);
+		}
+
+	#pragma endregion
+
+	#pragma region "Commands"
+
+		// Como command_word_completion_function: alias, palabras reservadas, funciones, builtins
+		// y los ejecutables del PATH. Con una / en la palabra, ficheros
+		static void add_command_words(t_matches *matches, const char *word) {
+			if (strchr(word, '/')) {
+				matches_paths(matches, word, 0);
+				return;
+			}
+			add_aliases_sorted(matches, word);
+			add_keywords(matches, word);
+			add_functions_sorted(matches, word);
+			add_builtins_sorted(matches, word, 0);
+			add_path(matches, word);
+		}
+
+	#pragma endregion
+
+	#pragma region "Paths"
+
+		// Ficheros o directorios de la palabra, como rl_filename_completion_function: el
+		// directorio de la palabra se conserva tal cual (también ~) y se busca el resto. Como
+		// con match-hidden-files, salen los ocultos, salvo . y .. con el nombre vacío
+		void matches_paths(t_matches *matches, const char *word, int directories) {
+			const char	*slash = strrchr(word, '/');
+			const char	*base = (slash) ? slash + 1 : word;
+			char		*shown = ft_strndup(word, base - word);
+			char		*directory = ft_strdup(shown);
+
+			if (directory && directory[0] == '~') {
+				size_t	user_len = strcspn(directory + 1, "/");
+				char	*user = ft_strndup(directory + 1, user_len);
+				char	*home = (user && *user) ? get_home_by_name(user) : get_home();
+				if (home) {
+					char *joined = ft_strjoin(home, directory + 1 + user_len, J_FREE_VAL_1);
+					free(directory);
+					directory = joined;
+				}
+				free(user);
+			}
+			if (!shown || !directory) {
+				free(shown);
+				free(directory);
+				return;
+			}
+
+			DIR *dir = opendir((*directory) ? directory : ".");
+			struct dirent *entry;
+			while (dir && (entry = readdir(dir))) {
+				const char *name = entry->d_name;
+
+				if (strncmp(name, base, strlen(base))) continue;
+				if (!*base && (!strcmp(name, ".") || !strcmp(name, ".."))) continue;
+
+				char		*full = ft_strjoin(directory, name, J_FREE_NONE);
+				struct stat	info;
+				int			is_directory = (full && !stat(full, &info) && S_ISDIR(info.st_mode));
+				free(full);
+				if (directories && !is_directory) continue;
+
+				char *path = ft_strjoin(shown, name, J_FREE_NONE);
+				if (path) matches_add(matches, path, is_directory);
+				free(path);
+			}
+			if (dir) closedir(dir);
+			free(shown);
+			free(directory);
+		}
+
+	#pragma endregion
+
+	#pragma region "Action"
+
+		void matches_append(t_matches *matches, const char *name, int directory) {
+			matches_add(matches, name, directory);
+		}
+
+		void matches_action(t_matches *matches, t_comp_action action, const char *word) {
+			switch (action) {
+				case CA_ALIAS:		add_aliases_sorted(matches, word);						break;
+				case CA_ARRAYVAR:	add_visible_variables(matches, word, VAR_ARRAY);		break;
+				case CA_BINDING:																break;
+				case CA_BUILTIN:	add_builtins_sorted(matches, word, 2);					break;
+				case CA_DISABLED:	add_builtins_sorted(matches, word, 1);					break;
+				case CA_ENABLED:	add_builtins_sorted(matches, word, 0);					break;
+				case CA_EXPORT:		add_visible_variables(matches, word, VAR_EXPORTED);	break;
+				case CA_FUNCTION:	add_functions_sorted(matches, word);					break;
+				case CA_HELPTOPIC:	add_builtins_sorted(matches, word, 2);					break;
+				case CA_HOSTNAME:	add_hostnames(matches, word);							break;
+				case CA_JOB:
+				case CA_RUNNING:
+				case CA_STOPPED:	add_jobs(matches, word, action);						break;
+				case CA_KEYWORD:	add_keywords(matches, word);							break;
+				case CA_SETOPT:		add_options(matches, word, O_SET);						break;
+				case CA_SHOPT:		add_options(matches, word, O_SHOPT);					break;
+				case CA_SIGNAL:		add_signals(matches, word);								break;
+				case CA_VARIABLE:	add_visible_variables(matches, word, 0);				break;
+				case CA_COMMAND:	add_command_words(matches, word);						break;
+				case CA_FILE:		matches_paths(matches, word, 0);						break;
+				case CA_USER:		add_users(matches, word);								break;
+				case CA_GROUP:		add_groups(matches, word);								break;
+				case CA_SERVICE:	add_services(matches, word);							break;
+				case CA_DIRECTORY:	matches_paths(matches, word, 1);						break;
+			}
 		}
 
 	#pragma endregion

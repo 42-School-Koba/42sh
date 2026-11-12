@@ -538,6 +538,32 @@
 
 	#pragma endregion
 
+	#pragma region "Split"
+
+		// Un texto analizado como palabra y expandido con tilde y división en campos, pero sin
+		// llaves ni rutas, como expand_words_shellexp de bash: las palabras de compgen -W
+		t_field *expand_text_split(const char *text, size_t len) {
+			t_expander exp;
+
+			t_part *parts = NULL;
+			if (text_segments(text, len, SEGMENT_WORD, &parts)) return (NULL);
+
+			t_cleanup cleanup;
+			expansion_hold(&cleanup, release_parts, &parts);
+			expander_init(&exp, EXPAND_SPLIT | EXPAND_TILDE);
+			int failed = expand_parts(&exp, parts, 1);
+			cleanup_pop(&cleanup);
+			part_free(parts);
+			if (failed) {
+				expander_free(&exp);
+				return (NULL);
+			}
+
+			return (expander_finish(&exp));
+		}
+
+	#pragma endregion
+
 	#pragma region "Pattern"
 
 		// El patrón de ${x#patrón} y compañía: con comillas o sin ellas fuera, lo

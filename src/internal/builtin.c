@@ -277,6 +277,7 @@
 		// 42sh
 		builtin_add("banner",		0,	0,	&bt_banner,		&bt_banner_help);
 		builtin_add("builtin",		0,	0,	&bt_builtin,	&bt_builtin_help);
+		builtin_add("compgen",		0,	0,	&bt_compgen,	&bt_compgen_help);
 		builtin_add("declare",		0,	0,	&bt_declare,	&bt_declare_help);
 		builtin_add("typeset",		0,	0,	&bt_declare,	&bt_typeset_help);
 		builtin_add("dirs",			0,	0,	&bt_dirs,		&bt_dirs_help);

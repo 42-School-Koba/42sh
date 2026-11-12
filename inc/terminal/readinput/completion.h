@@ -29,9 +29,72 @@
 			COMPLETE_BUILTIN_OPTION		// -X de la línea de sintaxis del builtin
 		} t_complete_kind;
 
+		// Acciones del autocompletado programable (-A de compgen y complete), en el orden en que
+		// bash las genera
+		typedef enum e_comp_action {
+			CA_ALIAS		= 1 << 0,
+			CA_ARRAYVAR		= 1 << 1,
+			CA_BINDING		= 1 << 2,
+			CA_BUILTIN		= 1 << 3,
+			CA_DISABLED		= 1 << 4,
+			CA_ENABLED		= 1 << 5,
+			CA_EXPORT		= 1 << 6,
+			CA_FUNCTION		= 1 << 7,
+			CA_HELPTOPIC	= 1 << 8,
+			CA_HOSTNAME		= 1 << 9,
+			CA_JOB			= 1 << 10,
+			CA_KEYWORD		= 1 << 11,
+			CA_RUNNING		= 1 << 12,
+			CA_SETOPT		= 1 << 13,
+			CA_SHOPT		= 1 << 14,
+			CA_SIGNAL		= 1 << 15,
+			CA_STOPPED		= 1 << 16,
+			CA_VARIABLE		= 1 << 17,
+			CA_COMMAND		= 1 << 18,
+			CA_FILE			= 1 << 19,
+			CA_USER			= 1 << 20,
+			CA_GROUP		= 1 << 21,
+			CA_SERVICE		= 1 << 22,
+			CA_DIRECTORY	= 1 << 23
+		} t_comp_action;
+
+		// Opciones -o del autocompletado programable
+		typedef enum e_comp_option {
+			COPT_BASHDEFAULT	= 1 << 0,
+			COPT_DEFAULT		= 1 << 1,
+			COPT_DIRNAMES		= 1 << 2,
+			COPT_FILENAMES		= 1 << 3,
+			COPT_NOQUOTE		= 1 << 4,
+			COPT_NOSORT			= 1 << 5,
+			COPT_NOSPACE		= 1 << 6,
+			COPT_PLUSDIRS		= 1 << 7
+		} t_comp_option;
+
 	#pragma endregion
 
 	#pragma region "Structures"
+
+		// Una especificación de autocompletado, como COMPSPEC de bash: lo que dicen las opciones
+		// de compgen y complete
+		typedef struct s_compspec {
+			unsigned int	actions;		// t_comp_action
+			unsigned int	options;		// t_comp_option
+			char			*globpat;		// -G
+			char			*words;			// -W
+			char			*prefix;		// -P
+			char			*suffix;		// -S
+			char			*funcname;		// -F
+			char			*command;		// -C
+			char			*filterpat;		// -X
+		} t_compspec;
+
+		// La línea que se completa, para -F y -C: la orden, la palabra y la anterior
+		typedef struct s_comp_line {
+			const char		*command;
+			const char		*word;
+			const char		*previous;
+			const char		*builtin;		// compgen, que avisa de que -F y -C no van como en el Tab
+		} t_comp_line;
 
 		// La palabra que se completa. Se sustituye el buffer desde start hasta el cursor
 		typedef struct s_completion {
@@ -71,5 +134,16 @@
 	// Opciones
 	void	matches_collect(const t_completion *completion, t_matches *matches);
 	void	matches_free(t_matches *matches);
+	void	matches_append(t_matches *matches, const char *name, int directory);
+	void	matches_action(t_matches *matches, t_comp_action action, const char *word);
+	void	matches_paths(t_matches *matches, const char *word, int directories);
+
+	// Autocompletado programable
+	int		compspec_action(const char *name, unsigned int *action);
+	int		compspec_option(const char *name, unsigned int *option);
+	const char	*compspec_option_name(size_t index, unsigned int *option);
+	int		compspec_parse_flag(t_compspec *spec, char flag, const char *value, const char *builtin);
+	void	compspec_free(t_compspec *spec);
+	char	**compspec_generate(const t_compspec *spec, const t_comp_line *line, size_t *count);
 
 #pragma endregion
