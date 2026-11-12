@@ -7,7 +7,8 @@
 
 	#include <ctype.h>
 	#include <fcntl.h>
-	#include <pwd.h>
+	#include <limits.h>
+	#include <stdio.h>
 	#include <stdint.h>
 	#include <stdlib.h>
 	#include <string.h>
@@ -206,19 +207,23 @@
 
 	#pragma region "Home"
 
-		// Directorio de ~ o de ~usuario
+		// Directorio de ~ o de ~usuario, de /etc/passwd (sin NSS, que deja memoria reservada).
+		// Vive hasta la siguiente llamada
 		static const char *home_of(const char *user) {
+			static char	home_copy[PATH_MAX];
+			char		*found = NULL;
+
 			if (!*user) {
 				const char *home = variable_scalar_get(shell.env, "HOME");
 				if (home) return (home);
-				struct passwd *entry = getpwuid(getuid());
-				if (entry) return (entry->pw_dir);
-				return (NULL);
+				found = get_home_by_id(getuid());
 			}
+			else found = get_home_by_name(user);
+			if (!found) return (NULL);
 
-			struct passwd *entry = getpwnam(user);
-			if (entry) return (entry->pw_dir);
-			return (NULL);
+			snprintf(home_copy, sizeof(home_copy), "%s", found);
+			free(found);
+			return (home_copy);
 		}
 
 	#pragma endregion

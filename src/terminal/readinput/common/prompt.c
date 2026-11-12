@@ -10,7 +10,6 @@
 	#include "utils/utils.h"
 
 	#include <limits.h>
-	#include <pwd.h>
 	#include <time.h>
 	#include <unistd.h>
 
@@ -138,8 +137,10 @@
 		}
 
 		static void append_user(t_text *out) {
-			struct passwd *user = getpwuid(getuid());
-			append_value(out, (user && user->pw_name) ? user->pw_name : "I have no name!");
+			// De /etc/passwd y no con getpwuid, que con NSS deja memoria reservada
+			t_userinfo *user = get_userinfo_by_id(getuid());
+			append_value(out, (user && user->username) ? user->username : "I have no name!");
+			free_user(user);
 		}
 
 		// \l: el nombre del terminal sin /dev/

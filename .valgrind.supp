@@ -125,3 +125,257 @@
    obj:/usr/sbin/*
    ...
 }
+{
+   <errores-de-bin-Cond>
+   Memcheck:Cond
+   ...
+   obj:/usr/bin/*
+   ...
+}
+{
+   <errores-de-bin-Value1>
+   Memcheck:Value1
+   ...
+   obj:/usr/bin/*
+   ...
+}
+{
+   <errores-de-bin-Value2>
+   Memcheck:Value2
+   ...
+   obj:/usr/bin/*
+   ...
+}
+{
+   <errores-de-bin-Value4>
+   Memcheck:Value4
+   ...
+   obj:/usr/bin/*
+   ...
+}
+{
+   <errores-de-bin-Value8>
+   Memcheck:Value8
+   ...
+   obj:/usr/bin/*
+   ...
+}
+{
+   <errores-de-bin-Value16>
+   Memcheck:Value16
+   ...
+   obj:/usr/bin/*
+   ...
+}
+{
+   <errores-de-bin-Value32>
+   Memcheck:Value32
+   ...
+   obj:/usr/bin/*
+   ...
+}
+{
+   <errores-de-bin-Addr1>
+   Memcheck:Addr1
+   ...
+   obj:/usr/bin/*
+   ...
+}
+{
+   <errores-de-bin-Addr2>
+   Memcheck:Addr2
+   ...
+   obj:/usr/bin/*
+   ...
+}
+{
+   <errores-de-bin-Addr4>
+   Memcheck:Addr4
+   ...
+   obj:/usr/bin/*
+   ...
+}
+{
+   <errores-de-bin-Addr8>
+   Memcheck:Addr8
+   ...
+   obj:/usr/bin/*
+   ...
+}
+{
+   <errores-de-bin-Addr16>
+   Memcheck:Addr16
+   ...
+   obj:/usr/bin/*
+   ...
+}
+{
+   <errores-de-bin-Addr32>
+   Memcheck:Addr32
+   ...
+   obj:/usr/bin/*
+   ...
+}
+{
+   <errores-de-bin-Param>
+   Memcheck:Param
+   *
+   ...
+   obj:/usr/bin/*
+   ...
+}
+{
+   <errores-de-bin-Free>
+   Memcheck:Free
+   ...
+   obj:/usr/bin/*
+   ...
+}
+{
+   <errores-de-bin-Overlap>
+   Memcheck:Overlap
+   ...
+   obj:/usr/bin/*
+   ...
+}
+{
+   <errores-de-bin-Jump>
+   Memcheck:Jump
+   ...
+   obj:/usr/bin/*
+   ...
+}
+{
+   <errores-de-sbin-Cond>
+   Memcheck:Cond
+   ...
+   obj:/usr/sbin/*
+   ...
+}
+{
+   <errores-de-sbin-Value1>
+   Memcheck:Value1
+   ...
+   obj:/usr/sbin/*
+   ...
+}
+{
+   <errores-de-sbin-Value2>
+   Memcheck:Value2
+   ...
+   obj:/usr/sbin/*
+   ...
+}
+{
+   <errores-de-sbin-Value4>
+   Memcheck:Value4
+   ...
+   obj:/usr/sbin/*
+   ...
+}
+{
+   <errores-de-sbin-Value8>
+   Memcheck:Value8
+   ...
+   obj:/usr/sbin/*
+   ...
+}
+{
+   <errores-de-sbin-Value16>
+   Memcheck:Value16
+   ...
+   obj:/usr/sbin/*
+   ...
+}
+{
+   <errores-de-sbin-Value32>
+   Memcheck:Value32
+   ...
+   obj:/usr/sbin/*
+   ...
+}
+{
+   <errores-de-sbin-Addr1>
+   Memcheck:Addr1
+   ...
+   obj:/usr/sbin/*
+   ...
+}
+{
+   <errores-de-sbin-Addr2>
+   Memcheck:Addr2
+   ...
+   obj:/usr/sbin/*
+   ...
+}
+{
+   <errores-de-sbin-Addr4>
+   Memcheck:Addr4
+   ...
+   obj:/usr/sbin/*
+   ...
+}
+{
+   <errores-de-sbin-Addr8>
+   Memcheck:Addr8
+   ...
+   obj:/usr/sbin/*
+   ...
+}
+{
+   <errores-de-sbin-Addr16>
+   Memcheck:Addr16
+   ...
+   obj:/usr/sbin/*
+   ...
+}
+{
+   <errores-de-sbin-Addr32>
+   Memcheck:Addr32
+   ...
+   obj:/usr/sbin/*
+   ...
+}
+{
+   <errores-de-sbin-Param>
+   Memcheck:Param
+   *
+   ...
+   obj:/usr/sbin/*
+   ...
+}
+{
+   <errores-de-sbin-Free>
+   Memcheck:Free
+   ...
+   obj:/usr/sbin/*
+   ...
+}
+{
+   <errores-de-sbin-Overlap>
+   Memcheck:Overlap
+   ...
+   obj:/usr/sbin/*
+   ...
+}
+{
+   <errores-de-sbin-Jump>
+   Memcheck:Jump
+   ...
+   obj:/usr/sbin/*
+   ...
+}
+{
+   <dlopen-de-los-programas>
+   Memcheck:Leak
+   ...
+   fun:_dl_open
+   ...
+}
+{
+   <dlopen-de-los-programas-2>
+   Memcheck:Leak
+   ...
+   fun:_dl_catch_exception
+   ...
+}

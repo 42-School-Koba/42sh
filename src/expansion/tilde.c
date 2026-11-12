@@ -2,9 +2,9 @@
 
 	#include "expansion/expansion.h"
 	#include "internal/shell.h"
+	#include "utils/utils.h"
 
 	#include <ctype.h>
-	#include <pwd.h>
 	#include <stdlib.h>
 	#include <string.h>
 	#include <unistd.h>
@@ -55,9 +55,13 @@
 		const char *home = variable_scalar_get(shell.env, "HOME");
 		if (home) return (lex_strdup(home));
 
-		struct passwd *user = getpwuid(getuid());
-		if (!user || !user->pw_dir) return (NULL);
-		return (lex_strdup(user->pw_dir));
+		// De /etc/passwd y no con getpwuid: con un usuario que no está en el fichero, NSS carga
+		// módulos (systemd) con dlopen que se quedan en memoria hasta el final
+		char *passwd_home = get_home_by_id(getuid());
+		if (!passwd_home) return (NULL);
+		char *copy = lex_strdup(passwd_home);
+		free(passwd_home);
+		return (copy);
 	}
 
 #pragma endregion
@@ -81,10 +85,12 @@
 
 		char *name = strndup(prefix, len);
 		if (!name) return (NULL);
-		struct passwd *user = getpwnam(name);
+		char *passwd_home = get_home_by_name(name);
 		free(name);
-		if (!user || !user->pw_dir) return (NULL);
-		return (lex_strdup(user->pw_dir));
+		if (!passwd_home) return (NULL);
+		char *copy = lex_strdup(passwd_home);
+		free(passwd_home);
+		return (copy);
 	}
 
 #pragma endregion
