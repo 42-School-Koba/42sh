@@ -112,6 +112,22 @@
 
 #pragma endregion
 
+#pragma region "Inhibit"
+
+	// Los ! que son del shell y no del historial, como en bash_history_inhibit_expansion y los
+	// history_no_expand_chars de readline: $!, ${!nombre}, la negación de [!...], el !(...) de
+	// extglob y ! seguido de =, como en [ a != b ]
+	static int not_history(const char *value, size_t i) {
+		if (value[i + 1] == '=') return (1);
+		if (i > 0 && value[i - 1] == '$') return (1);
+		if (i > 1 && value[i - 1] == '{' && value[i - 2] == '$') return (1);
+		if (i > 0 && value[i - 1] == '[' && strchr(value + i + 1, ']')) return (1);
+		if (shell.options.extglob && i > 1 && value[i + 1] == '(' && strchr(value + i + 2, ')')) return (1);
+		return (0);
+	}
+
+#pragma endregion
+
 #pragma region "Expand"
 
 	int expand_history(char **input, int show_expansion) {
@@ -133,9 +149,7 @@
 			if (value[i] == '"'  && !in_quotes)		{ in_dquotes = !in_dquotes;	i++; continue; }
 			// Handle Spaces
 			if (isspace(value[i])) {											i++; continue; }
-			// $! y ${!nombre} son parámetros, no historial, como en bash_history_inhibit_expansion
-			int parameter = (i > 0 && value[i - 1] == '$') || (i > 1 && value[i - 1] == '{' && value[i - 2] == '$');
-			if (value[i] == '!' && parameter) {									i++; continue; }
+			if (value[i] == '!' && not_history(value, i)) {						i++; continue; }
 
 			if (!in_quotes && value[i] == '!' && i + 1 < length && !isspace(value[i + 1]) && value[i + 1] != '"') {
 

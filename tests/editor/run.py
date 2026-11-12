@@ -584,6 +584,25 @@ def test_historial_varias_lineas(home):
 	return False, f"historial {history!r}"
 
 
+def test_exclamacion_sin_historial(home):
+	"""Los ! que son del shell no se expanden como historial, como en bash: [!a], !=, !(...) con extglob, $! y ${!x}."""
+	term = start(100, 30, home)
+	os.makedirs(os.path.join(home, "g"))
+	for name in ("a1", "b1", "bb"):
+		open(os.path.join(home, "g", name), "w").close()
+	lines = ("cd ~/g", "echo [!a]*", "[ a != b ] && echo distintos", "echo x!=y", "shopt -s extglob",
+		"echo !(a1)", "x=BASH_VERSION; echo ${!x} | wc -l", "echo ![a]")
+	for keys in lines:
+		term.action(keys + "\r", quiet=0.3)
+	screen = "\n".join(line.rstrip() for line in term.lines())
+	term.close()
+	expected = ["b1 bb", "distintos", "x!=y", "1", "![a]: event not found"]
+	missing = [text for text in expected if text not in screen]
+	if not missing and screen.count("event not found") == 1 and screen.count("\nb1 bb") == 2:
+		return True, ""
+	return False, f"falta {missing!r} en la pantalla:\n{screen}"
+
+
 def test_historial_pegado(home):
 	"""Un pegado con varias órdenes da una entrada para cada una, también si la última sigue con PS2."""
 	term = start(80, 24, home)
