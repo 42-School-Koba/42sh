@@ -26,6 +26,7 @@ __pycache__/
 
 !Makefile
 !.valgrind.supp
+!.valgrind-3.21.supp
 !leaks
 !.gitignore
 !README.md

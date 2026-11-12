@@ -33,7 +33,12 @@
 
 	ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 	SH42="$(realpath "${SH42:-$ROOT/42sh}" 2>/dev/null)"
-	SUPP="$ROOT/.valgrind.supp"
+	# .valgrind-3.21.supp solo con valgrind 3.21 o posterior: uno anterior no conoce sus tipos
+	SUPP="--suppressions=\"$ROOT/.valgrind.supp\""
+	VERSION="$(valgrind --version 2>/dev/null)"; VERSION="${VERSION#valgrind-}"
+	if [[ "$(printf '%s\n' 3.21 "$VERSION" | sort -V | head -1)" == 3.21 ]]; then
+		SUPP+=" --suppressions=\"$ROOT/.valgrind-3.21.supp\""
+	fi
 	FAILS="$ROOT/tests/valgrind/fallos"
 
 	if ! command -v valgrind > /dev/null; then
@@ -69,7 +74,7 @@
 		local wrapper="$1" logs="$2"
 		cat > "$wrapper" <<-EOF
 			#!/bin/bash
-			exec valgrind --suppressions="$SUPP" --leak-check=full --show-leak-kinds=all --track-fds=yes --trace-children=yes --log-file="$logs/%p.log" "$SH42" "\$@"
+			exec valgrind $SUPP --leak-check=full --show-leak-kinds=all --track-fds=yes --trace-children=yes --log-file="$logs/%p.log" "$SH42" "\$@"
 		EOF
 		chmod +x "$wrapper"
 	}

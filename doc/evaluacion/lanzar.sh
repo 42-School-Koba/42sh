@@ -37,6 +37,11 @@ if [[ -n "$SIN_VALGRIND" ]]; then
 fi
 
 # Con las supresiones, salvo con SIN_SUPRESIONES=1
+# (.valgrind-3.21.supp solo con valgrind 3.21 o posterior: uno anterior no conoce sus tipos)
 SUPPRESSIONS=(--suppressions="$ROOT/.valgrind.supp")
+VERSION="$(valgrind --version 2>/dev/null)"; VERSION="${VERSION#valgrind-}"
+if [[ "$(printf '%s\n' 3.21 "$VERSION" | sort -V | head -1)" == 3.21 ]]; then
+	SUPPRESSIONS+=(--suppressions="$ROOT/.valgrind-3.21.supp")
+fi
 [[ -n "$SIN_SUPRESIONES" ]] && SUPPRESSIONS=()
 exec valgrind "${SUPPRESSIONS[@]}" --leak-check=full --show-leak-kinds=all --track-fds=yes --trace-children=yes -q "$SH42" "$@"

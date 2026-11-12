@@ -1,0 +1,42 @@
+{
+   <comprobaciones-de-3.21-BadAlign-bin>
+   Memcheck:BadAlign
+   ...
+   obj:/usr/bin/*
+   ...
+}
+{
+   <comprobaciones-de-3.21-BadSize-bin>
+   Memcheck:BadSize
+   ...
+   obj:/usr/bin/*
+   ...
+}
+{
+   <comprobaciones-de-3.21-ReallocZero-bin>
+   Memcheck:ReallocZero
+   ...
+   obj:/usr/bin/*
+   ...
+}
+{
+   <comprobaciones-de-3.21-BadAlign-sbin>
+   Memcheck:BadAlign
+   ...
+   obj:/usr/sbin/*
+   ...
+}
+{
+   <comprobaciones-de-3.21-BadSize-sbin>
+   Memcheck:BadSize
+   ...
+   obj:/usr/sbin/*
+   ...
+}
+{
+   <comprobaciones-de-3.21-ReallocZero-sbin>
+   Memcheck:ReallocZero
+   ...
+   obj:/usr/sbin/*
+   ...
+}
