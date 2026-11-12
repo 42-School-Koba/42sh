@@ -52,8 +52,6 @@
 		shell.subshell_level = 0;
 		shell.dirs.cwd = get_cwd("shell-init");
 
-		history_initialize();
-
 		return (0);
 	}
 

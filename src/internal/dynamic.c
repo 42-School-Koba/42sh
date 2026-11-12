@@ -1,6 +1,7 @@
 #pragma region "Includes"
 
 	#include "internal/shell.h"
+	#include "terminal/readinput/history.h"
 	#include "utils/utils.h"
 
 	#include <stdint.h>
@@ -25,6 +26,7 @@
 //	EPOCHREALTIME	lo mismo con microsegundos
 //	BASHPID			el PID del proceso: en un subshell, el suyo; las asignaciones no cuentan
 //	LINENO			la línea de la orden; asignarla no cambia nada, como en bash
+//	HISTCMD			el número de la orden en curso en el historial, 0 sin historial
 //	BASH_COMMAND	la orden que se ejecuta (shell.bash_command)
 //	SHELLOPTS		las opciones de set activadas; de solo lectura. Si llega en el entorno, las activa
 //	BASHOPTS		lo mismo con las de shopt
@@ -114,6 +116,11 @@
 			snprintf(value, DYNAMIC_SIZE, "%d", shell.lineno);
 		} else if (!strcmp(key, "EPOCHSECONDS")) {
 			snprintf(value, DYNAMIC_SIZE, "%ld", (long)time(NULL));
+		} else if (!strcmp(key, "HISTCMD")) {
+			// El número de la orden en curso: si ya ha entrado en el historial, es la última
+			long number = 0;
+			if (shell.options.history) number = (long)history_histcmd() - (history_entry_last_if_added() != NULL);
+			snprintf(value, DYNAMIC_SIZE, "%ld", number);
 		} else if (!strcmp(key, "BASH_COMMAND")) {
 			// El texto cambia de largo: se cambia solo entre orden y orden, nunca a mitad de una
 			// expansión, así que liberar el anterior es seguro
@@ -188,6 +195,7 @@
 		dynamic_add(env, "BASHPID", VAR_INTEGER);
 		dynamic_add(env, "LINENO", VAR_NONE);
 		dynamic_add(env, "BASH_COMMAND", VAR_NONE);
+		dynamic_add(env, "HISTCMD", VAR_INTEGER);
 
 		// SHELLOPTS y BASHOPTS del entorno activan sus opciones, como en bash, y siguen exportadas
 		const char *names[2] = {"SHELLOPTS", "BASHOPTS"};

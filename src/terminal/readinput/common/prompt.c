@@ -341,6 +341,17 @@
 		if (shell.mode == MD_INTERACTIVE) {
 			if (!variable_get(shell.env, "PS1", 1)) variable_scalar_set(shell.env, "PS1", PS1_DEFAULT, 0, VAR_NONE, 0);
 			if (!variable_get(shell.env, "PS2", 1)) variable_scalar_set(shell.env, "PS2", "> ", 0, VAR_NONE, 0);
+
+			// El historial, como bash: HISTFILE, y 500 órdenes en memoria y en el fichero
+			if (!variable_get(shell.env, "HISTFILE", 1)) {
+				char *home = get_home();
+				if (home && *home && home[strlen(home) - 1] == '/') home[strlen(home) - 1] = '\0';
+				if (home) home = ft_strjoin(home, "/.42sh_history", J_FREE_VAL_1);
+				if (home) variable_scalar_set(shell.env, "HISTFILE", home, 0, VAR_NONE, 0);
+				free(home);
+			}
+			if (!variable_get(shell.env, "HISTSIZE", 1)) variable_scalar_set(shell.env, "HISTSIZE", "500", 0, VAR_NONE, 0);
+			if (!variable_get(shell.env, "HISTFILESIZE", 1)) variable_scalar_set(shell.env, "HISTFILESIZE", "500", 0, VAR_NONE, 0);
 			shell.error = 0;
 		}
 

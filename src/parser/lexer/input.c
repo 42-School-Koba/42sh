@@ -2,9 +2,24 @@
 
 	#include "parser/lexer.h"
 	#include "internal/shell.h"
+	#include "utils/utils.h"
 
 	#include <stdlib.h>
 	#include <string.h>
+	#include <unistd.h>
+
+#pragma endregion
+
+#pragma region "Echo"
+
+	// set -v: como bash, cada línea según se lee, tal cual, por la salida de errores
+	void lex_echo_line(const t_lexer *lexer, const char *line) {
+		if (!lexer->echo_input || !shell.options.verbose || !line) return;
+
+		size_t len = strlen(line);
+		write_all(STDERR_FILENO, line, len);
+		if (!len || line[len - 1] != '\n') write_all(STDERR_FILENO, "\n", 1);
+	}
 
 #pragma endregion
 
@@ -60,6 +75,7 @@
 					free(line);
 					continue;
 				}
+				lex_echo_line(lexer, line);
 
 				t_input *input = input_new(line, len, NULL);
 				if (!lexer->input) {

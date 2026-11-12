@@ -24,27 +24,12 @@
 		char *specials_get(t_env *env, const char *key) {
 			if (!env || !key) return (NULL);
 
-			static char special[4096];
-
 			// FUNCNAME, BASH_SOURCE y BASH_LINENO salen de la pila de llamadas: sin índice, el 0
 			if (function_stack_count(key) > 0) return (function_stack_get(key, 0));
 
 			if (!strcmp(key, "DIRSTACK")) {
 				return (shell.dirs.cwd);
 			}
-
-			// History
-			if (!strcmp(key, "42_HISTCMD")) {
-				snprintf(special, sizeof(special), "%zu", history_histcmd());
-				return (special);
-			}
-
-			// if (!strcmp(key, "42_HISTFILE"))			history_file_set(value);
-			// if (!strcmp(key, "42_HISTSIZE"))			history_size_set(atol(value), HIST_MEM);
-			// if (!strcmp(key, "42_HISTFILESIZE"))		history_size_set(atol(value), HIST_FILE);
-			// if (!strcmp(key, "42_HISTTIMEFORMAT"))	history_hist_timeformat_set(value);
-			// if (!strcmp(key, "42_HISTCONTROL"))		history_hist_control_set(value);
-			// if (!strcmp(key, "42_HISTIGNORE"))		history_hist_ignore_set(value);
 
 			return (NULL);
 		}
@@ -53,12 +38,12 @@
 			if (!env || !key) return;
 
 			// History
-			if (!strcmp(key, "42_HISTFILE"))		history_file_set(value);
-			if (!strcmp(key, "42_HISTSIZE"))		history_size_set(atol(value), HIST_MEM);
-			if (!strcmp(key, "42_HISTFILESIZE"))	history_size_set(atol(value), HIST_FILE);
-			if (!strcmp(key, "42_HISTTIMEFORMAT"))	history_hist_timeformat_set(value);
-			if (!strcmp(key, "42_HISTCONTROL"))		history_hist_control_set(value);
-			if (!strcmp(key, "42_HISTIGNORE"))		history_hist_ignore_set(value);
+			if (!strcmp(key, "HISTFILE"))			history_file_set(value);
+			if (!strcmp(key, "HISTSIZE"))			history_size_set((value) ? atol(value) : 0, HIST_MEM);
+			if (!strcmp(key, "HISTFILESIZE"))		history_size_set((value) ? atol(value) : 0, HIST_FILE);
+			if (!strcmp(key, "HISTTIMEFORMAT"))		history_hist_timeformat_set(value);
+			if (!strcmp(key, "HISTCONTROL"))		history_hist_control_set(value);
+			if (!strcmp(key, "HISTIGNORE"))			history_hist_ignore_set(value);
 
 			// PATH
 			if (!strcmp(key, "PATH"))				hash_clear();
@@ -76,11 +61,13 @@
 			if (!env || !key) return;
 
 			// History
-			if (!strcmp(key, "42_HISTFILE"))		history_file_set(NULL);
-			if (!strcmp(key, "42_HISTSIZE"))		history_size_set(1000, HIST_MEM);
-			if (!strcmp(key, "42_HISTFILESIZE"))	history_size_set(2000, HIST_FILE);
-			if (!strcmp(key, "42_HISTTIMEFORMAT"))	history_hist_timeformat_set(NULL);
-			if (!strcmp(key, "42_HISTIGNORE"))		history_hist_ignore_set(NULL);
+			// Como bash: sin HISTSIZE ni HISTFILESIZE no hay límite, y sin HISTFILE no se guarda
+			if (!strcmp(key, "HISTFILE"))			history_file_set(NULL);
+			if (!strcmp(key, "HISTSIZE"))			history_size_unset(HIST_MEM);
+			if (!strcmp(key, "HISTFILESIZE"))		history_size_unset(HIST_FILE);
+			if (!strcmp(key, "HISTTIMEFORMAT"))		history_hist_timeformat_set(NULL);
+			if (!strcmp(key, "HISTCONTROL"))		history_hist_control_set(NULL);
+			if (!strcmp(key, "HISTIGNORE"))			history_hist_ignore_set(NULL);
 
 			// PATH
 			if (!strcmp(key, "PATH"))				hash_clear();
@@ -137,12 +124,6 @@
 			size_t	len = ft_strlen(key);
 
 			if (!len || (!isalpha(key[0]) && key[0] != '_'))	ret = 1;
-			if (!strcmp(key, "42_HISTFILE"))					ret = 0;
-			if (!strcmp(key, "42_HISTSIZE"))					ret = 0;
-			if (!strcmp(key, "42_HISTFILESIZE"))				ret = 0;
-			if (!strcmp(key, "42_HISTTIMEFORMAT"))				ret = 0;
-			if (!strcmp(key, "42_HISTCONTROL"))					ret = 0;
-			if (!strcmp(key, "42_HISTIGNORE"))					ret = 0;
 			if (!strcmp(key, "42_SH"))							ret = 0;
 			if (!strcmp(key, "42_SUBSHELL"))					ret = 0;
 			if (!strcmp(key, "42_VERSION"))						ret = 0;
@@ -1659,17 +1640,6 @@
 
 		variable_from_array(env, envp);
 		shell_defaults(env);
-
-		// History
-		char *home = get_home();
-		if (home) {
-			if (*home && home[ft_strlen(home) - 1] == '/') home[ft_strlen(home) - 1] = '\0';
-			home = ft_strjoin(home, "/.42sh_history", J_FREE_VAL_1);
-			default_add(env,	"42_HISTFILE",		home,							VAR_NONE,					0, 1);		//	
-		}
-		default_add(env,		"42_HISTSIZE",		"500",							VAR_NONE,					0, 0);		//	
-		default_add(env,		"42_HISTFILESIZE",	"2000",							VAR_NONE,					0, 0);		//	
-		default_add(env,		"42_HISTCONTROL",	"ignoreboth",					VAR_NONE,					0, 0);		//	
 
 		// Shell
 		default_add(env,		"42_SH",			"PATH OF 42SH",					VAR_NONE,					1, 0);		//	Normal var but set value on start always

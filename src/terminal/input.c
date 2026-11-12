@@ -227,6 +227,10 @@
 			parser_init(&parser, read_line(context), read_line, context, source, filename);
 			parser.lexer.line = first_line;
 
+			// set -v escribe lo que se lee, salvo el texto de una sustitución, como bash
+			parser.lexer.echo_input = (source != SOURCE_SUBSTITUTION);
+			if (parser.lexer.input) lex_echo_line(&parser.lexer, parser.lexer.input->value);
+
 			if (getenv("SH42_DEBUG_TOKENS"))	shell.exit_code = parser_dump_tokens(&parser);
 			else								count = run_commands(&parser);
 
@@ -590,6 +594,8 @@
 			parser_init(&parser, with_newline(input), read_interactive_line, &source, SOURCE_INTERACTIVE, NULL);
 			parser.lexer.line = g_session_line;
 			parser.lexer.history = &entry;
+			parser.lexer.echo_input = 1;
+			if (parser.lexer.input) lex_echo_line(&parser.lexer, parser.lexer.input->value);
 
 			// Un pegado con varias líneas trae varias órdenes: se ejecutan todas, de una en una,
 			// sin pedir más líneas mientras quede texto. Como en bash, cada orden entra en el

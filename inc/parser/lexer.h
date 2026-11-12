@@ -185,6 +185,7 @@
 			void			*context;			// se pasa a read_line
 			int				source_end;			// read_line ya ha devuelto NULL
 			int				interactive;
+			int				echo_input;		// set -v: cada línea leída sale por stderr (no en las sustituciones)
 			int				line;				// línea del siguiente carácter de la entrada
 			int				ends_in_newline;	// el último carácter leído de la entrada es '\n'
 			int				input_read;			// se ha leído algo de la entrada
@@ -301,6 +302,7 @@
 	int			lex_is_reserved(const char *word);
 	void		*lex_alloc(size_t size);
 	char		*lex_strdup(const char *value);
+	void		lex_echo_line(const t_lexer *lexer, const char *line);
 	void		text_append_char(t_text *text, char c);
 	void		text_append(t_text *text, const char *value, size_t len);
 	char		*text_take(t_text *text);

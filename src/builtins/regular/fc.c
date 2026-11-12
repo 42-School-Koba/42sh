@@ -9,7 +9,14 @@
 	#include "utils/utils.h"
 	#include "utils/getopt.h"
 	
-	#include <sys/wait.h>
+	#include <ctype.h>
+	#include <errno.h>
+	#include <fcntl.h>
+	#include <limits.h>
+	#include <stdio.h>
+	#include <stdlib.h>
+	#include <string.h>
+	#include <unistd.h>
 
 #pragma endregion
 
@@ -102,323 +109,284 @@
 
 #pragma endregion
 
-#pragma region "Get Position"
+#pragma region "History"
 
-	static int fc_get_position(int offset, char *query, size_t *out) {
-		if (!ft_isdigit_s(query)) {
-			if (history_position_query(offset , query, out)) {
-				exit_error(E_FC_NO_COMMAND, 1, "fc", NULL, EE_FREE_NONE, EE_RETURN);
-				return (1);
+	// Como en fc.def, con índices desde 0 sobre la lista del historial. Si la orden fc ya ha entrado
+	// en el historial (modo interactivo), la última que cuenta es la de antes
+	#define HIST_INVALID	-2
+	#define HIST_NOTFOUND	-3
+
+	typedef struct s_fc_range {
+		int		count;			// entradas en el historial
+		int		last;			// la última antes de la orden fc (last_hist)
+		int		real_last;		// la última de verdad
+		int		base;			// el número de la primera entrada (history_base)
+	} t_fc_range;
+
+	// last_hist = total - rh - añadida: rh es 1 si la orden viene del prompt, que guarda historial;
+	// dentro de lo que ejecuta fc o eval no se guarda, como con SEVAL_NOHIST en bash
+	static void range_init(t_fc_range *range) {
+		int remember = (shell.mode == MD_INTERACTIVE && shell.options.history && !shell.indirection);
+		int added = (history_entry_last_if_added() != NULL);
+
+		range->count = (int)history_length();
+		range->real_last = range->count - 1;
+		range->last = range->count - remember - added;
+		if (range->last > range->real_last) range->last = range->real_last;
+		range->base = (int)history_histcmd() - range->count;
+	}
+
+	static const char *entry_line(int index) {
+		HIST_ENTRY *entry = history_entry_position((size_t)index);
+		return ((entry) ? entry->line : NULL);
+	}
+
+	// Como fc_gethnum: un número absoluto, uno negativo relativo al final, o el principio de una
+	// orden, buscando hacia atrás
+	static int history_number(const t_fc_range *range, const char *spec, int listing, int first) {
+		int last = range->last;
+		if (last < 0) return (-1);
+		if (!spec) return (last);
+
+		const char	*s = spec;
+		int			sign = 1;
+		if (*s == '-') {
+			sign = -1;
+			s++;
+		}
+		if (isdigit((unsigned char)*s)) {
+			long n = (strlen(s) < 10) ? atol(s) : INT_MAX;
+			n *= sign;
+			if (n < 0) {
+				n += last + 1;
+				return ((n < 0) ? 0 : (int)n);
 			}
-		} else {
-			int number = atoi(query);
-			if (!strcmp(query, "-0")) {
-				exit_error(E_FC_RANGE, 1, "fc", NULL, EE_FREE_NONE, EE_RETURN);
-				return (1);
+			if (n == 0) {
+				if (sign == -1) return ((listing) ? range->real_last : HIST_INVALID);
+				return (last);
 			}
-			if (!strcmp(query, "0")) number = -1;
-			if (history_position_offset(number, out)) history_position_offset(-1, out);
+			n -= range->base;
+			if (n < 0) return ((first) ? 0 : last);
+			if (n >= last) return (last);
+			return ((int)n);
 		}
 
-		return (0);
+		size_t len = strlen(spec);
+		for (int i = last; i >= 0; --i) {
+			const char *line = entry_line(i);
+			if (line && !strncmp(spec, line, len)) return (i);
+		}
+		return (HIST_NOTFOUND);
+	}
+
+	static int range_error(int value) {
+		if (value == HIST_NOTFOUND) error_print("fc: no command found");
+		else						error_print("fc: history specification out of range");
+		return (1);
 	}
 
 #pragma endregion
 
 #pragma region "Execute"
 
-	#pragma region "Read File"
+	// Como fc_replhist: la entrada de la orden fc pasa a ser la orden que se ejecuta
+	static void replace_entry(const char *command) {
+		if (!command || !*command || !shell.options.history) return;
+		history_remove_last_if_added(1);
+		char *line = ft_strdup(command);
+		if (line) history_add(line, 0);
+		free(line);
+	}
 
-		static char *read_whole_file(const char *path) {
-			t_text	text = {0};
-			char	buffer[4096];
-			int		fd = open(path, O_RDONLY | O_CLOEXEC);
-			ssize_t	bytes;
-
-			if (fd < 0) return (ft_strdup(""));
-			while ((bytes = read(fd, buffer, sizeof(buffer))) > 0) text_append(&text, buffer, (size_t)bytes);
-			close(fd);
-
-			if (!text.len) return (text_free(&text), ft_strdup(""));
-			return (text_take(&text));
-		}
-
-	#pragma endregion
-
-	#pragma region "Execute"
-
-		// Como bash, la orden se muestra en stderr, ocupa en el historial el lugar de fc y se ejecuta.
-		// Los errores tienen el formato de la entrada actual
-		static int fc_execute(char *command) {
-			size_t len = strlen(command);
-			while (len && command[len - 1] == '\n') command[--len] = '\0';
-			if (!len) return (0);
-
-			t_input_source source = SOURCE_EVAL;
-			if (shell.mode == MD_INTERACTIVE) source = SOURCE_INTERACTIVE;
-
-			dprintf(STDERR_FILENO, "%s\n", command);
-			if (shell.options.history) history_add(command, 0);
-
-			t_cleanup cleanup;
-			cleanup_push(&cleanup, free, command);
-			int exit_code = run_string(command, source);
-			cleanup_pop(&cleanup);
-			return (exit_code);
-		}
-
-	#pragma endregion
+	// Las órdenes se ejecutan en el contexto de la entrada actual, como parse_and_execute
+	static int run_commands(char *commands) {
+		t_cleanup cleanup;
+		cleanup_push(&cleanup, free, commands);
+		int exit_code = run_string(commands, SOURCE_EVAL);
+		cleanup_pop(&cleanup);
+		free(commands);
+		return (exit_code);
+	}
 
 #pragma endregion
 
-#pragma region "Replace (-s)"
+#pragma region "Substitute (-s)"
 
-	static int fc_replace(t_parse_result *result) {
-		int no_command = 1;
+	// fc -s [viejo=nuevo ...] [orden]: la orden (por defecto la última) con todas las apariciones
+	// de cada viejo cambiadas, se escribe en stderr, ocupa el lugar de fc en el historial y se ejecuta
+	static int fc_substitute(int argc, char **argv) {
+		int i = 0;
+		while (i < argc && strchr(argv[i], '=')) i++;
 
-		// Check if there are more than one command
-		for (int i = 0; i < result->argc; ++i) {
-			if (!strchr(result->argv[i], '=')) {
-				if (i < result->argc - 1) {
-					exit_error(E_FC_ARGS, 1, "fc", NULL, EE_FREE_NONE, EE_RETURN);
-					return (1);
-				}
-				no_command = 0;
-				break;
-			}
-		}
-
-		// Remove fc command from the history
-		history_remove_last_if_added(1);
-
-		// Set start position
-		size_t start = history_position();
-		if (!no_command && result->argc && fc_get_position(-1, result->argv[result->argc - 1], &start)) return (1);
-
-		HIST_ENTRY *entry = history_entry_position(start);
-		if (!entry || !entry->line) {
-			char prefix[4096];
-			parser_runtime_prefix(prefix, sizeof(prefix));
-			dprintf(STDERR_FILENO, "%s: fc: no command found\n", prefix);
+		t_fc_range range;
+		range_init(&range);
+		int index = history_number(&range, (i < argc) ? argv[i] : NULL, 0, 0);
+		const char *line = (index >= 0) ? entry_line(index) : NULL;
+		if (!line) {
+			error_print("fc: no command found");
 			return (1);
 		}
-		char *command = ft_strdup(entry->line);
+
+		char *command = ft_strdup(line);
+		for (int j = 0; command && j < i; ++j) {
+			char	*equal = strchr(argv[j], '=');
+			size_t	old_len = (size_t)(equal - argv[j]);
+			if (!old_len) continue;
+
+			// Todas las apariciones, como strsub de bash
+			t_text		out = {0};
+			const char	*p = command;
+			while (*p) {
+				if (!strncmp(p, argv[j], old_len)) {
+					text_append(&out, equal + 1, strlen(equal + 1));
+					p += old_len;
+				} else text_append_char(&out, *p++);
+			}
+			free(command);
+			command = (out.value) ? text_take(&out) : ft_strdup("");
+		}
 		if (!command) return (exit_error(E_NO_MEMORY, 1, "fc", NULL, EE_FREE_NONE, EE_RETURN));
 
-		for (int i = 0; i < result->argc; ++i) {
-			if (strchr(result->argv[i], '=')) {
-				char *key = NULL, *value = NULL;
-				get_key_value(result->argv[i], &key, &value, '=');
-
-				if (key && *key) {
-					char *find = command;
-					while ((find = strstr(find, key))) {
-						int len = (find - command) + ft_strlen(value);
-						char *new_command = replace_substring(command, find - command, ft_strlen(key), value);
-						if (!new_command) break;
-						free(command);
-						command = new_command;
-						find = command + len;
-					}
-					free(key);
-					free(value);
-				} else {
-					exit_error(E_FC_INVALID_FORMAT, 1, "fc", NULL, EE_FREE_NONE, EE_RETURN);
-					free(command);
-					free(key);
-					free(value);
-					return (1);
-				}
-			}
-		}
-
-		int ret = fc_execute(command);
-		free(command);
-
-		return (ret);
+		dprintf(STDERR_FILENO, "%s\n", command);
+		replace_entry(command);
+		return (run_commands(command));
 	}
 
 #pragma endregion
 
-#pragma region "List (-lnr)"
+#pragma region "List and Edit"
 
-	static int fc_list(t_parse_result *result) {
-		// Set start and end position
-		history_set_pos_last();
-		size_t	start = 0, end = 0;
-		start = end = history_position();
-		if (result->argc > 0 && fc_get_position(-1, result->argv[0], &start))	return (1);
-		if (result->argc > 1 && fc_get_position(-1, result->argv[1], &end))		return (1);
-		if (end < start) {
-			int tmp = start;
-			start = end;
-			end = tmp;
-		}
-
-		history_print_range(start, end, has_option(result, 'r', 0), has_option(result, 'n', 0));
-
-		return (0);
+	// La ruta del fichero temporal se borra también si una orden no vuelve
+	static void release_file(void *data) {
+		char **path = data;
+		if (!*path) return;
+		unlink(*path);
+		free(*path);
+		*path = NULL;
 	}
 
-#pragma endregion
+	// Lo editado se ejecuta como fc_execute_file: con set -v, para que se vea cada línea, y cada
+	// línea entra en el historial
+	static int execute_file(const char *path) {
+		int fd = open(path, O_RDONLY | O_CLOEXEC);
+		if (fd < 0) return (error_print("fc: %s: %s", path, strerror(errno)), 1);
 
-#pragma region "Edit (-e)"
+		t_text	text = {0};
+		char	buffer[4096];
+		ssize_t	bytes;
+		while ((bytes = read(fd, buffer, sizeof(buffer))) > 0) text_append(&text, buffer, (size_t)bytes);
+		close(fd);
+		if (!text.value) return (0);
 
-	#pragma region "Editor"
-
-		static int default_editor(t_parse_result *result, char **editor, const char *cmd) {
-			if (!result || !editor) return (1);
-
-			char *name = NULL;
-
-			if (cmd) {
-				name	= get_fullpath_command(cmd, 0);
-				*editor = get_fullpath_command(name, 1);
-			}
-
-			if (!cmd && !*editor) {
-				free(name);
-				name	= get_fullpath_command(variable_scalar_get(shell.env, "FCEDIT"), 0);
-				*editor = get_fullpath_command(name, 1);
-			}
-			if (!cmd && !*editor) {
-				free(name);
-				name	= get_fullpath_command(variable_scalar_get(shell.env, "EDITOR"), 0);
-				*editor = get_fullpath_command(name, 1);
-			}
-			if (!cmd && !*editor) {
-				free(name);
-				name	= get_fullpath_command(variable_scalar_get(shell.env, "VISUAL"), 0);
-				*editor = get_fullpath_command(name, 1);
-			}
-			if (!cmd && !*editor) {
-				*editor = get_fullpath_command(realpath("/usr/bin/editor", NULL), 1);
-				if (access(*editor, X_OK) == -1) { free(*editor); *editor = NULL; }
-			}
-			if (!cmd && !*editor) {
-				*editor = get_fullpath_command("nano", 1);
-				if (access(*editor, X_OK) == -1) { free(*editor); *editor = NULL; }
-			}
-			if (!cmd && !*editor) {
-				*editor = get_fullpath_command("vi", 1);
-				if (access(*editor, X_OK) == -1) { free(*editor); *editor = NULL; }
-			}
-			if (!cmd && !*editor) {
-				*editor = get_fullpath_command("ed", 1);
-				if (access(*editor, X_OK) == -1) { free(*editor); *editor = NULL; }
-			}
-
-			if (!*editor || access(*editor, F_OK) == -1) {
-				if (name)		exit_error(E_CMD_NOT_FOUND, 1, ft_strjoin("fc: ", name, J_FREE_NONE), NULL, EE_FREE_VAL1, EE_RETURN);
-				else			exit_error(E_FC_NO_EDITOR,  1, "fc",                                  NULL, EE_FREE_NONE, EE_RETURN);
-				free(name); free(*editor); *editor = NULL;
-				return (1);
-			}
-
-			if (is_directory((char *)(*editor))) {
-				exit_error(E_CMD_NOT_FOUND, 1, ft_strjoin("fc: ", name, J_FREE_NONE), NULL, EE_FREE_VAL1, EE_RETURN);
-				free(name); free(*editor); *editor = NULL;
-				return (1);
-			}
-
-			if (access(*editor, X_OK) == -1) {
-				exit_error(E_CMD_EXEC, 1, ft_strjoin("fc: ", name, J_FREE_NONE), NULL, EE_FREE_VAL1, EE_RETURN);
-				free(name); free(*editor); *editor = NULL;
-				return (1);
-			}
-
-			free(name);
-			return (0);
+		if (shell.options.history) {
+			char *copy = ft_strdup(text.value);
+			char *saveptr = NULL;
+			for (char *line = strtok_r(copy, "\n", &saveptr); line; line = strtok_r(NULL, "\n", &saveptr))
+				if (*line) history_add(line, 0);
+			free(copy);
 		}
 
-	#pragma endregion
+		int verbose = shell.options.verbose;
+		shell.options.verbose = 1;
+		int exit_code = run_commands(text_take(&text));
+		shell.options.verbose = verbose;
+		return (exit_code);
+	}
 
-	#pragma region "Edit"
+	// fc [-e editor] [-lnr] [primera] [última]: lista, o escribe las órdenes en un fichero, lo
+	// abre con el editor (${FCEDIT:-${EDITOR:-vi}}) y ejecuta lo que quede. Como fc_builtin
+	static int fc_list_edit(int argc, char **argv, int listing, int numbering, int reverse, const char *editor) {
+		t_fc_range range;
+		range_init(&range);
+		if (range.count <= 0) return (0);
 
-		static int fc_edit(t_parse_result *result) {
-			// Find editor command
-			char *editor = NULL;
-			if (default_editor(result, &editor, get_option_value(result, 'e', 0)))		return (1);
+		int last = range.last;
+		if (last < 0) last = 0;
+		int begin = 0, end = 0;
 
-			// Remove fc command from the history
+		if (argc) {
+			begin = history_number(&range, argv[0], listing, 1);
+			if (argc > 1)					end = history_number(&range, argv[1], listing, 0);
+			else if (begin == range.real_last)	end = (listing) ? range.real_last : begin;
+			else							end = (listing) ? last : begin;
+		} else if (listing) {
+			end = last;
+			begin = end - 15;
+			if (begin < 0) begin = 0;
+		} else begin = end = last;
+
+		if (begin == HIST_INVALID || end == HIST_INVALID || begin == HIST_NOTFOUND || end == HIST_NOTFOUND)
+			return (range_error((begin < -1) ? begin : end));
+		if (begin < 0) begin = 0;
+		if (end < 0) end = 0;
+
+		// Sin listar, la orden fc no entra en el historial
+		if (!listing && history_entry_last_if_added()) {
 			history_remove_last_if_added(1);
-
-			// Set start and end position
-			history_set_pos_last();
-			size_t	start = 0, end = 0;
-			start = end = history_position();
-			if (result->argc > 0 && fc_get_position(-1, result->argv[0], &start))	return (free(editor), 1);
-			if (result->argc > 1 && fc_get_position(-1, result->argv[1], &end))		return (free(editor), 1);
-			if (result->argc == 1) end = start;
-			if (end < start) {
-				int tmp = start;
-				start = end;
-				end = tmp;
-			}
-
-			// Create temp file
-			int fd = tmp_find_fd_path(ft_mkdtemp(NULL, "fc_edit"));
-			if (fd == -1) {
-				free(editor);
-				return (exit_error(E_TMP_CREATE, 1, "fc", NULL, EE_FREE_NONE, EE_RETURN));
-			}
-
-			for (size_t i = start; i <= end; ++i) {
-				HIST_ENTRY *entry = history_entry_position(i);
-				if (entry && entry->line) {
-					if (i != start) write(fd, "\n", 1);
-					if (write(fd, entry->line, entry->length) == -1) {
-						free(editor);
-						tmp_delete_fd(fd);
-						return (exit_error(E_TMP_WRITE, 1, "fc", NULL, EE_FREE_NONE, EE_RETURN));
-					}
-				}
-			}
-			close(fd);
-
-			// Fork and execute the editor
-			char *tmp_file = tmp_find_path_fd(fd);
-
-			// El editor es un trabajo en primer plano: tiene el terminal y Ctrl+Z lo detiene
-			t_job *job = job_start(1);
-			pid_t pid = -1;
-			if (job) pid = job_spawn(job);
-			if (pid < 0) {
-				job_abandon(job);
-				free(editor);
-				tmp_delete_path(tmp_file);
-				return (1);
-			}
-			if (pid == 0) {
-				// Si execve falla, el hijo sale liberando lo suyo y lo de la pila de limpieza
-				char *const args[] = { editor, tmp_file, NULL};
-				char **env = variable_to_array(shell.env);
-				execve(editor, args, env);
-				error_print("%s: %s", editor, strerror(errno));
-				array_free(env);
-				free(editor);
-				exit_error(NOTHING, 127, NULL, NULL, EE_FREE_NONE, EE_EXIT);
-			}
-			job_add_process(job, pid, ft_strdup(editor));
-			if (job_wait(job, NULL)) {
-				free(editor);
-				tmp_delete_path(tmp_file);
-				return (1);
-			}
-
-			// Se ejecuta lo que haya quedado en el fichero
-			free(editor);
-			char *command = read_whole_file(tmp_file);
-			tmp_delete_path(tmp_file);
-			if (!command) return (exit_error(E_NO_MEMORY, 1, "fc", NULL, EE_FREE_NONE, EE_RETURN));
-
-			int ret = fc_execute(command);
-			free(command);
-
-			return (ret);
+			last = (int)history_length() - 1;
+			if (end >= last)		end = last;
+			else if (begin >= last)	begin = last;
 		}
 
-	#pragma endregion
+		if (begin > end) {
+			int swap = begin;
+			begin = end;
+			end = swap;
+			reverse = 1;
+		}
+
+		t_text out = {0};
+		for (int i = (reverse) ? end : begin; (reverse) ? i >= begin : i <= end; i += (reverse) ? -1 : 1) {
+			const char *line = entry_line(i);
+			if (!line) continue;
+			if (listing && numbering) {
+				char number[32];
+				snprintf(number, sizeof(number), "%d", i + range.base);
+				text_append(&out, number, strlen(number));
+			}
+			if (listing) text_append(&out, "\t ", 2);
+			text_append(&out, line, strlen(line));
+			text_append_char(&out, '\n');
+		}
+
+		if (listing) {
+			if (out.len) print(STDOUT_FILENO, out.value, P_RESET_PRINT);
+			text_free(&out);
+			return (builtin_write_check("fc", 0));
+		}
+
+		// El fichero temporal, con las órdenes
+		char		*path = ft_strdup("/tmp/42sh-fc.XXXXXX");
+		t_cleanup	cleanup;
+		int			fd = (path) ? mkstemp(path) : -1;
+		if (fd < 0) {
+			error_print("fc: cannot open temp file: %s", strerror(errno));
+			free(path);
+			text_free(&out);
+			return (1);
+		}
+		cleanup_push(&cleanup, release_file, &path);
+		int failed = (out.len && write_all(fd, out.value, out.len));
+		close(fd);
+		text_free(&out);
+		if (failed) {
+			error_print("fc: write error: %s", strerror(errno));
+			cleanup_pop(&cleanup);
+			release_file(&path);
+			return (1);
+		}
+
+		// El editor lo ejecuta el shell, como bash: puede llevar argumentos o ser una función
+		if (!editor) editor = "${FCEDIT:-${EDITOR:-vi}}";
+		char *command = ft_strjoin_sep(editor, " ", path, J_FREE_NONE);
+		int exit_code = (command) ? run_commands(command) : 1;
+
+		if (!exit_code && !shell.exit) exit_code = execute_file(path);
+		else if (exit_code) exit_code = 1;
+		cleanup_pop(&cleanup);
+		release_file(&path);
+		return (exit_code);
+	}
 
 #pragma endregion
 
@@ -442,65 +410,18 @@
 		if (find_long_option(result, "version"))	return (free_options(result), version());
 
 		// Las órdenes que ejecuta fc pueden no volver, como un exit: las opciones se apuntan
-		int			ret = 0;
 		t_cleanup	cleanup;
 		cleanup_push(&cleanup, release_options, result);
 
-		if (!result->options)				ret = fc_edit(result);
-		else if (has_option(result, 's', 0))	ret = fc_replace(result);
-		else if (has_option(result, 'l', 0))	ret = fc_list(result);
-		else if (has_option(result, 'e', 0))	ret = fc_edit(result);
+		const char	*editor = get_option_value(result, 'e', 0);
+		int			substitute = has_option(result, 's', 0) || (editor && !strcmp(editor, "-"));
+		int			ret = 0;
+
+		if (substitute)	ret = fc_substitute(result->argc, result->argv);
+		else			ret = fc_list_edit(result->argc, result->argv, has_option(result, 'l', 0), !has_option(result, 'n', 0), has_option(result, 'r', 0), editor);
 
 		cleanup_pop(&cleanup);
 		return (free_options(result), ret);
 	}
-
-#pragma endregion
-
-#pragma region "Info"
-
-	// fc [-e ename] [first] [last]
-	//
-	// -e ENAME  select which editor to use.  Default is FCEDIT, then EDITOR, then vi
-	//
-	//	el comando propio (fc ...) no se añade al historial (o se elimina el comando y el evento se reduce en 1)
-	//	[ENAME] tiene que ser un programa válido (absoluto o relativo) (ojo, porque parece que no muestra programas interactivos, por ejemplo fc -e ./42sh echo)
-	//	si no se indica [ENAME] se usará la variable EDITOR, si no, VISUAL, si no, se buscará en "/usr/bin/editor" y por ultimo se usará "nano". Si todo eso falla, muestra un error
-	//	[first] [last] son números de eventos del comando
-	//	si [first] [last] no se indican, se utilizará el último comando
-	//	si [-first] [-last] se aplica offset a partir del último comando
-	//	si [first] solo, se aplica desde el último comando hasta [first]
-	//	si [first] es un string, se muestra desde el último comando hasta la primera coincidencia (empezando por la cadena)
-	//	si [first] [last] son strings, utiliza los rangos de las coincidencias. Siempre se empieza la busqueda desde el último comando independientemente de si es [first] o [last]
-
-	//	si hay fallo de sintaxis en un comando de la lista, se muestra el error y no se siguen ejecutando comandos, pero hasta llegar ahí si se ejecutan
-
-	// fc -s [pat=rep] [command]
-	//
-	//	reemplaza y ejecuta (añade el comando al historial)
-	//	pueden haber varios reemplazos (fc -s a=b b=c c=d)
-	//	[command] es el número de evento del comando
-	//	si [command] no se indica, se utilizará el último comando
-	//	si [+command] se aplica offset a partir del primer comando
-	//	si [-command] se aplica offset a partir del último comando
-	//	si [command] es un string, se aplica la primera coincidencia empezando desde el último comando
-	//	
-
-	// fc [-lnr] [first] [last]
-	//
-	// -l        list lines instead of editing
-	// -n        omit line numbers when listing
-	// -r        reverse the order of the lines (newest listed first)
-	//
-	//	[-nr] no tienen efecto (se ignoran) si [-l] no está.
-	//	[first] [last] son números de eventos del comando
-	//	si [first] [last] no se indican, se utilizarán los últimos 16 comandos
-	//	si [-first] [-last] se aplica offset a partir del último comando
-	//	si [first] solo, se aplica desde el último comando hasta [first]
-	//	si [first] es un string, se muestra desde el último comando hasta la primera coincidencia (empezando por la cadena)
-	//	si [first] [last] son strings, utiliza los rangos de las coincidencias. Siempre se empieza la busqueda desde el último comando independientemente de si es [first] o [last]
-
-	// Nota:	si se juntan flags, tiene prioridad [--help], [--version], [-s], [-l], [-e]
-	//			pero si está [-e], por ejemplo (fc -sle vim 500) se ignora vim si existe un argumento más, si solo está vim, se considera [command]
 
 #pragma endregion

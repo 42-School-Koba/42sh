@@ -13,28 +13,30 @@ Cada comando se almacena con:
 - `Timestamp`: Fecha y hora en que se almacenó el comando
 - `Length`: Longitud del comando almacenado
 
-## Variables de Entorno
+## Variables
+
+Las de bash, con sus valores por defecto. Solo existen en modo interactivo, salvo `HISTCMD`, y se leen después del fichero de inicio (`~/.42shrc`), así que se pueden cambiar ahí.
 
 ```bash
-42_HISTFILE=~/.my_custom_history      # Ruta al archivo de historial. Por defecto: `~/.42sh_history`
-42_HISTSIZE=1000                      # Número máximo de comandos en memoria durante la sesión
-42_HISTFILESIZE=2000                  # Número máximo de líneas que se guardan en el archivo al finalizar la sesión
-42_HISTCONTROL=ignoreboth:erasedups   # Controla como se guardan los comandos en el historial
-42_HISTIGNORE="ls:cd:pwd:exit:clear"  # Patrón de comandos a ignorar (separados por `:`)
-42_HISTTIMEFORMAT="%F %T "            # Formato de timestamp para cada comando (YYYY-MM-DD HH:MM:SS)
-$42_HISTCMD                           # Variable con el numero de comando próximo (readonly)
+HISTFILE=~/.my_custom_history      # Ruta al archivo de historial. Por defecto: `~/.42sh_history`. Sin ella no se guarda
+HISTSIZE=500                       # Número máximo de comandos en memoria. Sin ella, sin límite
+HISTFILESIZE=500                   # Número máximo de líneas del archivo. Sin ella, sin límite
+HISTCONTROL=ignoreboth:erasedups   # Controla como se guardan los comandos en el historial. Por defecto, sin definir
+HISTIGNORE="ls:cd:pwd:exit:clear"  # Patrón de comandos a ignorar (separados por `:`)
+HISTTIMEFORMAT="%F %T "            # Formato de timestamp para cada comando (YYYY-MM-DD HH:MM:SS)
+$HISTCMD                           # El número de la orden en curso en el historial (0 sin historial)
 ```
 
 - El prompt puedes usar `\!` y `\#` (`PS1='\!\#'`) que es número de comando y número de evento.
 
-### Opciones para `42_HISTCONTROL`
+### Opciones para `HISTCONTROL`
 
 - `ignorespace`: Ignora comandos que empiezan con espacio
 - `ignoredups`: Ignora comandos duplicados consecutivos
 - `ignoreboth`: Combina ambos
 - `erasedups`: Elimina duplicados en todo el historial
 
-### Notas sobre `42_HISTIGNORE`
+### Notas sobre `HISTIGNORE`
 
 - Los patrones se separan por el caracter `:`
 - Se permiten `wildcards` para los comandos
@@ -43,7 +45,7 @@ $42_HISTCMD                           # Variable con el numero de comando próxi
 - Los espacios son literales
 - Se determina si se añade antes del lexer y despues de la expasión de historial
 
-### Formatos disponibles para `42_HISTTIMEFORMAT`
+### Formatos disponibles para `HISTTIMEFORMAT`
 
 | Código | Significado                          | Ejemplo                |
 |--------|--------------------------------------|------------------------|

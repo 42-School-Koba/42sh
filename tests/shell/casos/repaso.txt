@@ -187,7 +187,7 @@ readonly o; OPTARG=1; unset OPTARG; o=2; echo $?
 @ salida: . lee el fichero entero
 printf 'echo a\0b\necho c\n' > nul; . ./nul; echo rc=$?
 printf 'echo uno\necho "echo tres" >> self\necho dos\n' > self; . ./self; echo rc=$?
-echo 'ls /proc/$$/fd | tr "\n" " "; echo' > fds; . ./fds
+echo 'ls /proc/$$/fd > lista; tr "\n" " " < lista; echo' > fds; . ./fds
 printf "echo sin salto" > nonl; . ./nonl
 mkdir dir; . ./dir; echo rc=$?
 . ./no; echo rc=$?
@@ -229,3 +229,27 @@ set -o posix; x='\! !! !'; echo "${x@P}"
 
 @ salida: PS1 y PS2 solo en modo interactivo
 declare -p PS4; echo ${PS1-sin} ${PS2-sin}
+
+
+@ salida script: set -v escribe lo que lee
+set -v
+echo uno
+x=$(echo sub)
+cat <<EOF
+cuerpo
+EOF
+eval "echo ev"
+f() {
+  echo f
+}
+f
+set +v
+echo fin
+
+@ salida: set -v en -c y en eval
+set -v; echo a
+echo b; eval 'echo c'
+
+@ salida: variables del historial fuera del modo interactivo
+declare -p HISTFILE HISTSIZE HISTFILESIZE HISTCONTROL HISTCMD; echo $HISTCMD
+fc -l; echo $?; fc -s; echo $?; fc -e - ; echo $?

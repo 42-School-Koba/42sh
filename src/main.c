@@ -3,6 +3,7 @@
 	#include "terminal/terminal.h"
 	#include "parser/parser.h"
 	#include "executor/jobs.h"
+	#include "terminal/readinput/history.h"
 	#include "internal/shell.h"
 	#include "utils/utils.h"
 
@@ -34,6 +35,7 @@
 		signals_set();
 		if (shell.mode == MD_INTERACTIVE) job_control_initialize();
 		startup_rcfile();
+		if (shell.mode == MD_INTERACTIVE) history_initialize();
 
 		if (shell.mode == MD_ARGUMENT)		read_input((char *)shell.startup.command);
 		else if (shell.mode == MD_FILE)		read_input((char *)shell.startup.script);

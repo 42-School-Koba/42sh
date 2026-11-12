@@ -651,8 +651,11 @@
 
 			event++;
 			int ignoredups = 0, ignorespace = 0, erasedups = 0;
-			if (hist_control[0] != '\0') {
-				char *token = ft_strtok(hist_control, ":", 30);
+			// Sobre una copia: ft_strtok escribe nulos en lo que recorre
+			char control[sizeof(hist_control)];
+			strcpy(control, hist_control);
+			if (control[0] != '\0') {
+				char *token = ft_strtok(control, ":", 30);
 				while (token) {
 					if (!strcmp(token, "ignoredups"))	ignoredups = 1;
 					if (!strcmp(token, "ignorespace"))	ignorespace = 1;
@@ -944,7 +947,7 @@
 
 	#pragma region "HistCMD"
 
-		// Return the next command number available ($42_HISTCMD or \!)
+		// Return the next command number available (\! del prompt)
 		size_t history_histcmd() {
 			return (first_cmd + length);
 		}
@@ -1121,20 +1124,18 @@
 
 #pragma region "Initialize"
 
-	// Initialize the history
+	// Las variables de bash y el fichero, solo en modo interactivo y después del fichero de inicio,
+	// como bash
 	int history_initialize() {
 		char *value = NULL;
-		if ((value = variable_scalar_get(shell.env, "42_HISTFILE")))		history_file_set(value);
-		if ((value = variable_scalar_get(shell.env, "42_HISTSIZE")))		history_size_set(atol(value), HIST_MEM);
-		if ((value = variable_scalar_get(shell.env, "42_HISTFILESIZE")))	history_size_set(atol(value), HIST_FILE);
-		if ((value = variable_scalar_get(shell.env, "42_HISTTIMEFORMAT")))	history_hist_timeformat_set(value);
-		if ((value = variable_scalar_get(shell.env, "42_HISTCONTROL")))		history_hist_control_set(value);
-		if ((value = variable_scalar_get(shell.env, "42_HISTIGNORE")))		history_hist_ignore_set(value);
+		if ((value = variable_scalar_get(shell.env, "HISTFILE")))		history_file_set(value);
+		if ((value = variable_scalar_get(shell.env, "HISTSIZE")))		history_size_set(atol(value), HIST_MEM);
+		if ((value = variable_scalar_get(shell.env, "HISTFILESIZE")))	history_size_set(atol(value), HIST_FILE);
+		if ((value = variable_scalar_get(shell.env, "HISTTIMEFORMAT")))	history_hist_timeformat_set(value);
+		if ((value = variable_scalar_get(shell.env, "HISTCONTROL")))	history_hist_control_set(value);
+		if ((value = variable_scalar_get(shell.env, "HISTIGNORE")))		history_hist_ignore_set(value);
 
-		history_hist_control_set("ignoreboth");
-		// history_hist_timeformat_set("%F %T ");
 		history_read(NULL);
-
 		return (0);
 	}
 

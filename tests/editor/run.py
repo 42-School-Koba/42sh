@@ -897,6 +897,37 @@ def test_fichero_de_inicio(home):
 	return True, ""
 
 
+def test_fc(home):
+	"""fc como bash: lista con el número y un tabulador, -s cambia texto y ocupa en el historial
+	el lugar de fc, y la edición abre el editor y ejecuta lo editado mostrándolo (set -v)."""
+	# Con exec, el sh del editor no sigue vivo con su script abierto: bajo valgrind
+	# contaría como descriptor abierto de un programa lanzado por 42sh
+	editor = os.path.join(home, "editor.sh")
+	with open(editor, "w") as script:
+		script.write("#!/bin/sh\nexec sed -i 's/uno/UNO/' \"$1\"\n")
+	os.chmod(editor, 0o755)
+	term = start(80, 30, home)
+	term.action("echo uno\r", quiet=0.3)
+	term.action("echo dos\r", quiet=0.3)
+	term.action("fc -l\r", quiet=0.4)
+	term.action("fc -s dos=tres echo\\ d\r", quiet=0.4)
+	term.action(f"fc -e {editor} echo\\ uno\r", quiet=0.6)
+	term.action("fc -ln -1\r", quiet=0.4)
+	lines = screen_text(term)
+	term.action("exit\r", quiet=0.4)
+	term.close()
+	if not any(re.fullmatch(r"1 +echo uno", line) for line in lines) or not any(re.fullmatch(r"2 +echo dos", line) for line in lines):
+		return False, f"listado: {lines!r}"
+	if "echo tres" not in lines or "tres" not in lines:
+		return False, f"fc -s: {lines!r}"
+	if lines.count("echo UNO") < 1 or "UNO" not in lines:
+		return False, f"edición: {lines!r}"
+	history = history_lines(home)
+	if history[:4] != ["echo uno", "echo dos", "fc -l", "echo tres"] or "echo UNO" not in history or any(line.startswith("fc -s") or line.startswith("fc -e") for line in history):
+		return False, f"historial {history!r}"
+	return True, ""
+
+
 def run_one(name):
 	"""Ejecuta un test en su propio HOME. Devuelve (nombre, correcto, detalle)."""
 	func = globals()["test_" + name]
