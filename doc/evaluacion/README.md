@@ -23,6 +23,8 @@ SIN_VALGRIND=1 doc/evaluacion/lanzar.sh    # sin valgrind: para emacs y vim, que
 
 Si algo falla, falla la sección entera. Mejor sin valgrind (emacs).
 
+Hace falta emacs en modo texto: `sudo apt install emacs-nox` (en las máquinas de 42 ya está).
+
 ```bash
 mkfifo fifo
 ls -lR /usr >fifo 2>&1 &

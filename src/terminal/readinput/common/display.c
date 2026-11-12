@@ -421,17 +421,19 @@
 
 	#pragma region "Repeat"
 
-		// Un movimiento de count pasos, con la capacidad con parámetro si existe y se entiende
-		static void move_steps(const char *single, const char *with_count, size_t count) {
-			if (!count) return;
+		// Un movimiento de count pasos, con la capacidad con parámetro si existe y se entiende.
+		// Devuelve 1 si ha escrito un salto de línea, que con ONLCR deja el cursor en la columna 0
+		static int move_steps(const char *single, const char *with_count, size_t count) {
+			if (!count) return (0);
 			const char *moved = NULL;
 			if (with_count && count > 1) moved = terminfo_param(with_count, (int)count);
 			if (moved) {
 				out_string(moved);
-				return;
+				return (strchr(moved, '\n') != NULL);
 			}
-			if (!single) return;
+			if (!single) return (0);
 			while (count--) out_string(single);
+			return (strchr(single, '\n') != NULL);
 		}
 
 	#pragma endregion
@@ -454,15 +456,18 @@
 			if (target.row > cursor->row) {
 				size_t existing = target.row;
 				if (existing > g_screen.bottom) existing = g_screen.bottom;
-				if (existing > cursor->row) move_steps(g_caps.down, g_caps.down_n, existing - cursor->row);
+				if (existing > cursor->row && move_steps(g_caps.down, g_caps.down_n, existing - cursor->row)) from_col = 0;
 
 				size_t row = cursor->row;
 				if (existing > row) row = existing;
-				for (; row < target.row; ++row) out_append("\n", 1);
+				for (; row < target.row; ++row) {
+					out_append("\n", 1);
+					from_col = 0;
+				}
 				note_row(target.row);
 			}
 
-			// Un salto de línea, en modo crudo y sin OPOST, conserva la columna
+			// Un salto de línea, con OPOST y ONLCR como en readline, vuelve a la columna 0
 			if (target.col == 0 && from_col != 0)	out_string(g_caps.carriage_return);
 			else if (target.col < from_col)		move_steps(g_caps.left, g_caps.left_n, from_col - target.col);
 			else if (target.col > from_col)		move_steps(g_caps.right, g_caps.right_n, target.col - from_col);
@@ -1049,7 +1054,7 @@
 	#pragma region "Below"
 
 		// Escribe text tal cual, con la línea ya terminada con display_finish, como el listado
-		// del autocompletado. Los saltos de línea tienen que ser \r\n, porque no hay OPOST
+		// del autocompletado. Los saltos de línea van como \r\n, que también sirve sin ONLCR
 		void display_write(const char *text, size_t len) {
 			out_append(text, len);
 			display_flush();

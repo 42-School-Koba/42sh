@@ -40,7 +40,10 @@
 			struct termios raw = terminal.term;
 			raw.c_lflag &= ~(ECHO | ICANON | ISIG | IEXTEN);			//	Disable echo (ECHO), canonical mode (ICANON), signals (ISIG), and extended input processing (IEXTEN)
 			raw.c_iflag &= ~(BRKINT | ICRNL | INPCK | ISTRIP | IXON);	//	Disable break interrupt (BRKINT), carriage return to newline conversion (ICRNL), parity check (INPCK), stripping of eighth bit (ISTRIP), and software flow control (IXON)
-			raw.c_oflag &= ~(OPOST);									//	Disable post-processing of output (OPOST)
+			// La salida sigue procesándose, como en readline: \n es \r\n. Así lo que escriben
+			// mientras se edita los trabajos en segundo plano no sale en escalera
+			raw.c_oflag |= OPOST | ONLCR;
+			raw.c_oflag &= ~(OCRNL | ONOCR | ONLRET);
 			raw.c_cc[VMIN] = 1;											//	Read at least 1 character before returning
 			raw.c_cc[VTIME] = 0;										//	No timeout for read
 

@@ -1012,6 +1012,21 @@ def test_historial_borrado(home):
 	return False, f"historial {history!r}"
 
 
+def test_salida_de_fondo_al_editar(home):
+	"""Lo que escribe un trabajo en segundo plano mientras se edita sale como en bash: la primera
+	línea detrás del prompt y las siguientes en la columna 0, no en escalera (OPOST y ONLCR siguen
+	activos en el modo crudo, como en readline)."""
+	term = start(80, 24, home)
+	term.action("\x0c", quiet=0.3)
+	term.action("(sleep 0.5; echo uno; echo dos; echo tres) &\r", quiet=0.3)
+	term.pump(quiet=1.5)
+	lines = screen_text(term)
+	term.close("exit\r")
+	if not any(line.endswith("> uno") for line in lines) or "dos" not in lines or "tres" not in lines:
+		return False, f"pantalla: {[line for line in lines if line]}"
+	return True, ""
+
+
 def test_fc(home):
 	"""fc como bash: lista con el número y un tabulador, -s cambia texto y ocupa en el historial
 	el lugar de fc, y la edición abre el editor y ejecuta lo editado mostrándolo (set -v)."""
