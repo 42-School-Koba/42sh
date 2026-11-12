@@ -81,7 +81,7 @@ exit                       # ahora sí sale (y los mata)
 ## 2. Señales
 
 ```bash
-. $EVAL/senales.sh         # un hijo muere con cada señal: aviso como bash, código 128+n, 42sh sigue vivo
+. $EVAL/senales.sh         # un hijo muere con cada señal: aviso como bash, código 128+n; la última, SIGINT, corta el fichero (como bash) y vuelve el prompt
 ```
 
 Las que detienen en vez de matar, una a una (cada una deja un trabajo detenido):
@@ -221,7 +221,7 @@ Atajos del enunciado. Para cada uno, escribir `echo uno dos tres` (sin Enter) y 
 ## 7. Bonus
 
 ```bash
-$EVAL/script.sh            # while, for, if, case, funciones, recursión, heredocs, arrays...
+$EVAL/script.sh            # (con "." delante también vale, pero la trampa EXIT sale al cerrar 42sh) while, for, if, case, funciones, recursión, heredocs, arrays...
 ```
 
 Fuera de 42sh, la salida tiene que ser idéntica a la de bash:
