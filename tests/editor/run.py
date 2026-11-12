@@ -603,6 +603,44 @@ def test_exclamacion_sin_historial(home):
 	return False, f"falta {missing!r} en la pantalla:\n{screen}"
 
 
+def test_busqueda_cancelada(home):
+	"""Ctrl+R, un texto que coincide y Ctrl+G devuelven la línea de antes, sin restos de la coincidencia."""
+	term = start(80, 24, home)
+	term.action("echo dos\r", quiet=0.3)
+	term.action("\x0c", quiet=0.3)
+	results = []
+	for before in ("", "abc"):
+		term.action(before, quiet=0.2)
+		term.action("\x12", quiet=0.2)
+		term.action("dos", quiet=0.2)
+		term.action("\x07", quiet=0.3)
+		row, col = term.cursor()
+		line = term.lines()[row]
+		results.append((line[:col], line[col:].strip()))
+		# Ctrl+A y Ctrl+K vacían la línea: si se hubiera quedado con la longitud de "echo dos",
+		# Enter ejecutaría los bytes de detrás
+		term.action("\x01\x0b", quiet=0.2)
+	term.action("echo fin\r", quiet=0.4)
+	screen = "\n".join(line.rstrip() for line in term.lines())
+	term.close()
+	if results[1][0] == results[0][0] + "abc" and not results[0][1] and not results[1][1] and "^@" not in screen:
+		return True, ""
+	return False, f"líneas tras Ctrl+G: {results!r}; pantalla:\n{screen}"
+
+
+def test_evento_que_falla_tras_otro(home):
+	"""Una línea con una expansión que funciona y otra que falla da «event not found» y el shell sigue vivo."""
+	term = start(80, 24, home)
+	term.action("echo uno\r", quiet=0.3)
+	term.action("echo !! !99999\r", quiet=0.4)
+	term.action("echo vivo\r", quiet=0.4)
+	screen = "\n".join(line.rstrip() for line in term.lines())
+	term.close()
+	if "!99999: event not found" in screen and "\nvivo" in screen:
+		return True, ""
+	return False, f"pantalla:\n{screen}"
+
+
 def test_historial_pegado(home):
 	"""Un pegado con varias órdenes da una entrada para cada una, también si la última sigue con PS2."""
 	term = start(80, 24, home)

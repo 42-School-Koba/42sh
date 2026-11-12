@@ -159,36 +159,32 @@
 
 				if (value[end] == '!') {																						// !!
 					replacement = expand_position(value, start, &end, length, 1);
-					if (!replacement) return (2);
-					ret = 1;
 				} else if (value[end] == '-' && isdigit(value[end + 1])) {														// !-[n]
 					replacement = expand_position(value, start, &end, length, 0);
-					if (!replacement) return (2);
-					ret = 1;
 				} else if (isdigit(value[end])) {																				// ![n]
 					replacement = expand_event(value, start, &end, length);
-					if (!replacement) return (2);
-					ret = 1;
 				} else if (value[end] == '?' && value[end + 1] != '?' && end + 1 < length && !isspace(value[end + 1]) && value[i + 1] != '"') {		// !?[str], !?[str]?
 					replacement = expand_value(value, start, &end, length, 0);
-					if (!replacement) return (2);
-					ret = 1;
 				} else {																										// ![str]
 					replacement = expand_value(value, start, &end, length, 1);
-					if (!replacement) return (2);
-					ret = 1;
 				}
 
-				if (replacement) {
-					char* new_input = replace_substring(value, start, end - start, replacement);
-					if (new_input) {
-						free(value);
-						value = new_input;
-						i += ft_strlen(replacement);
-						length = ft_strlen(value);
-						changes = 1;
-						continue;
-					}
+				// Sin evento: la línea puede ser ya otra, por las sustituciones anteriores, y
+				// es la que tiene que quedar en *input, porque la original ya está liberada
+				if (!replacement) {
+					*input = value;
+					return (2);
+				}
+				ret = 1;
+
+				char *new_input = replace_substring(value, start, end - start, replacement);
+				if (new_input) {
+					free(value);
+					value = new_input;
+					i += ft_strlen(replacement);
+					length = ft_strlen(value);
+					changes = 1;
+					continue;
 				}
 			}
 			i++;

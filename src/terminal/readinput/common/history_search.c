@@ -19,7 +19,7 @@
 	
 	static int		initialized;
 
-	static size_t	original_size, original_position;
+	static size_t	original_size, original_position, original_length;
 	static char		*original_buffer;
 
 	static size_t	history_pos;
@@ -102,13 +102,22 @@
 
 	#pragma region "Cancel"						("CTRL + G")
 			
-		static int search_cancel() {
-			free(buffer.value);
-			buffer.size = original_size;
-			buffer.position = original_position;
-			buffer.value = malloc(original_size);
-			memcpy(buffer.value, original_buffer, original_size);
+		// Vuelve a la línea de antes de la búsqueda, también su longitud: si no, se pintaría con la
+		// de la última coincidencia, con NUL detrás
+		static void restore_original() {
+			char *value = malloc(original_size);
+			if (!value) return;
 
+			memcpy(value, original_buffer, original_size);
+			free(buffer.value);
+			buffer.value = value;
+			buffer.size = original_size;
+			buffer.length = original_length;
+			buffer.position = original_position;
+		}
+
+		static int search_cancel() {
+			restore_original();
 			return (search_exit());
 		}
 		
@@ -181,11 +190,7 @@
 				
 				display_beep();
 				if (mode == START) {
-					free(buffer.value);
-					buffer.size = original_size;
-					buffer.position = original_position;
-					buffer.value = malloc(original_size);
-					memcpy(buffer.value, original_buffer, original_size);
+					restore_original();
 					no_match = 1;
 				}
 				return (0);
@@ -203,6 +208,7 @@
 			no_match = 0;
 			original_size = buffer.size;
 			original_position = buffer.position;
+			original_length = buffer.length;
 			original_buffer = malloc(buffer.size);
 			memcpy(original_buffer, buffer.value, buffer.size);
 
