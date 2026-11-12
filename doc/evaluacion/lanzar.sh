@@ -2,8 +2,14 @@
 #
 # Lanza 42sh para ensayar la evaluación a mano.
 #
-# Uso:	doc/evaluacion/lanzar.sh				con el valgrind de la hoja
+# Uso:	doc/evaluacion/lanzar.sh				con el valgrind de la hoja y .valgrind.supp
+#		HOJA=1 doc/evaluacion/lanzar.sh			el comando de la hoja tal cual, sin supresiones
 #		SIN_VALGRIND=1 doc/evaluacion/lanzar.sh	sin valgrind (emacs y vim van mucho más rápidos)
+#
+# Con --trace-children valgrind vigila también los programas que lanza 42sh (ls, sort, emacs...)
+# y avisa de sus fugas, que no son nuestras. .valgrind.supp las suprime (todo lo de /usr/bin y
+# /usr/sbin, y termcap), como el script leaks de la raíz; las de 42sh siguen saliendo. Los
+# descriptores abiertos no se pueden suprimir: los de los programas siguen apareciendo.
 #
 # HOME es /tmp/42sh-evaluacion (o EVAL_HOME), y se conserva entre sesiones: así se puede
 # comprobar que el historial sobrevive a un reinicio sin tocar el ~/.42sh_history de verdad.
@@ -27,5 +33,7 @@ if [[ -n "$SIN_VALGRIND" ]]; then
 	exec "$SH42" "$@"
 fi
 
-# El comando que sugiere la hoja, tal cual
-exec valgrind --leak-check=full --show-leak-kinds=all --track-fds=yes --trace-children=yes -q "$SH42" "$@"
+# El comando que sugiere la hoja, con las supresiones salvo con HOJA=1
+SUPPRESSIONS=(--suppressions="$ROOT/.valgrind.supp")
+[[ -n "$HOJA" ]] && SUPPRESSIONS=()
+exec valgrind "${SUPPRESSIONS[@]}" --leak-check=full --show-leak-kinds=all --track-fds=yes --trace-children=yes -q "$SH42" "$@"

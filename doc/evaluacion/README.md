@@ -8,13 +8,14 @@ Cada bloque se copia y se pega en 42sh tal cual. Lo que va después de `#` dice 
 
 ```bash
 make
-doc/evaluacion/lanzar.sh                   # 42sh con el valgrind de la hoja
+doc/evaluacion/lanzar.sh                   # 42sh con el valgrind de la hoja y .valgrind.supp
+HOJA=1 doc/evaluacion/lanzar.sh            # el comando de la hoja tal cual, sin supresiones
 SIN_VALGRIND=1 doc/evaluacion/lanzar.sh    # sin valgrind: para emacs y vim, que bajo valgrind van muy lentos
 ```
 
 `lanzar.sh` usa `HOME=/tmp/42sh-evaluacion`, que se conserva entre sesiones (para probar que el historial sobrevive a un reinicio), y empieza en `$HOME/trabajo`, donde las pruebas crean sus ficheros. Dentro de 42sh, `$EVAL` es esta carpeta.
 
-**Cómo leer valgrind.** Con `--trace-children=yes` valgrind vigila también los programas que lanza 42sh (`ls`, `sort`, `emacs`...) y avisa de sus fugas, que no son nuestras. Lo que cuenta son los informes de los procesos de 42sh: al salir con `exit` no debe aparecer ningún bloque perdido ni alcanzable, ni descriptores abiertos más allá de 0, 1 y 2. Un descriptor del 3 al 9 heredado por un programa es el que pidió el usuario (`cat <&4`), y bash lo pasa igual.
+**Cómo leer valgrind.** Con `--trace-children=yes` valgrind vigila también los programas que lanza 42sh (`ls`, `sort`, `emacs`...) y avisa de sus fugas, que no son nuestras. `lanzar.sh` las suprime con `.valgrind.supp` (todo lo de `/usr/bin` y `/usr/sbin`, y termcap), como el script `leaks` de la raíz, así que cualquier fuga que salga es de 42sh. Los descriptores abiertos no se pueden suprimir: al salir con `exit`, 42sh no debe tener más que 0, 1 y 2, y un descriptor del 3 al 9 heredado por un programa es el que pidió el usuario (`cat <&4`), que bash pasa igual. Los evaluadores lanzan el comando sin supresiones (`HOJA=1`): conviene saber explicarles que esas fugas son de `ls` o `sort`, no del shell.
 
 **Pendiente antes de la evaluación:** la hoja cambia de modo con `set -o readline`, que hoy da `invalid option name` (bash tampoco lo tiene). Está en `plan.md`. Hasta que esté, la sección del editor se prueba con `set -o emacs`.
 
