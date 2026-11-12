@@ -22,6 +22,7 @@ SIN_VALGRIND=1 doc/evaluacion/lanzar.sh        # sin valgrind: para emacs y vim,
 **Cómo leer valgrind.**
 - Con `--trace-children=yes` valgrind vigila también los programas que lanza 42sh (`ls`, `sort`, `emacs`...) y avisa de sus fugas, que no son nuestras. `lanzar.sh` las suprime con `.valgrind.supp` (todo lo de `/usr/bin` y `/usr/sbin`), como el script `leaks` de la raíz, así que cualquier fuga que salga es de 42sh.
 - Valgrind 3.21 añadió comprobaciones de `aligned_alloc` y de `realloc` con tamaño 0, que hacen saltar a `cat` (`Invalid size value: 131073 alignment value: 4096`). Las suprime `.valgrind-3.21.supp`, que solo se carga con valgrind 3.21 o posterior: uno anterior no conoce esos tipos y no arrancaría. Sin supresiones, el evaluador las verá con cualquier `cat` de un pipe: son de `cat`.
+- Bajo valgrind, los mensajes de los programas empiezan por su ruta (`/usr/bin/ls: cannot access...`): valgrind les cambia `argv[0]` por la ruta completa al seguirlos. Con bash pasa igual, y sin valgrind sale `ls:`.
 - Los descriptores abiertos no se pueden suprimir. Al salir de un programa, valgrind lista los que ese programa no cerró. Si las pilas son de `/usr/bin/emacs-nox` u otro programa, son suyos. `base64 /dev/urandom` deja abierto `/dev/urandom` porque muere por SIGPIPE cuando `head` ya tiene sus 1000 bytes.
 - Un descriptor que 42sh dejara pasar a un hijo aparecería como `<inherited from parent>`. Del 3 al 9 solo puede ser uno que pidió el usuario (`cat 4<fichero`), que bash pasa igual. Al salir con `exit`, 42sh no debe tener más que 0, 1 y 2.
 - El evaluador lanzará valgrind sin supresiones: conviene saber explicarle que esas fugas y descriptores son de `ls` o `emacs`, no del shell.
@@ -145,16 +146,18 @@ La salida es `.  ..` y `5`. El 5 es `fifi` más el salto de línea: `wc` crea `f
 
 ### Inhibitors
 
-Escribir a mano:
+Escribir a mano, línea a línea. Aquí no hay comentarios: dentro de unas comillas abiertas, un `#` es texto y saldría en el `echo`.
 
 ```text
-echo "            # Enter: sale el prompt de continuación (> )
-hola mundo"       # hola mundo
+echo "
+hola mundo"
 echo '
-hola mundo'       # hola mundo
+hola mundo'
 ls \
--la               # ls -la
+-la
 ```
+
+Tras cada línea con la comilla abierta o el `\` final sale el prompt de continuación (`> `). Los dos `echo` escriben una línea vacía y `hola mundo` (el salto de línea de dentro de las comillas también es texto), y el `ls` se ejecuta como `ls -la`.
 
 **Extra:** `echo "a\"b" 'c\d' e\ f` da `a"b c\d e f`.
 
