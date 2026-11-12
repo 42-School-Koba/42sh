@@ -284,6 +284,15 @@
 		}
 		if (subscript) return (array_element(name, subscript, value));
 
+		// Una referencia a un elemento (declare -n r='a[1]') da el elemento
+		char *base = NULL, *element = NULL;
+		if (variable_reference_element(shell.env, name, &base, &element)) {
+			int failed = value_get(base, element, value);
+			free(base);
+			free(element);
+			return (failed);
+		}
+
 		t_var *var = variable_get(shell.env, name, 1);
 		if (!var) return (0);
 

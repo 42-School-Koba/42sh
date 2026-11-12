@@ -185,7 +185,7 @@
 	#pragma region "Assign"
 
 		// ${x:=palabra}: asigna y da el valor nuevo. Los posicionales y los especiales no se pueden
-		static int default_assign(t_value *value, const char *name, const char *subscript, const char *word, int quoted) {
+		static int default_assign_to(t_value *value, const char *name, const char *subscript, const char *word, int quoted) {
 			if (!isalpha((unsigned char)name[0]) && name[0] != '_') {
 				error_print("$%s: cannot assign in this way", name);
 				expansion_discard();
@@ -230,6 +230,24 @@
 			value_add(value, text);
 			free(text);
 			return (0);
+		}
+
+		// Con una referencia a un elemento (declare -n r='a[1]'), se asigna al elemento
+		static int default_assign(t_value *value, const char *name, const char *subscript, const char *word, int quoted) {
+			char *base = NULL, *element = NULL;
+			if (subscript || !variable_reference_element(shell.env, name, &base, &element))
+				return (default_assign_to(value, name, subscript, word, quoted));
+
+			t_cleanup base_cleanup, element_cleanup;
+			expansion_hold(&base_cleanup, release_string, &base);
+			expansion_hold(&element_cleanup, release_string, &element);
+			int result = default_assign_to(value, base, element, word, quoted);
+			cleanup_pop(&element_cleanup);
+			cleanup_pop(&base_cleanup);
+			free(base);
+			free(element);
+
+			return (result);
 		}
 
 	#pragma endregion

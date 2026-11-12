@@ -260,6 +260,7 @@
 			const char	*value = NULL;
 			long		index = -1;
 			int			exists = 0;
+			char		*reference_base = NULL, *reference_subscript = NULL;
 
 			if (!name) return (g_arith.failed = 1, 0);
 			if (subscripted) {
@@ -273,6 +274,20 @@
 				if (failed) {
 					free(name);
 					free(subscript);
+					return (g_arith.failed = 1, 0);
+				}
+			} else if (variable_reference_element(shell.env, name, &reference_base, &reference_subscript)) {
+				// Una referencia a un elemento (declare -n r='a[1]') vale lo que el elemento
+				t_cleanup base_cleanup, subscript_cleanup;
+				cleanup_push(&base_cleanup, release_string, &reference_base);
+				cleanup_push(&subscript_cleanup, release_string, &reference_subscript);
+				int failed = element_value(reference_base, reference_subscript, &value, &index, &exists);
+				cleanup_pop(&subscript_cleanup);
+				cleanup_pop(&base_cleanup);
+				free(reference_base);
+				free(reference_subscript);
+				if (failed) {
+					free(name);
 					return (g_arith.failed = 1, 0);
 				}
 			} else {

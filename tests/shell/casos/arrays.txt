@@ -46,6 +46,26 @@ declare -n s=x; s=3; echo $x
 declare -n q=a; q=(1 2); declare -p a; q[1]=x; echo ${a[@]} ${q[1]}; q+=(z); echo ${a[@]}
 f(){ local -n ref=$1; ref=val; }; f out; echo $out
 
+@ salida: referencias a un elemento de un array
+a=(x y z); declare -n r=a[1]; echo "$r" ${r^}; r=Y; echo "${a[@]}"; declare -p r; echo ${!r}
+r+=+; echo ${a[1]}; unset r; declare -p a
+declare -A h=([k]=v); declare -n q="h[k]"; echo $q; q=w; declare -p h
+declare -n s="b[2]"; s=nuevo; declare -p b
+i=0; declare -n w="a[i+2]"; echo "$w"; i=-2; echo "$w"
+declare -n u=a[@]; printf '<%s>' "$u"; echo
+declare -n e="a[1"; echo $?; declare -n e2="1x[0]"; echo $?
+declare -n t=a[0]; read t <<< leido; printf -v r '%s' pf; echo "${a[@]}"
+((t=7)); let t+=1; echo $((t * 2)) "${a[@]}"; ((t++)); echo $t
+f(){ local -n l=a[2]; l=L; }; f; declare -p a
+echo "[${t[0]}] [${#t[@]}]"
+unset a; a=(1); declare -n d=a[1]; : ${d:=def}; declare -p a
+
+@ salida: asignar una lista a una referencia a un elemento
+a=(1 2); declare -n r=a[1]; r=(p q); echo no llega
+
+@ salida: una referencia a un elemento de un array de solo lectura
+a=(1 2); declare -n r=a[1]; readonly a; r=z; echo no llega
+
 @ salida: declare y local en funciones
 f(){ declare y=loc; declare -g gl=g; declare -p y; }; f; declare -p gl; declare -p y
 f(){ local -i n=5; local -a la=(1 2); declare -p n la; local; }; f

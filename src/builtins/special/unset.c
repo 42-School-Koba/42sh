@@ -90,21 +90,6 @@
 
 #pragma region "Delete"
 
-	// Como valid_array_reference de bash: nombre[subíndice], con un nombre válido y un subíndice no vacío
-	static int array_reference(const char *arg, char **name, char **subscript) {
-		const char	*bracket = strchr(arg, '[');
-		size_t		len = ft_strlen(arg);
-		if (!bracket || bracket == arg || arg[len - 1] != ']' || (size_t)(bracket - arg) + 2 >= len) return (0);
-
-		*name = ft_strndup(arg, bracket - arg);
-		if (!*name || variable_validate(*name)) return (free(*name), *name = NULL, 0);
-
-		*subscript = ft_strndup(bracket + 1, len - (bracket - arg) - 2);
-		if (!*subscript) return (free(*name), *name = NULL, 0);
-
-		return (1);
-	}
-
 	// Como unbind_array_element: en un array, @ y * lo vacían sin borrar la variable y un índice
 	// negativo cuenta desde el final; en un asociativo son claves como las demás; en un escalar,
 	// solo el índice 0 lo borra
@@ -172,7 +157,10 @@
 		char	*subscript = NULL;
 		int		ret = 0;
 
-		if (!only_function && !nameref && array_reference(arg, &name, &subscript)) arg = name;
+		if (!only_function && !nameref && variable_array_reference(arg, &name, &subscript)) arg = name;
+
+		// Una referencia a un elemento (declare -n r='a[1]') borra el elemento, como en bash
+		if (!only_function && !nameref && !name && variable_reference_element(shell.env, arg, &name, &subscript)) arg = name;
 
 		// Solo -v exige un nombre válido: sin opciones, puede ser una función con cualquier nombre
 		if (only_variable && variable_validate(arg)) {

@@ -134,16 +134,22 @@
 		// El nombre al que lleva una cadena de referencias (declare -n), aunque el último no
 		// exista todavía: asignar a la referencia lo crea. Devuelve una copia
 		static char *reference_target(const char *name) {
-			char *target = ft_strdup(name);
+			return (variable_reference_target(shell.env, name));
+		}
 
-			for (int depth = 0; target && depth < 100; ++depth) {
-				t_var *var = variable_get(shell.env, target, 0);
-				shell.error = 0;
-				if (!var || !(var->flags & VAR_REFERENCE) || !var->data.scalar) break;
-				free(target);
-				target = ft_strdup(var->data.scalar);
-			}
-			return (target);
+		// A través de una referencia a un elemento (declare -n r='a[1]') se asigna al elemento.
+		// Una lista o un índice propio dan error, como en bash. Devuelve -1 si no es el caso
+		static int assign_through_element(const char *target, const t_assignment *assignment, int is_list, int local, const char *builtin) {
+			char *base = NULL, *subscript = NULL;
+			if (!variable_array_reference(target, &base, &subscript)) return (-1);
+
+			int failed = 1;
+			if (is_list || assignment->subscript) error_print("`%s': not a valid identifier", target);
+			else if ((failed = assign_element(base, subscript, assignment->value, assignment->append, local))) assignment_error(builtin, base, subscript);
+			free(base);
+			free(subscript);
+
+			return (failed);
 		}
 
 	#pragma endregion
@@ -367,9 +373,23 @@
 
 		size_t		len = strlen(assignment.value);
 		int			failed = 0;
+		int			is_list = (compound && len >= 2 && assignment.value[0] == '(' && assignment.value[len - 1] == ')');
 		const char	*context = arith_context(builtin);
 		shell.error = 0;
-		if (compound && !assignment.subscript && len >= 2 && assignment.value[0] == '(' && assignment.value[len - 1] == ')') {
+
+		// declare -n r='a[1]': el destino es un elemento
+		if (strcmp(target, assignment.name)) {
+			failed = assign_through_element(target, &assignment, is_list, local, builtin);
+			if (failed >= 0) {
+				arith_context(context);
+				free(target);
+				free(copy);
+				return (failed);
+			}
+			failed = 0;
+		}
+
+		if (is_list && !assignment.subscript) {
 			assignment.value[len - 1] = '\0';
 			failed = assign_compound(target, assignment.value + 1, assignment.append, flags, local);
 		}

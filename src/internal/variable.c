@@ -993,6 +993,66 @@
 
 	#pragma region "Reference"
 
+		#pragma region "Element"
+
+			// Como valid_array_reference de bash: nombre[subíndice], con un nombre válido y un
+			// subíndice no vacío. Devuelve 1 con copias del nombre y del subíndice
+			int variable_array_reference(const char *text, char **name, char **subscript) {
+				const char	*bracket = strchr(text, '[');
+				size_t		len = ft_strlen(text);
+
+				*name = *subscript = NULL;
+				if (!bracket || bracket == text || text[len - 1] != ']' || (size_t)(bracket - text) + 2 >= len) return (0);
+
+				*name = ft_strndup(text, bracket - text);
+				if (!*name || variable_validate(*name)) return (free(*name), *name = NULL, 0);
+
+				*subscript = ft_strndup(bracket + 1, len - (bracket - text) - 2);
+				if (!*subscript) return (free(*name), *name = NULL, 0);
+
+				return (1);
+			}
+
+			// El nombre al que lleva una cadena de referencias (declare -n), aunque el último no
+			// exista todavía o sea un elemento de un array. Sin referencia, el propio nombre. Devuelve
+			// una copia
+			char *variable_reference_target(t_env *env, const char *name) {
+				char *target = ft_strdup(name);
+
+				for (int depth = 0; target && depth < MAX_REFERENCES; ++depth) {
+					t_var *var = variable_get(env, target, 0);
+					shell.error = 0;
+					if (!var || !(var->flags & VAR_REFERENCE) || !var->data.scalar) break;
+					free(target);
+					target = ft_strdup(var->data.scalar);
+				}
+
+				return (target);
+			}
+
+			// Una referencia que lleva a un elemento (declare -n r='a[1]'), como en bash: el nombre del
+			// array y el subíndice, que se evalúa en cada uso. Devuelve 1 si lo es
+			int variable_reference_element(t_env *env, const char *name, char **base, char **subscript) {
+				*base = *subscript = NULL;
+
+				// Sin variable_get: buscar una dinámica la refresca, y RANDOM avanzaría dos veces
+				t_var *var = NULL;
+				for (t_env *scope = env; scope && !var; scope = scope->parent) {
+					for (t_var *item = scope->variable[hash_index(name)]; item; item = item->next) {
+						if (!strcmp(item->key, name)) { var = item; break; }
+					}
+				}
+				if (!var || !(var->flags & VAR_REFERENCE)) return (0);
+
+				char *target = variable_reference_target(env, name);
+				int found = (target && variable_array_reference(target, base, subscript));
+				free(target);
+
+				return (found);
+			}
+
+		#pragma endregion
+
 		#pragma region "Get"
 
 			char *variable_reference_get(t_env *env, const char *key) {

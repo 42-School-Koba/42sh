@@ -107,3 +107,17 @@ rc: 0
 --- stderr
 42sh: line 2: test: expression recursion level exceeded
 --- ficheros
+
+@ mejora: -v, ${#r} y ${r:=} con una referencia a un elemento de un array
+a=(1 dos); declare -n r=a[1] e=a[5]
+[[ -v r ]]; echo $?; test -v r; echo $?; [[ -v e ]]; echo $?
+echo ${r+tiene valor} ${#r} ${e:=nuevo}
+@@
+rc: 0
+--- stdout
+0
+0
+1
+tiene valor 3 nuevo
+--- stderr
+--- ficheros

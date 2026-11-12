@@ -109,6 +109,18 @@ $ 42sh                  # dos sesiones a la vez
 
 Al salir de las dos, el fichero tiene las órdenes de ambas, cada una una sola vez. Como en bash, tras `history -c` o `history -d` y sin `histappend`, el fichero queda al salir como la lista.
 
+## Referencias a un elemento de un array
+
+**bash:** admite `declare -n r='a[1]'`, y `$r`, las asignaciones y `unset r` van al elemento, pero otras formas no lo siguen: `[[ -v r ]]` y `test -v r` dan falso aunque el elemento tenga valor, `${#r}` da 0 y `${r:=palabra}` asigna el elemento pero da el valor del elemento 0.
+
+**42sh:** todas las formas van al elemento.
+
+```
+$ 42sh -c 'a=(1 dos); declare -n r=a[1] e=a[5]; [[ -v r ]] && echo sí; echo ${#r} ${e:=nuevo}'
+sí
+3 nuevo
+```
+
 ## Redirigir al descriptor del script
 
 **bash:** lee los scripts por un descriptor que aparta al 255. Si el script redirige justo a ese número (`exec 255>f`), bash pierde la redirección: el 255 sigue siendo el propio script, abierto solo para leer, el fichero `f` se queda vacío y una copia del script se queda abierta en otro descriptor. Escribir en el 255 da `write error: Bad file descriptor`.

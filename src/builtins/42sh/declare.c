@@ -307,7 +307,12 @@
 
 			if (has_value) {
 				const char *target = strchr(arg, '=') + 1;
-				if (variable_validate(target) || !strcmp(target, name)) {
+				// Un nombre o un elemento de un array (a[1]), como en bash
+				char *base = NULL, *subscript = NULL;
+				int element = variable_array_reference(target, &base, &subscript);
+				free(base);
+				free(subscript);
+				if ((variable_validate(target) && !element) || !strcmp(target, name)) {
 					error_print("%s: `%s': invalid variable name for name reference", builtin, target);
 					return (1);
 				}

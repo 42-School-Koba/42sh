@@ -87,6 +87,9 @@
 	char	*variable_reference_get(t_env *env, const char *key);
 	int		variable_reference_set(t_env *env, const char *key, const char *value, int append, int type, int local);
 	int		variable_reference_del(t_env *env, const char *key);
+	int		variable_array_reference(const char *text, char **name, char **subscript);
+	char	*variable_reference_target(t_env *env, const char *name);
+	int		variable_reference_element(t_env *env, const char *name, char **base, char **subscript);
 	//	---------- DELETE ----------
 	int		variable_unset(t_env *env, const char *key, int reference);
 	void	variable_clear_table(t_var **table);
