@@ -343,8 +343,9 @@
 				if (!WIFCONTINUED(status)) process->status = status;
 				if (process->state == PROCESS_DONE) coproc_reaped(pid);
 				job->notified = 0;
-				// Uno que se detiene en segundo plano pasa a ser el actual, como en bash
-				if (WIFSTOPPED(status) && !job->foreground && job_is_stopped(job)) reset_current();
+				// Uno que se detiene en segundo plano pasa a ser el actual, y el que lo era el anterior,
+				// como en bash: con varios emacs & detenidos, el último es %+ y el penúltimo %-
+				if (WIFSTOPPED(status) && !job->foreground && job_is_stopped(job)) jobs_set_current(job);
 				return;
 			}
 		}

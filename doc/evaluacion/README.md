@@ -26,18 +26,21 @@ Si algo falla, falla la sección entera. Mejor sin valgrind (emacs).
 Hace falta emacs en modo texto: `sudo apt install emacs-nox` (en las máquinas de 42 ya está).
 
 ```bash
-mkfifo fifo
+rm -f fifo; mkfifo fifo
 ls -lR /usr >fifo 2>&1 &
 jobs                       # [1]+  Running   ls -lR /usr > fifo 2>&1 &
 ```
 
+Las órdenes de los emacs, **una a una y con Enter**, como hará el evaluador. Pegadas de golpe, emacs no llega a detenerse antes del `jobs` y la pantalla se queda vacía hasta la siguiente orden; bash hace lo mismo.
+
 ```bash
 emacs -nw &
-emacs -nw &
-emacs -nw &
-emacs -nw &
-emacs -nw &
-jobs                       # cinco emacs Stopped (tty output o tty input) y el ls Running
+```
+
+(cinco veces, y después)
+
+```bash
+jobs                       # cinco emacs Stopped, el último con + y el penúltimo con -, y el ls Running
 ```
 
 Traer cada emacs con `fg`, comprobar que funciona (escribir algo) y salir con `Ctrl+X Ctrl+C`. Repetir con cada número que dé `jobs`:

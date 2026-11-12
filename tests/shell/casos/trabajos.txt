@@ -201,3 +201,11 @@ sleep 5 &
 kill -STOP %1
 sleep 0.1
 exit 3
+
+@ salida: el último que se detiene en segundo plano es el actual
+set -m
+sh -c 'kill -STOP $$' & sleep 0.3
+sh -c 'kill -STOP $$' & sleep 0.3
+sh -c 'kill -STOP $$' & sleep 0.3
+jobs
+kill -9 %1 %2 %3
