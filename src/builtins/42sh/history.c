@@ -134,6 +134,7 @@
 
 			if (line) {
 				history_add(line, 0);
+				history_keep_last();
 				free(line);
 			}
 
@@ -214,43 +215,23 @@
 
 	#pragma region "(-w) Write / (-a) Append"
 
+		// Como bash, un fichero que no se puede escribir no da mensaje, solo el 1
 		static int write_history(t_parse_result *result, int append) {
 			const char *filename = (result->argc > 0) ? result->argv[0] : NULL;
 
-			if (history_write(filename, append)) {
-				exit_error(E_HIS_WRITABLE, 1, "history", (filename) ? (char *)filename : "", EE_FREE_NONE, EE_RETURN);
-				return (1);
-			}
-
-			return (0);
+			return (history_write(filename, append) != 0);
 		}
 
 	#pragma endregion
 
 	#pragma region "(-r) Read / (-n) Read New"
 
+		// Lo mismo con uno que no se puede leer
 		static int read_history(t_parse_result *result, int append) {
 			const char *filename = (result->argc > 0) ? result->argv[0] : NULL;
 
-			if (result->argc && access(result->argv[0], R_OK)) return (1);
-
-			if (!append) {
-				if (history_read(filename)) {
-					if (shell.error == E_NO_MEMORY)		exit_error(E_NO_MEMORY, 1, "history", NULL, EE_FREE_NONE, EE_RETURN);
-					if (shell.error == E_HIS_NOT_FOUND)	exit_error(E_HIS_NOT_FOUND, 1, "history", (filename) ? (char *)filename : "", EE_FREE_NONE, EE_RETURN);
-					if (shell.error == E_HIS_READABLE)	exit_error(E_HIS_READABLE, 1, "history", (filename) ? (char *)filename : "", EE_FREE_NONE, EE_RETURN);
-					return (1);
-				}
-			} else {
-				if (history_read_append(filename)) {
-					if (shell.error == E_NO_MEMORY)		exit_error(E_NO_MEMORY, 1, "history", NULL, EE_FREE_NONE, EE_RETURN);
-					if (shell.error == E_HIS_NOT_FOUND)	exit_error(E_HIS_NOT_FOUND, 1, "history", (filename) ? (char *)filename : "", EE_FREE_NONE, EE_RETURN);
-					if (shell.error == E_HIS_READABLE)	exit_error(E_HIS_READABLE, 1, "history", (filename) ? (char *)filename : "", EE_FREE_NONE, EE_RETURN);
-					return (1);
-				}
-			}
-
-			return (0);
+			if (append) return (history_read_append(filename) != 0);
+			return (history_read(filename) != 0);
 		}
 
 	#pragma endregion
@@ -286,7 +267,7 @@
 		int ret = 0;
 
 		if (!result->options)			{ ret = print_history(result);		return (free_options(result), ret); }
-		if (has_option(result, 'c', 0))	{ history_clear();					return (free_options(result), ret); }
+		if (has_option(result, 'c', 0))	{ history_forget();					return (free_options(result), ret); }
 		if (has_option(result, 's', 0))	{ ret = append_args(result);		return (free_options(result), ret); }
 		if (has_option(result, 'p', 0))	{ ret = expansion_history(result);	return (free_options(result), ret); }
 		if (has_option(result, 'd', 0))	{ ret = delete_history(result);		return (free_options(result), ret); }

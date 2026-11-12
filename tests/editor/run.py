@@ -897,6 +897,46 @@ def test_fichero_de_inicio(home):
 	return True, ""
 
 
+def test_historial_sesiones(home):
+	"""Dos sesiones a la vez no se pisan el historial: al salir, cada una mezcla lo suyo con lo que
+	la otra ya guardó, y history -n trae lo que la otra ha guardado con history -a."""
+	first = start(80, 24, home)
+	second = start(80, 24, home)
+	first.action("echo a1\r", quiet=0.3)
+	second.action("echo b1\r", quiet=0.3)
+	first.action("echo a2\r", quiet=0.3)
+	first.action("history -a\r", quiet=0.4)
+	second.action("history -n\r", quiet=0.4)
+	second.action("history\r", quiet=0.4)
+	lines = screen_text(second)
+	first.close()
+	second.close()
+	if not any(line.endswith("echo a2") for line in lines):
+		return False, f"history -n: {lines!r}"
+	history = history_lines(home)
+	for entry in ("echo a1", "echo b1", "echo a2", "history -a", "history -n", "history"):
+		if history.count(entry) != 1:
+			return False, f"{entry!r} en el historial {history!r}"
+	if history.count("exit") != 2:
+		return False, f"historial {history!r}"
+	return True, ""
+
+
+def test_historial_borrado(home):
+	"""Sin histappend, tras history -c el fichero queda al salir como la lista, como en bash."""
+	first = start(80, 24, home)
+	first.action("echo uno\r", quiet=0.3)
+	first.close()
+	second = start(80, 24, home)
+	second.action("history -c\r", quiet=0.3)
+	second.action("echo dos\r", quiet=0.3)
+	second.close()
+	history = history_lines(home)
+	if history == ["echo dos", "exit"]:
+		return True, ""
+	return False, f"historial {history!r}"
+
+
 def test_fc(home):
 	"""fc como bash: lista con el número y un tabulador, -s cambia texto y ocupa en el historial
 	el lugar de fc, y la edición abre el editor y ejecuta lo editado mostrándolo (set -v)."""

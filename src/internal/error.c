@@ -183,6 +183,7 @@
 		saved_status_clear();
 		traps_clear();
 		history_clear();
+		history_file_clear();
 		alias_clear();
 		builtin_clear();
 		hash_clear();

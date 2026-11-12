@@ -13,6 +13,17 @@ Cada comando se almacena con:
 - `Timestamp`: Fecha y hora en que se almacenó el comando
 - `Length`: Longitud del comando almacenado
 
+## Fichero
+
+Cada entrada es `marca\x1Flongitud\x1Forden\n`: la marca de tiempo en segundos y la longitud en bytes de la orden, que puede tener saltos de línea. También se lee el formato de bash (`#marca` antes de la orden y una orden por línea); una entrada sin marca toma la de la anterior.
+
+Varias sesiones pueden compartir el fichero:
+
+- Se escribe bajo `flock` y se reemplaza de forma atómica: un temporal en el mismo directorio que se renombra encima, con los permisos del original. Si `HISTFILE` es un enlace, se escribe en su destino. Lo que no es un fichero normal (`/dev/null`) se escribe tal cual.
+- Al salir y con `history -a` se mezcla lo nuevo de la sesión con lo que el fichero tenga, ordenado por marca de tiempo, y se recorta a `HISTFILESIZE` por lo más antiguo. Con `erasedups` se quitan los duplicados de todas las sesiones.
+- `history -n` trae las entradas que el fichero no tenía la última vez que esta sesión lo leyó o escribió.
+- `history -w` y la salida tras `history -c` o `history -d` sin `histappend` dejan el fichero como la lista en memoria, como bash.
+
 ## Variables
 
 Las de bash, con sus valores por defecto. Solo existen en modo interactivo, salvo `HISTCMD`, y se leen después del fichero de inicio (`~/.42shrc`), así que se pueden cambiar ahí.
@@ -127,7 +138,7 @@ set +H                   # Deshabilita expansión !
 ### `shopt`
 
 ```bash
-shopt -s histappend      # Añade al archivo en lugar de sobreescribir
+shopt -s histappend      # Al salir, mezcla siempre (sin ella también, salvo tras history -c o -d)
 shopt -s histreedit      # Permite re-editar expansiones fallidas
 shopt -s histverify      # Muestra expansión ! sin ejecutar (para confirmar)
 ```
@@ -148,10 +159,10 @@ El argumento `offset` define una posición o rango:
 history [n]              # Muestra últimos n comandos
 history -c               # Limpia historial en memoria
 history -d offset        # Elimina entrada en posición offset
-history -a               # Añade solo comandos nuevos al archivo
-history -n               # Lee solo las líneas nuevas del archivo (las que aún no están en memoria)
-history -r               # Lee el archivo y añade a memoria
-history -w               # Escribe la memoria al archivo
+history -a [fichero]     # Mezcla en el archivo los comandos nuevos de la sesión
+history -n [fichero]     # Añade las entradas que otras sesiones han guardado desde la última lectura
+history -r [fichero]     # Lee el archivo y añade sus entradas al final de la lista
+history -w [fichero]     # Escribe la lista en el archivo
 history -p arg [arg...]  # Expansión de historial sin ejecutar
 history -s arg [arg...]  # Añade argumentos como nueva entrada
 ```

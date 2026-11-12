@@ -5,6 +5,8 @@
 	#include "internal/shell.h"
 	#include "utils/utils.h"
 
+	#include <stdint.h>
+
 #pragma endregion
 
 #pragma region "Variables"
@@ -15,8 +17,8 @@
 	static char			hist_ignore[4096];				// Command patterns used to exclude when adding to history
 	static char			hist_timeformat[4096];			// Timestamp format used when displaying history entries
 	static char			hist_file[4096];				// Path to the history file
-	static size_t		hist_filesize		= 2000;		// Maximum number of commands in the history file
-	static size_t		hist_size			= 1000;		// Maximum number of commands kept in memory
+	static size_t		hist_filesize		= INT_MAX;	// Máximo de órdenes en el fichero: sin HISTFILESIZE, sin límite
+	static size_t		hist_size			= INT_MAX;	// Máximo de órdenes en memoria: sin HISTSIZE, sin límite
 
 	static size_t		capacity			= 10;		// Size of the history array
 	static size_t		length				= 0;		// Length of the history array
@@ -24,7 +26,11 @@
 	static size_t		event				= 1;		// Current event number
 
 	static size_t		first_cmd			= 1;		// First command number used when displaying history entries
-	static size_t		first_pos			= 0;		// Position in the history where newly added commands start
+	static int			rewritten			= 0;		// history -c o -d: sin histappend, al salir el fichero queda como la lista
+
+	static uint64_t		*seen				= NULL;		// Huellas de las entradas que tenía el fichero la última vez
+	static size_t		seen_count			= 0;
+	static char			seen_file[4096];				// El fichero de esas huellas
 	
 	static int			added				= 0;		// Tracks whether the last added command is still considered active; cleared when ignored, removed, or after navigation
 	static int			begining			= 0;		// Flag set when the history position is at the first entry (can't move up)
@@ -67,8 +73,10 @@
 					}
 					tmp_history[i] = NULL;
 
+					size_t first = first_cmd + (length - hist_size);
 					history_clear();
 
+					first_cmd = first;
 					length = hist_size;
 					position = (length > 0) ? length - 1 : 0;
 					history = tmp_history;
@@ -98,7 +106,7 @@
 				if (history) history_clear();
 				capacity = 10;
 				first_cmd = 1;
-				position = first_pos = length = 0;
+				position = length = 0;
 
 				HIST_ENTRY **new_history = realloc(history, (capacity + 1) * sizeof(HIST_ENTRY *));
 				if (new_history) {
@@ -128,386 +136,340 @@
 			}
 
 			strncpy(hist_file, filename, 4095);
-			hist_file[ft_strlen(filename)] = '\0';
+			hist_file[4095] = '\0';
 		}
 
 	#pragma endregion
 
-	#pragma region "Read File"
+	#pragma region "Seen"
 
-		// Read entries from a history file into a temporary array
-		static int read_file(const char *filename, HIST_ENTRY **tmp_history, size_t *tmp_length) {
-			shell.error = 0;
-			if (!filename || access(filename, R_OK)) filename = hist_file;
-			if (!filename) {
-				if (access(filename, F_OK))	return (shell.error = E_HIS_NOT_FOUND, 1);
-				if (access(filename, R_OK))	return (shell.error = E_HIS_READABLE, 1);
-			}
-			if (!hist_size) return (0);
+		// Huella de una entrada: su texto y su marca de tiempo
+		static uint64_t entry_hash(const HIST_ENTRY *entry) {
+			uint64_t hash = 14695981039346656037ULL ^ (uint64_t)entry->timestamp;
 
-			int fd = open(filename, O_RDONLY);
-			if (fd < 0) return (shell.error = E_HIS_READABLE, 1);
-
-			*tmp_length = 0;
-			char *line = NULL;
-
-			*tmp_history = calloc(HIST_MAXSIZE, sizeof(HIST_ENTRY));
-
-			while ((line = get_next_line(fd))) {
-				if (*tmp_length >= HIST_MAXSIZE - 1)	{	free(line);	break;		}
-				if (ft_isspace_s(line))					{	free(line);	continue;	}
-
-				char *sep1 = strchr(line, '\x1F');
-				if (!sep1) {
-					// No metadata (use full line)
-					char *newline = strchr(line, '\n');
-					if (newline) *newline = '\0';
-					(*tmp_history)[*tmp_length].line = line;
-					(*tmp_history)[*tmp_length].length = ft_strlen(line);
-					(*tmp_history)[*tmp_length].timestamp = time(NULL);
-					(*tmp_length)++;
-					continue;
-				}
-
-				// Metadata
-				*sep1 = '\0';
-				char *first_field = line;
-				char *second_field = sep1 + 1;
-				char *sep2 = strchr(second_field, '\x1F');
-				long first_field_long = atol(first_field);
-				long second_field_long = atol(second_field);
-				time_t timestamp = time(NULL);
-				size_t cmd_length = 0;
-				char *command_start = NULL;
-
-				if (sep2) {
-					*sep2 = '\0';
-					timestamp = (first_field_long > 0) ? (time_t)first_field_long : time(NULL);
-					cmd_length = second_field_long;
-					command_start = sep2 + 1;
-				} else {
-					cmd_length = first_field_long;
-					command_start = second_field;
-				}
-
-				char *final_cmd = NULL;
-
-				if (cmd_length > 0) {
-					size_t current_len = ft_strlen(command_start);
-
-					if (current_len < cmd_length) {
-						char *full_cmd = malloc(cmd_length + 1);
-						if (!full_cmd) {
-							free(line);
-							continue;
-						}
-
-						memcpy(full_cmd, command_start, current_len);
-						size_t read_so_far = current_len;
-
-						while (read_so_far < cmd_length) {
-							char *next = get_next_line(fd);
-							if (!next) break;
-
-							size_t next_len = ft_strlen(next);
-							size_t to_copy = cmd_length - read_so_far;
-							if (to_copy > next_len) to_copy = next_len;
-
-							memcpy(full_cmd + read_so_far, next, to_copy);
-							read_so_far += to_copy;
-
-							free(next);
-						}
-
-						full_cmd[cmd_length] = '\0';
-						final_cmd = full_cmd;
-						free(line);
-					} else {
-						char *newline = strchr(command_start, '\n');
-						if (newline) *newline = '\0';
-
-						memmove(line, command_start, ft_strlen(command_start) + 1);
-						final_cmd = line;
-					}
-				} else {
-					char *newline = strchr(command_start, '\n');
-					if (newline) *newline = '\0';
-
-					memmove(line, command_start, ft_strlen(command_start) + 1);
-					final_cmd = line;
-				}
-
-				if (final_cmd) {
-					(*tmp_history)[*tmp_length].line = final_cmd;
-					(*tmp_history)[*tmp_length].length = ft_strlen(final_cmd);
-					(*tmp_history)[*tmp_length].timestamp = timestamp;
-					(*tmp_length)++;
-				} else {
-					free(line);
-				}
+			for (const unsigned char *c = (const unsigned char *)entry->line; *c; ++c) {
+				hash ^= *c;
+				hash *= 1099511628211ULL;
 			}
 
-			get_next_line(-1);
-			close(fd);
+			return (hash);
+		}
 
-			return (0);
+		static int compare_hash(const void *a, const void *b) {
+			uint64_t first = *(const uint64_t *)a, second = *(const uint64_t *)b;
+
+			return ((first > second) - (first < second));
+		}
+
+		// Las huellas ordenadas de unas entradas, de un array de punteros o de una lista
+		static uint64_t *hashes_of(HIST_ENTRY *const *entries, const HIST_ENTRY *list, size_t count) {
+			uint64_t *hashes = (count) ? malloc(count * sizeof(uint64_t)) : NULL;
+			if (!hashes) return (NULL);
+
+			for (size_t i = 0; i < count; ++i) hashes[i] = entry_hash((entries) ? entries[i] : &list[i]);
+			qsort(hashes, count, sizeof(uint64_t), compare_hash);
+
+			return (hashes);
+		}
+
+		// Recuerda las entradas que tiene el fichero tras leerlo o escribirlo: history -n trae solo
+		// las que no estaban, las que otras sesiones han escrito después. Se queda las huellas
+		static void seen_install(const char *path, uint64_t *hashes, size_t count) {
+			free(seen);
+			seen = hashes;
+			seen_count = (hashes) ? count : 0;
+			strncpy(seen_file, path, sizeof(seen_file) - 1);
+			seen_file[sizeof(seen_file) - 1] = '\0';
+		}
+
+		static void seen_set(const char *path, HIST_ENTRY *const *entries, const HIST_ENTRY *list, size_t count) {
+			seen_install(path, hashes_of(entries, list, count), count);
+		}
+
+		static int in_list(const uint64_t *hashes, size_t count, const HIST_ENTRY *entry) {
+			uint64_t hash = entry_hash(entry);
+
+			return (hashes && count && bsearch(&hash, hashes, count, sizeof(uint64_t), compare_hash) != NULL);
+		}
+
+		static int seen_has(const HIST_ENTRY *entry) {
+			return (in_list(seen, seen_count, entry));
 		}
 
 	#pragma endregion
 
-	#pragma region "Read Append"
+	#pragma region "Append Entry"
 
-		// Append new entries to the history
-		int history_read_append(const char *filename) {
-			HIST_ENTRY *tmp_history = NULL;
-			size_t tmp_length = 0;
+		// Quita la entrada más antigua, que deja sitio cuando el historial está lleno
+		static void drop_oldest() {
+			if (!history || !length) return;
 
-			if (read_file(filename, &tmp_history, &tmp_length)) {
-				return (1);
-			}
+			free(history[0]->line);
+			free(history[0]);
+			length--;
+			memmove(&history[0], &history[1], length * sizeof(HIST_ENTRY *));
+			history[length] = NULL;
+			first_cmd++;
+		}
 
-			if (!tmp_length) {
-				if (tmp_history) free(tmp_history);
-				return (0);
-			}
+		// Añade al final una entrada leída de un fichero, que ya está guardada, y se queda su línea
+		static int append_entry(HIST_ENTRY *source) {
+			history_resize(0);
+			if (!history) return (1);
+			if (length >= hist_size) drop_oldest();
 
-			size_t file_start_pos = (first_cmd + first_pos) - 1;
+			HIST_ENTRY *entry = malloc(sizeof(HIST_ENTRY));
+			if (!entry) return (1);
+			*entry = *source;
+			entry->saved = 1;
+			source->line = NULL;
 
-			if (file_start_pos >= tmp_length) {
-				// No new commands
-				for (size_t i = 0; i < tmp_length; ++i) {
-					if (tmp_history[i].line) free(tmp_history[i].line);
-				}
-				free(tmp_history);
-				return (0);
-			}
-
-			// Calculate commands
-			size_t new_commands = tmp_length - file_start_pos;
-			size_t file_commands_in_memory = first_pos;
-			size_t commands_in_memory = length - first_pos;
-			size_t total_after_insert = file_commands_in_memory + new_commands + commands_in_memory;
-
-			// If we exceed hist_size, truncate
-			if (total_after_insert > hist_size) {
-				size_t overflow = total_after_insert - hist_size;
-
-				if (overflow <= file_commands_in_memory) {
-					// Remove only commands coming from the file
-					size_t to_remove = overflow;
-					for (size_t i = 0; i < to_remove; ++i) {
-						if (history[i] && history[i]->line) {
-							free(history[i]->line);
-							free(history[i]);
-						}
-					}
-
-					// Shift history entries toward the beginning to remove the oldest commands
-					memmove(history, &history[to_remove], (length - to_remove) * sizeof(HIST_ENTRY *));
-					length -= to_remove;
-					first_cmd += to_remove;
-					first_pos -= to_remove;
-					file_commands_in_memory -= to_remove;
-				} else {
-					// Remove from file_commands_in_memory and from tmp_history
-					size_t to_remove_from_history = file_commands_in_memory;
-					size_t to_remove_from_tmp = overflow - file_commands_in_memory;
-
-					for (size_t i = 0; i < to_remove_from_history; ++i) {
-						if (history[i] && history[i]->line) {
-							free(history[i]->line);
-							free(history[i]);
-						}
-					}
-
-					if (commands_in_memory > 0) {
-						memmove(history, &history[first_pos], commands_in_memory * sizeof(HIST_ENTRY *));
-					}
-					length = commands_in_memory;
-					first_cmd += to_remove_from_history;
-					first_pos = 0;
-					file_commands_in_memory = 0;
-
-					for (size_t i = file_start_pos; i < file_start_pos + to_remove_from_tmp; i++) {
-						if (tmp_history[i].line) free(tmp_history[i].line);
-					}
-					file_start_pos += to_remove_from_tmp;
-					first_cmd += to_remove_from_tmp;
-					new_commands = tmp_length - file_start_pos;
-				}
-			}
-
-			// Check if there is enough space in history
-			if (length + new_commands > capacity) {
-				size_t new_capacity = capacity;
-				while (new_capacity < length + new_commands) {
-					new_capacity *= 2;
-				}
-				if (new_capacity > hist_size) new_capacity = hist_size;
-				
-				HIST_ENTRY **new_history = realloc(history, (new_capacity + 1) * sizeof(HIST_ENTRY *));
-				if (!new_history) {
-					for (size_t i = 0; i < tmp_length; i++) {
-						if (tmp_history[i].line) free(tmp_history[i].line);
-					}
-					free(tmp_history);
-					return (1);
-				}
-				history = new_history;
-				capacity = new_capacity;
-			}
-
-			// Shift commands forward to make room
-			if (commands_in_memory > 0) {
-				memmove(&history[first_pos + new_commands], &history[first_pos], commands_in_memory * sizeof(HIST_ENTRY *));
-			}
-
-			// Insert the new file commands at position first_pos
-			size_t insert_pos = first_pos;
-			for (size_t i = file_start_pos; i < tmp_length; i++) {
-				history[insert_pos] = malloc(sizeof(HIST_ENTRY));
-				history[insert_pos]->line = tmp_history[i].line;
-				history[insert_pos]->length = ft_strlen(history[insert_pos]->line);
-				history[insert_pos]->timestamp = tmp_history[i].timestamp;
-				insert_pos++;
-			}
-			
-			length += new_commands;
+			history[length++] = entry;
 			history[length] = NULL;
 
-			// Free tmp_history commands that were not inserted
-			for (size_t i = 0; i < file_start_pos; i++) {
-				if (tmp_history[i].line) free(tmp_history[i].line);
-			}
-			free(tmp_history);
-
-			first_pos = first_pos + new_commands;
-			history_set_pos_last();
-
 			return (0);
+		}
+
+		// Añade las entradas como bash: si son más de las que caben, las primeras salen enseguida,
+		// así que no se copian, pero cuentan para la numeración
+		static void append_list(t_hist_list *list, int only_new) {
+			size_t skip = 0;
+
+			if (!hist_size) return;
+			if (!only_new && list->count > hist_size) skip = list->count - hist_size;
+			first_cmd += skip;
+
+			for (size_t i = skip; i < list->count; ++i) {
+				if (only_new && seen_has(&list->entries[i])) continue;
+				if (append_entry(&list->entries[i])) break;
+			}
+
+			history_set_pos_last();
+			added = 0;
+			begining = middle = 0;
 		}
 
 	#pragma endregion
 
 	#pragma region "Read"
 
-		// Add the entries to the history
+		// history -r: las entradas del fichero se añaden al final, como en bash
 		int history_read(const char *filename) {
-			HIST_ENTRY *tmp_history = NULL;
-			size_t tmp_length = 0;
+			if (!filename) filename = hist_file;
 
-			if (read_file(filename, &tmp_history, &tmp_length)) {
-				history_resize(1);
-				return (1);
-			}
+			shell.error = 0;
+			if (!*filename) return (1);
 
-			if (!tmp_length) { 
-				if (tmp_history) free(tmp_history);
-				history_resize(1);
-				return (0); 
-			}
+			t_hist_list list = {NULL, 0, 0};
+			if (hist_file_load(filename, &list)) return (hist_list_free(&list), 1);
 
-			if (history) history_clear();
-
-			// Adjust capacity to the required size
-			while (capacity <= tmp_length) capacity *= 2;
-			if (capacity > hist_size) capacity = hist_size;
-
-			// Load only the most recent entries
-			size_t start_idx = (tmp_length > capacity) ? tmp_length - capacity : 0;
-			for (size_t i = 0; i < start_idx; i++) {
-				if (tmp_history[i].line) {
-					free(tmp_history[i].line);
-					tmp_history[i].line = NULL;
-				}
-			}
-
-			first_cmd = start_idx + 1;
-			length = 0;
-
-			history = calloc(capacity + 1, sizeof(HIST_ENTRY *));
-
-			// Copy entries from the temporary to final history
-			for (size_t i = start_idx; i < tmp_length; i++) {
-				if (length >= hist_size) {
-					free(tmp_history[i].line);
-					continue;
-				}
-
-				history[length] = malloc(sizeof(HIST_ENTRY));
-				history[length]->line = tmp_history[i].line;
-				history[length]->length = ft_strlen(history[length]->line);
-				history[length]->timestamp = tmp_history[i].timestamp;
-				length++;
-			}
-			history[length] = NULL;
-
-			// Free the temporary history
-			free(tmp_history);
-			tmp_history = NULL;
-			tmp_length = 0;
-
-			position = (length > 0) ? length - 1 : 0;
-			first_pos = length;
-			added = 0;
+			if (!strcmp(filename, hist_file)) seen_set(filename, NULL, list.entries, list.count);
+			append_list(&list, 0);
+			hist_list_free(&list);
 
 			return (0);
 		}
 
 	#pragma endregion
 
+	#pragma region "Read New"
+
+		// history -n: las entradas que el fichero no tenía la última vez que se leyó o se escribió,
+		// que son las que han guardado otras sesiones desde entonces
+		int history_read_append(const char *filename) {
+			if (!filename) filename = hist_file;
+
+			shell.error = 0;
+			if (!*filename) return (1);
+
+			t_hist_list list = {NULL, 0, 0};
+			if (hist_file_load(filename, &list)) return (hist_list_free(&list), 1);
+
+			// Con otro fichero, lo que ya se tiene en memoria
+			if (strcmp(filename, seen_file)) {
+				HIST_ENTRY **entries = (length) ? malloc(length * sizeof(HIST_ENTRY *)) : NULL;
+				for (size_t i = 0; entries && i < length; ++i) entries[i] = history[i];
+				seen_set(filename, entries, NULL, (entries) ? length : 0);
+				free(entries);
+			}
+
+			// Las huellas antes de añadir, que se queda las líneas
+			uint64_t *hashes = hashes_of(NULL, list.entries, list.count);
+			append_list(&list, 1);
+			if (!strcmp(filename, hist_file))	seen_install(filename, hashes, list.count);
+			else								free(hashes);
+			hist_list_free(&list);
+
+			return (0);
+		}
+
+	#pragma endregion
+
+	#pragma region "Merge"
+
+		typedef struct s_ranked {
+			HIST_ENTRY	*entry;
+			size_t		position;
+		}	t_ranked;
+
+		// Agrupa las líneas iguales, la más reciente primero
+		static int compare_ranked(const void *a, const void *b) {
+			const t_ranked *first = a, *second = b;
+
+			int order = strcmp(first->entry->line, second->entry->line);
+			if (order) return (order);
+
+			return ((first->position < second->position) - (first->position > second->position));
+		}
+
+		// erasedups entre sesiones: de cada línea se queda la última
+		static size_t erase_merged_dups(HIST_ENTRY **merged, size_t count) {
+			t_ranked *ranked = malloc(count * sizeof(t_ranked));
+			if (!ranked) return (count);
+
+			for (size_t i = 0; i < count; ++i) ranked[i] = (t_ranked){merged[i], i};
+			qsort(ranked, count, sizeof(t_ranked), compare_ranked);
+			for (size_t i = 1; i < count; ++i) {
+				if (!strcmp(ranked[i].entry->line, ranked[i - 1].entry->line)) merged[ranked[i].position] = NULL;
+			}
+			free(ranked);
+
+			size_t kept = 0;
+			for (size_t i = 0; i < count; ++i) {
+				if (merged[i]) merged[kept++] = merged[i];
+			}
+
+			return (kept);
+		}
+
+		// Las entradas del fichero y las de la sesión que aún no están en él, en orden de marca de
+		// tiempo. Con el mismo segundo van antes las del fichero
+		static HIST_ENTRY **merge_entries(t_hist_list *file, size_t *count, int other_file) {
+			size_t unsaved = 0;
+			for (size_t i = 0; i < length; ++i) unsaved += !history[i]->saved;
+
+			// En otro fichero que HISTFILE no se marca lo guardado, así que lo que ya tiene no se
+			// repite. En HISTFILE no se mira: una orden repetida en el mismo segundo se perdería
+			uint64_t *in_file = (other_file && file->count) ? malloc(file->count * sizeof(uint64_t)) : NULL;
+			for (size_t i = 0; in_file && i < file->count; ++i) in_file[i] = entry_hash(&file->entries[i]);
+			if (in_file) qsort(in_file, file->count, sizeof(uint64_t), compare_hash);
+
+			HIST_ENTRY **merged = malloc((file->count + unsaved + 1) * sizeof(HIST_ENTRY *));
+			if (!merged) return (free(in_file), NULL);
+
+			size_t from_file = 0, from_memory = 0, total = 0;
+			while (1) {
+				while (from_memory < length && (history[from_memory]->saved || in_list(in_file, file->count, history[from_memory]))) from_memory++;
+				int file_left = (from_file < file->count), memory_left = (from_memory < length);
+				if (!file_left && !memory_left) break;
+
+				if (file_left && (!memory_left || file->entries[from_file].timestamp <= history[from_memory]->timestamp))
+					merged[total++] = &file->entries[from_file++];
+				else
+					merged[total++] = history[from_memory++];
+			}
+
+			free(in_file);
+			*count = total;
+			return (merged);
+		}
+
+	#pragma endregion
+
 	#pragma region "Write"
 
-		// Save the history to a file
+		// Opciones de HISTCONTROL
+		static int hist_control_has(const char *option) {
+			char control[sizeof(hist_control)];
+			strcpy(control, hist_control);
+
+			for (char *token = ft_strtok(control, ":", 30); token; token = ft_strtok(NULL, ":", 30)) {
+				if (!strcmp(token, option)) return (1);
+			}
+
+			return (0);
+		}
+
+		// Después de escribir, todo lo de la sesión está en el fichero
+		static void mark_saved() {
+			for (size_t i = 0; i < length; ++i) history[i]->saved = 1;
+		}
+
+		// history -w y la salida después de history -c o -d sin histappend: el fichero queda con
+		// lo que hay en memoria, recortado a HISTFILESIZE
+		static int write_memory(const char *filename) {
+			t_hist_lock lock;
+			if (hist_file_lock(filename, &lock, NULL)) return (1);
+
+			size_t start = (length > hist_filesize) ? length - hist_filesize : 0;
+			int failed = hist_file_store(&lock, (history) ? history + start : NULL, length - start);
+			hist_file_unlock(&lock);
+			if (failed) return (1);
+
+			if (!strcmp(filename, hist_file)) {
+				mark_saved();
+				seen_set(filename, (history) ? history + start : NULL, NULL, length - start);
+				rewritten = 0;
+			}
+
+			return (0);
+		}
+
+		// history -a y la salida: lo que el fichero tenga ahora, de esta y de otras sesiones, más lo
+		// nuevo de esta, ordenado por marca de tiempo y recortado a HISTFILESIZE por lo más antiguo.
+		// Así ninguna sesión pierde lo que otra ha guardado entretanto
+		static int write_merged(const char *filename) {
+			t_hist_lock lock;
+			t_hist_list file = {NULL, 0, 0};
+			if (hist_file_lock(filename, &lock, &file)) return (hist_list_free(&file), 1);
+
+			size_t count = 0;
+			HIST_ENTRY **merged = merge_entries(&file, &count, strcmp(filename, hist_file) != 0);
+			if (!merged) return (hist_file_unlock(&lock), hist_list_free(&file), 1);
+
+			size_t total = count;
+			if (hist_control_has("erasedups")) count = erase_merged_dups(merged, count);
+			size_t start = (count > hist_filesize) ? count - hist_filesize : 0;
+
+			// Si no cambia nada, el fichero se deja como está
+			int failed = 0;
+			if (total != file.count || start || count != total) failed = hist_file_store(&lock, merged + start, count - start);
+			hist_file_unlock(&lock);
+
+			if (!failed && !strcmp(filename, hist_file)) {
+				mark_saved();
+				seen_set(filename, merged + start, NULL, count - start);
+			}
+			free(merged);
+			hist_list_free(&file);
+
+			return (failed);
+		}
+
+		// Guarda el historial: append 1 es history -a, 0 history -w y -1 la salida del shell
 		int history_write(const char *filename, int append) {
 			if (!filename) filename = hist_file;
 
 			shell.error = 0;
-			if (!access(filename, F_OK) && access(filename, W_OK)) return (shell.error = E_HIS_WRITABLE, 1);
+			if (!*filename) return (1);
 
-			int fd;
-			if (append == -1) append = shell.options.histappend;
-			if (append)	fd = open(filename, O_CREAT | O_WRONLY | O_APPEND, 0664);
-			else		fd = open(filename, O_CREAT | O_TRUNC  | O_WRONLY, 0664);
-			if (fd < 0) return (shell.error = E_HIS_WRITABLE, 1);
+			// Al salir se mezcla, salvo que la lista se haya editado (history -c o -d) sin histappend:
+			// entonces el fichero queda como la lista, como en bash
+			if (append == -1) append = !(rewritten && !shell.options.histappend);
 
-			if (!history || !hist_filesize || !length) {
-				close(fd);
-				return (0);
-			}
+			if (append) return (write_merged(filename));
+			return (write_memory(filename));
+		}
 
-			size_t i = (length > hist_filesize) ? length - hist_filesize : 0;
-			if (append) i = first_pos;
+	#pragma endregion
 
-			for (; i < length; ++i) {
-				if (history[i] && history[i]->line) {
-					char timestamp_str[32];
-					char length_str[32];
+	#pragma region "Free"
 
-					// Timestamp
-					if (history[i]->timestamp > 0) {
-						snprintf(timestamp_str, sizeof(timestamp_str), "%ld", (long)history[i]->timestamp);
-						write(fd, timestamp_str, ft_strlen(timestamp_str));
-						write(fd, "\x1F", 1);
-					}
-
-					// Length
-					size_t cmd_len = ft_strlen(history[i]->line);
-					snprintf(length_str, sizeof(length_str), "%zu", cmd_len);
-					write(fd, length_str, ft_strlen(length_str));
-					write(fd, "\x1F", 1);
-
-					// Command
-					write(fd, history[i]->line, cmd_len);
-					write(fd, "\n", 1);
-				}
-			}
-
-			close(fd);
-			
-			first_pos = length;
-			
-			return (0);
+		void history_file_clear() {
+			free(seen);
+			seen = NULL;
+			seen_count = 0;
+			seen_file[0] = '\0';
 		}
 
 	#pragma endregion
@@ -679,12 +641,12 @@
 				memmove(&history[0], &history[1], length * sizeof(HIST_ENTRY *));
 
 				first_cmd++;
-				if (first_pos) first_pos--;
 			}
 
 			history[length] = malloc(sizeof(HIST_ENTRY));
 			history[length]->line = ft_strdup(line);
 			history[length]->length = ft_strlen(line);
+			history[length]->saved = 0;
 			history[length++]->timestamp = time(NULL);
 			history[length] = NULL;
 			history_set_pos_last();
@@ -714,7 +676,6 @@
 				memmove(&history[pos], &history[pos + 1], (length - pos) * sizeof(HIST_ENTRY *));
 			}		
 
-			if (pos < first_pos) first_pos--;
 			if (length && position >= length) { history_set_pos_last(); added = 0; }
 		}
 
@@ -736,9 +697,7 @@
 				memmove(&history[start], &history[end + 1], (length - end - 1) * sizeof(HIST_ENTRY *));
 			}
 			length -= range_size;
-
-			if		(first_pos > end)		first_pos -= range_size;
-			else if (first_pos >= start)	first_pos = start;
+			rewritten = 1;
 
 			if (length && position >= length) { history_set_pos_last(); added = 0; }
 			if (position == length) added = 0;
@@ -762,6 +721,7 @@
 			}
 
 			history_remove_position(pos);
+			rewritten = 1;
 			return (0);
 		}
 
@@ -788,6 +748,13 @@
 
 			history_set_pos_last();
 			history_remove_current(remove_event);
+			added = 0;
+		}
+
+		// La última entrada deja de ser la línea de la orden en curso: lo que añade history -s no lo
+		// borra otro history -s de la misma orden
+		void history_keep_last() {
+			added = 0;
 		}
 
 	#pragma endregion
@@ -795,6 +762,12 @@
 #pragma endregion
 
 #pragma region "Clear"
+
+	// history -c: sin histappend, al salir el fichero quedará vacío, como en bash
+	void history_forget() {
+		history_clear();
+		rewritten = 1;
+	}
 
 	// Clear all entries
 	void history_clear() {
@@ -813,7 +786,7 @@
 
 		capacity = 10;
 		first_cmd = 1;
-		position = first_pos = length = 0;
+		position = length = 0;
 	}
 
 #pragma endregion
@@ -1025,6 +998,19 @@
 
 	#pragma endregion
 
+		// La marca de tiempo con HISTTIMEFORMAT; una entrada sin marca da ??, como en bash
+		static void print_timestamp(const HIST_ENTRY *entry) {
+			if (hist_timeformat[0] == '\0') return;
+
+			char		time_buffer[128];
+			struct tm	*tm_info = (entry->timestamp) ? localtime(&entry->timestamp) : NULL;
+			if (!tm_info) {
+				print(STDOUT_FILENO, "??", P_JOIN);
+				return;
+			}
+			if (strftime(time_buffer, sizeof(time_buffer), hist_timeformat, tm_info) > 0) print(STDOUT_FILENO, time_buffer, P_JOIN);
+		}
+
 		int history_print_range(size_t start, size_t end, int reverse, int hide_pos) {
 			if (!history || !length) return (1);
 			if (start >= length) start = length - 1;
@@ -1043,13 +1029,7 @@
 						print(STDOUT_FILENO, "  ", P_JOIN);
 					}
 
-					if (hist_timeformat[0] != '\0') {
-						char time_buffer[128];
-						struct tm *tm_info = localtime(&history[i]->timestamp);
-						if (tm_info && strftime(time_buffer, sizeof(time_buffer), hist_timeformat, tm_info) > 0) {
-							print(STDOUT_FILENO, time_buffer, P_JOIN);
-						}
-					}
+					print_timestamp(history[i]);
 
 					print(STDOUT_FILENO, history[i]->line, P_JOIN);
 					print(STDOUT_FILENO, "\n", P_JOIN);
@@ -1065,13 +1045,7 @@
 						print(STDOUT_FILENO, "  ", P_JOIN);
 					}
 
-					if (hist_timeformat[0] != '\0') {
-						char time_buffer[128];
-						struct tm *tm_info = localtime(&history[idx]->timestamp);
-						if (tm_info && strftime(time_buffer, sizeof(time_buffer), hist_timeformat, tm_info) > 0) {
-							print(STDOUT_FILENO, time_buffer, P_JOIN);
-						}
-					}
+					print_timestamp(history[idx]);
 
 					print(STDOUT_FILENO, history[idx]->line, P_JOIN);
 					print(STDOUT_FILENO, "\n", P_JOIN);
@@ -1101,13 +1075,7 @@
 					print(STDOUT_FILENO, "  ", P_JOIN);
 				}
 
-				if (hist_timeformat[0] != '\0') {
-					char time_buffer[128];
-					struct tm *tm_info = localtime(&history[i]->timestamp);
-					if (tm_info && strftime(time_buffer, sizeof(time_buffer), hist_timeformat, tm_info) > 0) {
-						print(STDOUT_FILENO, time_buffer, P_JOIN);
-					}
-				}
+				print_timestamp(history[i]);
 
 				print(STDOUT_FILENO, history[i]->line, P_JOIN);
 				print(STDOUT_FILENO, "\n", P_JOIN);

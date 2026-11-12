@@ -2,6 +2,8 @@
 
 #pragma region "Includes"
 
+	#include <limits.h>
+	#include <sys/types.h>
 	#include <time.h>
 
 #pragma endregion
@@ -23,7 +25,23 @@
 			char	*line;
 			time_t	timestamp;
 			size_t	length;
+			int		saved;			// ya está en el fichero: al salir o con history -a no se escribe otra vez
 		} HIST_ENTRY;
+
+		// Entradas leídas de un fichero
+		typedef struct s_hist_list {
+			HIST_ENTRY	*entries;
+			size_t		count;
+			size_t		capacity;
+		}	t_hist_list;
+
+		// El fichero bloqueado mientras se mezcla y se escribe
+		typedef struct s_hist_lock {
+			int		fd;
+			int		regular;		// fichero normal: se bloquea, se lee y se reemplaza con rename
+			mode_t	mode;			// permisos que conserva el reemplazo
+			char	path[PATH_MAX];
+		}	t_hist_lock;
 
 	#pragma endregion
 
@@ -40,11 +58,19 @@
 	size_t		history_size_get(int type);
 	void		history_size_set(size_t value, int type);
 	void		history_size_unset(int type);
+	//	----------- FILE -----------
+	int			hist_list_push(t_hist_list *list, char *line, time_t timestamp);
+	void		hist_list_free(t_hist_list *list);
+	int			hist_file_load(const char *path, t_hist_list *list);
+	int			hist_file_lock(const char *path, t_hist_lock *lock, t_hist_list *list);
+	void		hist_file_unlock(t_hist_lock *lock);
+	int			hist_file_store(t_hist_lock *lock, HIST_ENTRY *const *entries, size_t count);
 	//	---------- LOCAL -----------
 	void		history_file_set(const char *filename);
 	int			history_read_append(const char *filename);
 	int			history_read(const char *filename);
 	int			history_write(const char *filename, int append);
+	void		history_file_clear();
 	//	----------- ADD ------------
 	void		history_hist_control_set(const char *value);
 	void		history_hist_ignore_set(const char *value);
@@ -55,8 +81,10 @@
 	int			history_remove_offset(int offset);
 	void		history_remove_current(int remove_event);
 	void		history_remove_last_if_added(int remove_event);
+	void		history_keep_last();
 	//	---------- CLEAR -----------
 	void		history_clear();
+	void		history_forget();
 		//	---------- GET -------------
 	HIST_ENTRY	*history_entry_position(size_t pos);
 	HIST_ENTRY	*history_entry_offset(int offset);

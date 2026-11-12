@@ -93,11 +93,21 @@ sigue 1
 
 **42sh:** los caracteres no ASCII cuentan como letras, así que `añó` es una sola palabra y `cw` la cambia entera: `XX`. Los movimientos y los operadores avanzan por caracteres, no por bytes.
 
-## Previstas
+## Historial con varias sesiones abiertas
 
-Están en el plan de trabajo. Se describirán aquí al hacerlas:
+**bash:** sin `histappend`, cada sesión que sale reescribe el fichero con su propia lista, y se pierde lo que hubieran guardado las demás. Con `histappend` añade al final, pero cuenta las líneas del fichero para saber qué es nuevo: si otra sesión lo ha recortado o escrito entretanto, `history -a` repite entradas y `history -n` se salta otras. Escribe sin bloqueo, así que dos sesiones que salen a la vez pueden intercalar o perder líneas, y una orden de varias líneas sin marcas de tiempo vuelve partida en varias.
 
-- **Historial con varias sesiones abiertas.** bash pierde o intercala entradas cuando varias sesiones escriben el mismo fichero. 42sh escribirá con bloqueo y reemplazo atómico, y mezclará las entradas de todas las sesiones por orden de marca de tiempo.
+**42sh:** el fichero se escribe bajo `flock` y se reemplaza de forma atómica (un temporal en el mismo directorio y `rename`), así que un corte o un disco lleno dejan el fichero de antes. Al salir y con `history -a`, lo nuevo de la sesión se mezcla con lo que el fichero tenga en ese momento, ordenado por marca de tiempo, y el recorte a `HISTFILESIZE` quita lo más antiguo de todas las sesiones; con `erasedups` se quitan los duplicados de todas. `history -n` trae justo las entradas que el fichero no tenía la última vez que se leyó o escribió. Cada entrada guarda su longitud, así que las de varias líneas vuelven enteras. También lee el formato de bash (`#marca` y una orden por línea).
+
+```
+$ 42sh                  # dos sesiones a la vez
+42sh> echo a1           # sesión 1
+42sh> echo b1           # sesión 2
+42sh> history -a        # sesión 1
+42sh> history -n        # sesión 2: trae echo a1 y history -a
+```
+
+Al salir de las dos, el fichero tiene las órdenes de ambas, cada una una sola vez. Como en bash, tras `history -c` o `history -d` y sin `histappend`, el fichero queda al salir como la lista.
 
 ## Redirigir al descriptor del script
 
