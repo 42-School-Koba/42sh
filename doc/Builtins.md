@@ -6,6 +6,9 @@
 - `banner` - displays 42sh banner
 - `welcome` - displays 42sh welcome message
 - `builtin` - executes builtin ignoring functions with same name
+- `compgen` - generates completions like `complete` would for a word
+- `complete` - specifies how the arguments of a command are completed
+- `compopt` - changes the options of a completion specification
 - `declare` - declares variables with attributes
 - `typeset` - declares variables with attributes (alias of `declare`)
 - `dirs` - shows directory stack

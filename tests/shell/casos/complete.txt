@@ -1,0 +1,28 @@
+complete y compopt comparados con bash: la tabla de especificaciones, su listado en el orden de
+bash (512 cubos de su tabla hash), -p, -r, -D, -E, -I y los errores. Lo que hace el Tab con
+ellas está en el arnés del editor.
+
+@ salida: complete guarda y lista como bash
+complete -F _f -o nospace -o filenames git ls; complete -W "a b" -P "<" -S ">" -X "!x" -G "*.c" -C "cmd x" -A user -a -d -f cmd2
+complete -D -F _def; complete -E -W "e"; complete -I -c; complete; echo ---
+complete -W "it's" a; complete -p a; complete -C "x" -F f -o default -A function -A signal -v b; complete -p b
+complete -F f -- -x; complete -p -- -x; complete -W "q r s" "a b"; complete -p "a b"
+
+@ salida: el orden del listado
+for w in a b c d e f g h; do complete -W x $w; done; complete -p | tr "\n" " "; echo
+complete -r; complete -E -W e; complete -W x git; complete -W x zz; complete -D -W d; complete
+
+@ salida: -p y -r con nombres que no existen
+complete -W x git ls; complete -p git nope; echo rc=$?; complete -r ls; complete -r nada; echo rc=$?
+complete -r; complete -p; echo rc=$?
+
+@ salida: -D, -E e -I sustituyen a los nombres
+complete -D -E -F f foo; complete; echo ---; complete -I -W x bar; complete -p -I; complete -r -D; complete
+
+@ salida: compopt
+complete -F _f -o filenames -o nospace git; compopt git; compopt -o nosort +o nospace git; compopt git
+compopt -D; echo rc=$?; compopt; echo rc=$?; complete -W y foo; compopt -o nospace foo bar; echo rc=$?; complete -p foo
+
+@ salida: errores
+compopt -o nope git; echo rc=$?; complete -o bad x; echo rc=$?; complete -A nope y; echo rc=$?
+complete -F; echo rc=$?; complete -W x; echo rc=$?

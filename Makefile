@@ -137,6 +137,7 @@ SRCS	=	main.c											\
 			builtins/42sh/enable.c							\
 			builtins/42sh/help.c							\
 			builtins/42sh/compgen.c							\
+			builtins/42sh/complete.c						\
 			builtins/42sh/history.c							\
 			builtins/42sh/let.c								\
 			builtins/42sh/local.c							\

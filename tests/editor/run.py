@@ -471,6 +471,81 @@ def test_completar_con_comillas(home):
 	return True, ""
 
 
+def test_completar_programable(home):
+	"""complete como bash: -F con COMPREPLY, -W, -o nospace y filenames, -D, -E y compopt dentro de
+	la función. Una orden sin especificación se completa como siempre."""
+	base = make_files(home)
+	setup = [
+		f"cd {base}",
+		'f() { COMPREPLY=($(compgen -W "uno dos tres" -- "$2")); }',
+		"complete -F f cmd",
+		"complete -W 'alfa beta' -o nospace x2",
+		"h() { COMPREPLY=(subdir); }",
+		"complete -o filenames -F h x3",
+		"k() { compopt -o nospace; COMPREPLY=(kk); }",
+		"complete -F k x4",
+	]
+	checks = [
+		("cmd d\t", "cmd dos"),
+		("cmd t\t", "cmd tres"),
+		("x2 al\t", "x2 alfa"),
+		("x3 \t", "x3 subdir/"),
+		("x4 \t", "x4 kk"),
+		("ls fil\t", "ls file\\ one.txt"),
+	]
+	for keys, expected in checks:
+		prompt, _, line = completion_line(home, setup, keys)
+		if line != prompt + expected:
+			return False, f"{keys!r}: la línea queda {line!r}, se esperaba {expected!r}"
+	prompt, _, line = completion_line(home, setup + ["complete -D -W defecto", "complete -E -W vacio"], "otro d\t")
+	if line != prompt + "otro defecto":
+		return False, f"-D: la línea queda {line!r}"
+	prompt, _, line = completion_line(home, setup + ["complete -E -W vacio"], "\t")
+	if line != prompt + "vacio":
+		return False, f"-E: la línea queda {line!r}"
+	# Una función de -D que carga la especificación y devuelve 124, como bash-completion
+	loader = setup + ["_carga() { complete -W cargado \"$1\"; return 124; }", "complete -D -F _carga"]
+	prompt, _, line = completion_line(home, loader, "nueva c\t")
+	if line != prompt + "nueva cargado":
+		return False, f"124: la línea queda {line!r}"
+	prompt, lines, line = completion_line(home, setup, "cmd \t\t")
+	if not any("dos" in row and "tres" in row and "uno" in row for row in lines):
+		return False, f"listado: {[row for row in lines if row]}"
+	return True, ""
+
+
+def test_completar_variables_comp(home):
+	"""La función de -F recibe la orden, la palabra y la anterior, y COMP_WORDS, COMP_CWORD,
+	COMP_LINE y COMP_POINT de la orden del cursor, como bash; al acabar ya no existen."""
+	out = os.path.join(home, "comp.txt")
+	setup = [
+		f'g() {{ echo "${{#COMP_WORDS[@]}}|$COMP_CWORD|${{COMP_WORDS[*]}}|$COMP_LINE|$COMP_POINT|$COMP_TYPE|$COMP_KEY|$1|$2|$3" > {out}; }}',
+		"complete -F g cmd2",
+	]
+	completion_line(home, setup, "echo x; cmd2 a=b c\t")
+	with open(out) as result:
+		got = result.read().strip()
+	if got != "5|4|cmd2 a = b c|cmd2 a=b c|10|9|9|cmd2|c|b":
+		return False, f"variables: {got!r}"
+	# Lo que da bash en el mismo terminal
+	checks = [
+		('cmd2 "uno dos" \t', '3|2|cmd2 "uno dos" |cmd2 "uno dos" |15|9|9|cmd2||"uno dos"'),
+		("  cmd2 x\t", "2|1|cmd2 x|cmd2 x|6|9|9|cmd2|x|cmd2"),
+		("cmd2 'a b\t", "2|1|cmd2 'a b|cmd2 'a b|9|9|9|cmd2|a b|cmd2"),
+		("cmd2 a\\ b\t", "2|1|cmd2 a\\ b|cmd2 a\\ b|9|9|9|cmd2|a\\ b|cmd2"),
+		("(cmd2 z\t", "2|1|cmd2 z|cmd2 z|6|9|9|cmd2|z|cmd2"),
+		("cmd2 p | cmd2 q\t", "2|1|cmd2 q|cmd2 q|6|9|9|cmd2|q|cmd2"),
+	]
+	for keys, expected in checks:
+		os.remove(out)
+		completion_line(home, setup, keys)
+		with open(out) as result:
+			got = result.read().strip()
+		if got != expected:
+			return False, f"{keys!r}: {got!r}, se esperaba {expected!r}"
+	return True, ""
+
+
 def test_completar_comodines(home):
 	"""Una palabra con comodines se completa como en bash: con una ruta la sustituye entera y con
 	varias el segundo Tab las lista. Con comillas no se completa, y no se añade un espacio si ya hay uno."""

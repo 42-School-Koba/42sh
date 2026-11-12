@@ -96,6 +96,16 @@
 			const char		*builtin;		// compgen, que avisa de que -F y -C no van como en el Tab
 		} t_comp_line;
 
+		// La orden del cursor partida en palabras, para COMP_WORDS
+		typedef struct s_comp_words {
+			char			**words;
+			int				count;
+			int				cword;			// la palabra del cursor (COMP_CWORD)
+			size_t			start;			// la orden en la línea
+			size_t			end;
+			size_t			word_start;		// dónde empieza la palabra del cursor
+		} t_comp_words;
+
 		// La palabra que se completa. Se sustituye el buffer desde start hasta el cursor
 		typedef struct s_completion {
 			t_complete_kind	kind;
@@ -108,6 +118,8 @@
 			int				word_start;		// start es el principio de la palabra
 			char			*glob;			// la palabra como patrón, si tiene comodines sin comillas
 			size_t			glob_start;		// dónde empieza esa palabra
+			int				raw;			// autocompletado programable sin -o filenames: tal cual
+			int				nospace;		// -o nospace: sin espacio detrás de la única opción
 		} t_completion;
 
 		typedef struct s_match {
@@ -135,10 +147,31 @@
 	void	matches_collect(const t_completion *completion, t_matches *matches);
 	void	matches_free(t_matches *matches);
 	void	matches_append(t_matches *matches, const char *name, int directory);
+	void	matches_sort(t_matches *matches);
 	void	matches_action(t_matches *matches, t_comp_action action, const char *word);
 	void	matches_paths(t_matches *matches, const char *word, int directories);
 
-	// Autocompletado programable
+	// Autocompletado programable. -D, -E e -I se guardan con los nombres de bash
+	#define COMPSPEC_DEFAULT	"_DefaultCmD_"
+	#define COMPSPEC_EMPTY		"_EmptycmD_"
+	#define COMPSPEC_INITIAL	"_InitialWorD_"
+
+	t_compspec	*compspec_find(const char *name);
+	int		compspec_set(const char *name, const t_compspec *spec);
+	int		compspec_remove(const char *name);
+	void	compspec_clear(void);
+	const char	**compspec_names(size_t *count);
+	unsigned int	*compspec_current_options(void);
+	void	compspec_set_current_options(unsigned int *options);
+	int		compspec_retry(void);
+	char	*compspec_print(const char *name, const t_compspec *spec);
+	char	*compspec_print_options(const char *name, unsigned int options);
+	int		compspec_copy(t_compspec *target, const t_compspec *source);
+	int		compline_split(const char *line, size_t cursor, t_comp_words *words);
+	void	compline_free(t_comp_words *words);
+	char	*compline_dequote(const char *text, size_t len);
+	void	compline_bind(const char *line, size_t cursor, const t_comp_words *words, int type);
+	void	compline_unbind(void);
 	int		compspec_action(const char *name, unsigned int *action);
 	int		compspec_option(const char *name, unsigned int *option);
 	const char	*compspec_option_name(size_t index, unsigned int *option);

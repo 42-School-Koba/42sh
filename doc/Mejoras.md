@@ -172,3 +172,13 @@ $ 42sh -c 'export RANDOM; env | grep RANDOM; env | grep RANDOM'
 RANDOM=8121
 RANDOM=30473
 ```
+
+## Ausencias
+
+Lo que bash tiene y 42sh no, a propósito.
+
+### `bind`
+
+**bash:** `bind` cambia los atajos de readline y lee `~/.inputrc`.
+
+**42sh:** el editor de línea es propio y sus teclas están fijas en el código de cada modo (emacs, vi y tonto), sin mapas de teclas que se puedan cambiar; hacerlos sería reescribir la entrada de los tres modos. Por eso no hay `bind`, ni la acción `binding` de `compgen` y `complete`, que no genera nada. Las opciones del editor que sí se pueden cambiar están en `set -o` (ver *Opciones propias del editor*).

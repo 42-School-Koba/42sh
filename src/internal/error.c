@@ -2,6 +2,7 @@
 
 	#include "terminal/terminal.h"
 	#include "terminal/readinput/history.h"
+	#include "terminal/readinput/completion.h"
 	#include "terminal/readinput/prompt.h"
 	#include "terminal/readinput/readinput.h"
 	#include "parser/parser.h"
@@ -184,6 +185,7 @@
 		traps_clear();
 		history_clear();
 		history_file_clear();
+		compspec_clear();
 		alias_clear();
 		builtin_clear();
 		hash_clear();

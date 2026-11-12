@@ -1,6 +1,8 @@
 #pragma region "Includes"
 
+	#include "expansion/expansion.h"
 	#include "expansion/pattern.h"
+	#include "internal/cleanup.h"
 	#include "terminal/terminal.h"
 	#include "terminal/readinput/completion.h"
 	#include "terminal/readinput/display.h"
@@ -113,6 +115,13 @@
 		static char *replacement(const t_completion *completion, const char *name, size_t len, int unique, int directory) {
 			t_text out = {0};
 
+			// Autocompletado programable sin -o filenames: tal cual, con un espacio salvo -o nospace
+			if (completion->raw) {
+				text_append(&out, name, len);
+				if (unique && !completion->nospace) text_append_char(&out, ' ');
+				return (text_take(&out));
+			}
+
 			if (!quoted_kind(completion->kind)) {
 				text_append(&out, name, len);
 				if (unique && completion->kind == COMPLETE_BRACE)	text_append_char(&out, '}');
@@ -123,6 +132,9 @@
 
 			t_quote quote = append_quoted(&out, completion, name, len);
 			if (unique && directory) text_append_char(&out, '/');
+			else if (unique && completion->nospace) {
+				if (quote != QUOTE_NONE) text_append_char(&out, quote_char(quote));
+			}
 			else if (unique) {
 				if (quote != QUOTE_NONE) text_append_char(&out, quote_char(quote));
 				text_append_char(&out, ' ');
@@ -371,7 +383,215 @@
 
 #pragma endregion
 
+#pragma region "Programmable"
+
+	static void finish_completion(const t_completion *completion, t_matches *matches, int repeated);
+
+	#pragma region "Find"
+
+		// La especificación de la palabra del cursor, como programmable_completions de bash: en
+		// la primera palabra, -E si la orden está vacía o -I; en las demás, la de la orden, la de
+		// su nombre sin directorio o -D. Sin ninguna, el autocompletado de siempre
+		static const t_compspec *find_compspec(const t_comp_words *words, char **command) {
+			*command = NULL;
+			if (!words->cword) {
+				int empty = (words->count == 1 && !words->words[0][0]);
+				if (empty && compspec_find(COMPSPEC_EMPTY))	return (compspec_find(COMPSPEC_EMPTY));
+				if (!empty)									return (compspec_find(COMPSPEC_INITIAL));
+				return (NULL);
+			}
+
+			*command = compline_dequote(words->words[0], strlen(words->words[0]));
+			if (!*command) return (NULL);
+
+			const t_compspec *spec = compspec_find(*command);
+			const char *slash = strrchr(*command, '/');
+			if (!spec && slash) spec = compspec_find(slash + 1);
+			if (!spec) spec = compspec_find(COMPSPEC_DEFAULT);
+
+			return (spec);
+		}
+
+	#pragma endregion
+
+	#pragma region "Matches"
+
+		// Las opciones generadas como lista del Tab. Con -o filenames se marcan los directorios;
+		// sin -o nosort se ordenan y se quitan las repetidas, como readline
+		static void to_matches(char **names, size_t count, unsigned int options, t_matches *matches) {
+			memset(matches, 0, sizeof(*matches));
+			for (size_t i = 0; i < count; ++i) {
+				struct stat	info;
+				int			directory = ((options & COPT_FILENAMES) && !stat(names[i], &info) && S_ISDIR(info.st_mode));
+				matches_append(matches, names[i], directory);
+			}
+			if (!(options & COPT_NOSORT)) matches_sort(matches);
+		}
+
+	#pragma endregion
+
+	#pragma region "Release"
+
+		// La función de -F y las órdenes de -W y -C pueden crear hijos que terminan mientras se
+		// genera: lo que vive en el heap va a la pila de limpieza
+		static void release_spec(void *data) {
+			compspec_free(data);
+		}
+
+		static void release_words(void *data) {
+			compline_free(data);
+		}
+
+		// La línea que se edita y su prompt: un hijo que termina mientras se completa los libera
+		static void release_line(void *data) {
+			(void)data;
+			free(buffer.value);
+			buffer.value = NULL;
+			free(term_prompt);
+			term_prompt = NULL;
+		}
+
+	#pragma endregion
+
+	#pragma region "Generate"
+
+		// Genera las opciones de la especificación con COMP_* puestas, como gen_compspec_completions
+		// de bash. Devuelve las opciones -o, que la función puede cambiar con compopt
+		static unsigned int generate(const t_compspec *found, const t_comp_words *words, const char *command, const char *word, int repeated, t_matches *matches) {
+			t_compspec spec;
+			memset(matches, 0, sizeof(*matches));
+			if (compspec_copy(&spec, found)) return (0);
+
+			// La función puede cambiar la tabla: se usa una copia
+			unsigned int	options = spec.options;
+			const char		*previous = (words->cword > 0) ? words->words[words->cword - 1] : "";
+			t_comp_line		line = {command, word, previous, NULL};
+			size_t			count = 0;
+
+			t_cleanup cleanup;
+			cleanup_push(&cleanup, release_spec, &spec);
+			compline_bind(buffer.value, buffer.position, words, (repeated) ? '?' : '\t');
+			compspec_set_current_options(&options);
+			char **names = compspec_generate(&spec, &line, &count);
+			compspec_set_current_options(NULL);
+			compline_unbind();
+			cleanup_pop(&cleanup);
+
+			// Sin ninguna, -o default completa ficheros
+			if (!count && (options & COPT_DEFAULT)) {
+				t_compspec fallback = {0};
+				fallback.actions = CA_FILE;
+				names = compspec_generate(&fallback, &line, &count);
+				options |= COPT_FILENAMES;
+			}
+			to_matches(names, count, options, matches);
+			array_free(names);
+			compspec_free(&spec);
+
+			return (options);
+		}
+
+	#pragma endregion
+
+	#pragma region "Complete"
+
+		// El Tab con una especificación de complete. Devuelve 0 si no hay ninguna que aplicar, o si
+		// no sale nada y -o bashdefault pide el autocompletado de siempre
+		static int programmable_complete(int repeated) {
+			t_comp_words words;
+			if (compline_split(buffer.value, buffer.position, &words)) return (0);
+
+			char				*command = NULL;
+			const t_compspec	*found = find_compspec(&words, &command);
+			if (!found) {
+				free(command);
+				compline_free(&words);
+				return (0);
+			}
+
+			// La palabra es el texto tal cual sin la comilla de apertura, como el de readline
+			size_t	word_start = words.word_start;
+			size_t	text_start = word_start;
+			if (buffer.value[text_start] == '\'' || buffer.value[text_start] == '"') text_start++;
+			if (text_start > buffer.position) text_start = buffer.position;
+			char		*text = ft_strndup(buffer.value + text_start, buffer.position - text_start);
+			char		*word = compline_dequote(buffer.value + word_start, buffer.position - word_start);
+			t_matches	matches;
+			t_cleanup	line_cleanup, words_cleanup, command_cleanup, text_cleanup, word_cleanup;
+			cleanup_push(&line_cleanup, release_line, NULL);
+			cleanup_push(&words_cleanup, release_words, &words);
+			cleanup_push(&command_cleanup, release_string, &command);
+			cleanup_push(&text_cleanup, release_string, &text);
+			cleanup_push(&word_cleanup, release_string, &word);
+			// Una función que devuelve 124 ha cargado otra especificación: se busca y se genera de
+			// nuevo, como en bash, hasta 32 veces
+			unsigned int options = generate(found, &words, (command) ? command : "", (text) ? text : "", repeated, &matches);
+			for (int retries = 0; compspec_retry() && retries < 32; ++retries) {
+				free(command);
+				command = NULL;
+				matches_free(&matches);
+				if (!(found = find_compspec(&words, &command))) break;
+				options = generate(found, &words, (command) ? command : "", (text) ? text : "", repeated, &matches);
+			}
+			cleanup_pop(&word_cleanup);
+			cleanup_pop(&text_cleanup);
+			cleanup_pop(&command_cleanup);
+			cleanup_pop(&words_cleanup);
+			cleanup_pop(&line_cleanup);
+			free(command);
+			free(text);
+			compline_free(&words);
+
+			if (!matches.count && (options & COPT_BASHDEFAULT)) {
+				free(word);
+				return (0);
+			}
+
+			t_completion completion = {0};
+			completion.kind = COMPLETE_FILE;
+			completion.start = word_start;
+			completion.prefix = word;
+			completion.word_start = 1;
+			completion.raw = !(options & COPT_FILENAMES) || (options & COPT_NOQUOTE);
+			completion.nospace = ((options & COPT_NOSPACE) != 0);
+			if (buffer.value[word_start] == '\'' || buffer.value[word_start] == '"') {
+				completion.start_quote = (buffer.value[word_start] == '\'') ? QUOTE_SINGLE : QUOTE_DOUBLE;
+				completion.start = word_start + 1;
+			}
+
+			finish_completion(&completion, &matches, repeated);
+			matches_free(&matches);
+			completion_free(&completion);
+
+			return (1);
+		}
+
+	#pragma endregion
+
+#pragma endregion
+
 #pragma region "AutoComplete"							("Tab")
+
+	// Con las opciones ya generadas: una se pone entera; con varias, lo que tienen en común, y
+	// si eso no añade nada, el segundo Tab las lista
+	static void finish_completion(const t_completion *completion, t_matches *matches, int repeated) {
+		if (!matches->count) {
+			display_beep();
+			forget_tab();
+		}
+		else if (matches->count == 1) {
+			const t_match *match = &matches->items[0];
+			insert_match(completion, match->name, strlen(match->name), 1, match->directory);
+			forget_tab();
+		}
+		else {
+			size_t common = common_prefix(matches);
+			if (common > strlen(completion->prefix))	insert_match(completion, matches->items[0].name, common, 0, 0);
+			else if (repeated)							show_matches(matches);
+			else										display_beep();
+			remember_tab();
+		}
+	}
 
 	void autocomplete(void) {
 		t_completion	completion;
@@ -379,6 +599,8 @@
 
 		if (!buffer.value) return;
 		int repeated = repeated_tab();
+
+		if (programmable_complete(repeated)) return;
 
 		if (!completion_context(buffer.value, buffer.position, &completion)) {
 			display_beep();
@@ -391,24 +613,7 @@
 			return;
 		}
 		matches_collect(&completion, &matches);
-
-		if (!matches.count) {
-			display_beep();
-			forget_tab();
-		}
-		else if (matches.count == 1) {
-			const t_match *match = &matches.items[0];
-			insert_match(&completion, match->name, strlen(match->name), 1, match->directory);
-			forget_tab();
-		}
-		else {
-			size_t common = common_prefix(&matches);
-			if (common > strlen(completion.prefix))	insert_match(&completion, matches.items[0].name, common, 0, 0);
-			else if (repeated)						show_matches(&matches);
-			else									display_beep();
-			remember_tab();
-		}
-
+		finish_completion(&completion, &matches, repeated);
 		matches_free(&matches);
 		completion_free(&completion);
 	}

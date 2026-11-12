@@ -584,6 +584,10 @@
 			matches_add(matches, name, directory);
 		}
 
+		void matches_sort(t_matches *matches) {
+			matches_finish(matches);
+		}
+
 		void matches_action(t_matches *matches, t_comp_action action, const char *word) {
 			switch (action) {
 				case CA_ALIAS:		add_aliases_sorted(matches, word);						break;

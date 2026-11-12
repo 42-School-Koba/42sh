@@ -80,6 +80,10 @@
 	int			bt_builtin_help(int format, int no_print);
 	int			bt_compgen(int argc, char **argv);
 	int			bt_compgen_help(int format, int no_print);
+	int			bt_complete(int argc, char **argv);
+	int			bt_complete_help(int format, int no_print);
+	int			bt_compopt(int argc, char **argv);
+	int			bt_compopt_help(int format, int no_print);
 	int			bt_declare(int argc, char **argv);
 	int			declare_names(t_parse_result *result, const char *builtin, int local);
 	int			declare_name(const char *arg, int set, int unset, int local, const char *builtin);
