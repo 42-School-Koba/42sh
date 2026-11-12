@@ -75,6 +75,7 @@ SRCS	=	main.c											\
 			terminal/readinput/common/keys.c				\
 			terminal/readinput/common/prompt.c				\
 			terminal/readinput/common/termcaps.c			\
+			terminal/readinput/common/terminfo.c			\
 			terminal/readinput/common/undo.c				\
 			terminal/readinput/completion/candidates.c		\
 			terminal/readinput/completion/complete.c			\
@@ -214,7 +215,7 @@ _compile: $(OBJS)
 
 #	Compile
 	@printf "\r%50s\r\t$(CYAN)Compiling... $(YELLOW)$(NAME)$(NC)"
-	@$(CC) $(FLAGS) $(LDFLAGS) $(INC_DIR) $(OBJS) -ltermcap -o $(NAME)
+	@$(CC) $(FLAGS) $(LDFLAGS) $(INC_DIR) $(OBJS) -o $(NAME)
 	@printf "\r%50s\r\t$(CYAN)Compiled    $(GREEN)✓ $(YELLOW)$(NAME)$(NC)\n"
 
 	@$(MAKE) -s _progress; printf "\n"
@@ -356,7 +357,7 @@ FUZZ_OBJS			= $(filter-out $(FUZZ_BLD_DIR)obj/main.o, $(SRCS:%.c=$(FUZZ_BLD_DIR)
 
 fuzz:
 	@$(MAKE) -s BLD_DIR=$(FUZZ_BLD_DIR) FLAGS="$(FUZZ_FLAGS)" $(FUZZ_OBJS)
-	@$(CC) $(subst fuzzer-no-link,fuzzer,$(FUZZ_FLAGS)) $(INC_DIR) tests/fuzz/parser.c $(FUZZ_OBJS) -ltermcap -o $(FUZZ_NAME)
+	@$(CC) $(subst fuzzer-no-link,fuzzer,$(FUZZ_FLAGS)) $(INC_DIR) tests/fuzz/parser.c $(FUZZ_OBJS) -o $(FUZZ_NAME)
 	@printf "\r%50s\r\t$(CYAN)Compiled    $(GREEN)✓ $(YELLOW)$(FUZZ_NAME)$(NC)\n"
 
 # ─────────── #

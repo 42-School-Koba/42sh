@@ -13,7 +13,7 @@
 	#include <stdio.h>
 	#include <stdlib.h>
 	#include <string.h>
-	#include <termcap.h>
+	#include "terminal/readinput/terminfo.h"
 	#include <unistd.h>
 	#include <wchar.h>
 
@@ -131,29 +131,26 @@
 
 #pragma region "Capabilities"
 
-	// tgetstr guarda las cadenas en el área que se le pasa, que dura todo el programa
+	// Las cadenas viven en el búfer de terminfo, que dura todo el programa
 	static void load_caps(void) {
-		static char	area[2048];
-		char		*free_area = area;
-
 		if (g_caps.loaded) return;
 		g_caps.loaded = 1;
-		g_caps.carriage_return = tgetstr("cr", &free_area);
-		g_caps.up = tgetstr("up", &free_area);
-		g_caps.down = tgetstr("do", &free_area);
-		g_caps.right = tgetstr("nd", &free_area);
-		g_caps.left = tgetstr("le", &free_area);
-		g_caps.up_n = tgetstr("UP", &free_area);
-		g_caps.down_n = tgetstr("DO", &free_area);
-		g_caps.right_n = tgetstr("RI", &free_area);
-		g_caps.left_n = tgetstr("LE", &free_area);
-		g_caps.clear_end = tgetstr("cd", &free_area);
-		g_caps.clear_line = tgetstr("ce", &free_area);
-		g_caps.clear_screen = tgetstr("cl", &free_area);
-		g_caps.bell = tgetstr("bl", &free_area);
-		g_caps.cursor_report = tgetstr("u7", &free_area);
-		g_caps.auto_margin = tgetflag("am");
-		g_caps.eat_newline = tgetflag("xn");
+		g_caps.carriage_return = terminfo_string(TI_CARRIAGE_RETURN);
+		g_caps.up = terminfo_string(TI_CURSOR_UP);
+		g_caps.down = terminfo_string(TI_CURSOR_DOWN);
+		g_caps.right = terminfo_string(TI_CURSOR_RIGHT);
+		g_caps.left = terminfo_string(TI_CURSOR_LEFT);
+		g_caps.up_n = terminfo_string(TI_PARM_UP);
+		g_caps.down_n = terminfo_string(TI_PARM_DOWN);
+		g_caps.right_n = terminfo_string(TI_PARM_RIGHT);
+		g_caps.left_n = terminfo_string(TI_PARM_LEFT);
+		g_caps.clear_end = terminfo_string(TI_CLEAR_END);
+		g_caps.clear_line = terminfo_string(TI_CLEAR_LINE);
+		g_caps.clear_screen = terminfo_string(TI_CLEAR_SCREEN);
+		g_caps.bell = terminfo_string(TI_BELL);
+		g_caps.cursor_report = terminfo_string(TI_CURSOR_REPORT);
+		g_caps.auto_margin = terminfo_flag(TI_AUTO_MARGIN);
+		g_caps.eat_newline = terminfo_flag(TI_EAT_NEWLINE);
 		if (!g_caps.carriage_return) g_caps.carriage_return = "\r";
 		if (!g_caps.down) g_caps.down = "\n";
 		if (!g_caps.bell) g_caps.bell = "\a";
@@ -424,11 +421,13 @@
 
 	#pragma region "Repeat"
 
-		// Un movimiento de count pasos, con la capacidad con parámetro si existe
+		// Un movimiento de count pasos, con la capacidad con parámetro si existe y se entiende
 		static void move_steps(const char *single, const char *with_count, size_t count) {
 			if (!count) return;
-			if (with_count && count > 1) {
-				out_string(tgoto(with_count, 0, (int)count));
+			const char *moved = NULL;
+			if (with_count && count > 1) moved = terminfo_param(with_count, (int)count);
+			if (moved) {
+				out_string(moved);
 				return;
 			}
 			if (!single) return;

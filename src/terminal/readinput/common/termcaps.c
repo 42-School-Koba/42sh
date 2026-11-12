@@ -8,7 +8,7 @@
 	#include "utils/utils.h"
 
 	#include <sys/ioctl.h>
-	#include <termcap.h>
+	#include "terminal/readinput/terminfo.h"
 
 #pragma endregion
 
@@ -135,7 +135,7 @@
 
 #pragma region "Initialize"
 
-	// El tamaño real sale del terminal. termcap solo sirve si no responde, como en un fichero
+	// El tamaño real sale del terminal. terminfo solo sirve si no responde, como en un fichero
 	void terminal_update_limits() {
 		struct winsize size;
 
@@ -145,8 +145,8 @@
 			return;
 		}
 
-		int rows = tgetnum("li");
-		int cols = tgetnum("co");
+		int rows = terminfo_number(TI_LINES);
+		int cols = terminfo_number(TI_COLUMNS);
 		terminal.rows = 24;
 		terminal.cols = 80;
 		if (rows > 0) terminal.rows = rows;
@@ -157,7 +157,7 @@
 		char *termtype = getenv("TERM");
 		if (!termtype) { termtype = "dumb"; shell.options.emacs = 0; shell.options.vi = 0; }
 
-		int success = tgetent(NULL, termtype);
+		int success = terminfo_load(termtype);
 		if (success < 0)	{ write(STDERR_FILENO, "Could not access the termcap data base.\n", 41);	return (1); }
 		if (success == 0)	{ write(STDERR_FILENO, "Terminal type is not defined.\n", 31);				return (1); }
 

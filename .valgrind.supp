@@ -1,11 +1,4 @@
 {
-   <termcap>
-   Memcheck:Leak
-   ...
-   obj:/usr/lib/x86_64-linux-gnu/libtinfo.so.*
-   ...
-}
-{
    <nano>
    Memcheck:Leak
    ...
