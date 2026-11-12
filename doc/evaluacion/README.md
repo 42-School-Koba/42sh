@@ -29,7 +29,7 @@ SIN_VALGRIND=1 doc/evaluacion/lanzar.sh        # sin valgrind: para emacs y vim,
 
 ### Author file
 
-La hoja lo mira lo primero y sin él la nota es 0. **Hoy no existe**: está en `plan.md`.
+No aplica: es de la versión antigua del proyecto y el enunciado 5.0 no lo pide, igual que `setenv` y `unsetenv`.
 
 ### Fork and execve
 

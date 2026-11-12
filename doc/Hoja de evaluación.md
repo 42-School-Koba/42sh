@@ -18,7 +18,7 @@ Adjunto: *Subject* (`https://cdn.intra.42.fr/pdf/pdf/2358/42sh.en.pdf`).
 
 Check that the author file is at the root of the repository and formatted as explained in the subject. If not defence the is finished and final grade is 0.
 
-[El enunciado 5.0 no habla de ningún fichero `author`.]
+[No aplica: el enunciado 5.0 no habla de ningún fichero `author`.]
 
 ### Memory leaks
 
