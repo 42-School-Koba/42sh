@@ -1,4 +1,4 @@
-# Señales de los hijos (hoja, "Señales"). Se ejecuta DENTRO de 42sh, en modo interactivo:
+# Señales de los hijos (enunciado: "A correct monitoring of all signals"; la hoja no las prueba). Se ejecuta DENTRO de 42sh, en modo interactivo:
 #
 #	. $EVAL/senales.sh
 #
@@ -21,7 +21,7 @@ for senal in HUP QUIT ILL TRAP ABRT BUS FPE KILL USR1 SEGV USR2 PIPE ALRM TERM \
 	echo "código: $?"
 done
 
-# La forma de la hoja, con python
+# Con python, como en la lista antigua (doc/Evaluación.md)
 if command -v python3 > /dev/null; then
 	echo "--- SIGSEGV con python"
 	python3 -c 'import os, signal; os.kill(os.getpid(), signal.SIGSEGV)'

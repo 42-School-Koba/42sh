@@ -1,5 +1,7 @@
 # Evaluación 42sh
 
+> Lista de pruebas propia, escrita hace tiempo a partir del enunciado. **No es la hoja de la intra**: la hoja está en `doc/Hoja de evaluación.md` y el ensayo a mano, en `doc/evaluacion/README.md`.
+
 - **Si el programa termina de forma inesperada**: = 0
 - **Si hay un solo memory leak**: = 0
 

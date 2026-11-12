@@ -1,198 +1,227 @@
 # Ensayo de la evaluación a mano
 
-Lo que la hoja de evaluación (`doc/Evaluación.md`) pide y los tests automáticos no pueden comprobar del todo: lo que necesita un terminal real, programas interactivos (emacs, vim) o teclas. Todo lo demás ya lo prueban `make test`, `make test_editor` y `make test_jobs`.
+Sigue la hoja de la intra, transcrita en `doc/Hoja de evaluación.md`, sección a sección y en el mismo orden. Aquí está lo que hay que ver con cada prueba y lo que conviene saber explicar. Las pruebas que no son de la hoja van marcadas como **extra**: son las que un evaluador suele añadir en las secciones abiertas ("all their features", "with all its features").
 
-Cada bloque se copia y se pega en 42sh tal cual. Lo que va después de `#` dice qué hay que ver.
+Las pruebas obligatorias que se pueden comparar con bash ya dan lo mismo en 42sh, y `make test`, `make test_editor` y `make test_jobs` cubren el resto. Este ensayo es para lo que solo se ve en un terminal real: teclas, programas interactivos y valgrind.
+
+Cada bloque se copia y se pega en 42sh tal cual. Lo que va después de `#` dice qué hay que ver. Las órdenes que esperan texto o teclas se escriben a mano.
 
 ## 0. Preparación
 
 ```bash
 make
-doc/evaluacion/lanzar.sh                   # 42sh con el valgrind de la hoja y .valgrind.supp
-HOJA=1 doc/evaluacion/lanzar.sh            # el comando de la hoja tal cual, sin supresiones
-SIN_VALGRIND=1 doc/evaluacion/lanzar.sh    # sin valgrind: para emacs y vim, que bajo valgrind van muy lentos
+doc/evaluacion/lanzar.sh                       # 42sh bajo valgrind, con .valgrind.supp
+SIN_SUPRESIONES=1 doc/evaluacion/lanzar.sh     # el mismo valgrind, sin supresiones
+SIN_VALGRIND=1 doc/evaluacion/lanzar.sh        # sin valgrind: para emacs y vim, que bajo valgrind van muy lentos
 ```
 
-`lanzar.sh` usa `HOME=/tmp/42sh-evaluacion`, que se conserva entre sesiones (para probar que el historial sobrevive a un reinicio), y empieza en `$HOME/trabajo`, donde las pruebas crean sus ficheros. Dentro de 42sh, `$EVAL` es esta carpeta.
+`lanzar.sh` usa `HOME=/tmp/42sh-evaluacion`, que se conserva entre sesiones para probar que el historial sobrevive a un reinicio. Empieza en `$HOME/trabajo`, donde las pruebas crean sus ficheros. Dentro de 42sh, `$EVAL` es esta carpeta.
 
-**Cómo leer valgrind.** Con `--trace-children=yes` valgrind vigila también los programas que lanza 42sh (`ls`, `sort`, `emacs`...) y avisa de sus fugas, que no son nuestras. `lanzar.sh` las suprime con `.valgrind.supp` (todo lo de `/usr/bin` y `/usr/sbin`, y termcap), como el script `leaks` de la raíz, así que cualquier fuga que salga es de 42sh. Los descriptores abiertos no se pueden suprimir: al salir con `exit`, 42sh no debe tener más que 0, 1 y 2, y un descriptor del 3 al 9 heredado por un programa es el que pidió el usuario (`cat <&4`), que bash pasa igual. Los evaluadores lanzan el comando sin supresiones (`HOJA=1`): conviene saber explicarles que esas fugas son de `ls` o `sort`, no del shell.
+**Memoria.** La hoja solo pide vigilar la memoria con `top`: con `top -p $$` en otro terminal, la memoria de 42sh no tiene que crecer de una orden a otra. Lo habitual es que el evaluador use valgrind, y `lanzar.sh` lo lanza con las opciones más duras, `--leak-check=full --show-leak-kinds=all --track-fds=yes --trace-children=yes`.
 
-**Pendiente antes de la evaluación:** la hoja cambia de modo con `set -o readline`, que hoy da `invalid option name` (bash tampoco lo tiene). Está en `plan.md`. Hasta que esté, la sección del editor se prueba con `set -o emacs`.
+**Cómo leer valgrind.**
+- Con `--trace-children=yes` valgrind vigila también los programas que lanza 42sh (`ls`, `sort`, `emacs`...) y avisa de sus fugas, que no son nuestras. `lanzar.sh` las suprime con `.valgrind.supp` (todo lo de `/usr/bin` y `/usr/sbin`), como el script `leaks` de la raíz, así que cualquier fuga que salga es de 42sh.
+- Los descriptores abiertos no se pueden suprimir. Al salir de un programa, valgrind lista los que ese programa no cerró. Si las pilas son de `/usr/bin/emacs-nox` u otro programa, son suyos.
+- Un descriptor que 42sh dejara pasar a un hijo aparecería como `<inherited from parent>`. Del 3 al 9 solo puede ser uno que pidió el usuario (`cat 4<fichero`), que bash pasa igual. Al salir con `exit`, 42sh no debe tener más que 0, 1 y 2.
+- El evaluador lanzará valgrind sin supresiones: conviene saber explicarle que esas fugas y descriptores son de `ls` o `emacs`, no del shell.
 
-## 1. Control de trabajos
+## Parte obligatoria
 
-Si algo falla, falla la sección entera. Mejor sin valgrind (emacs).
+### Author file
 
-Hace falta emacs en modo texto: `sudo apt install emacs-nox` (en las máquinas de 42 ya está).
+La hoja lo mira lo primero y sin él la nota es 0. **Hoy no existe**: está en `plan.md`.
+
+### Fork and execve
 
 ```bash
-rm -f fifo; mkfifo fifo
-ls -lR /usr >fifo 2>&1 &
-jobs                       # [1]+  Running   ls -lR /usr > fifo 2>&1 &
+foo                        # 42sh: foo: command not found, y el prompt
+/bin/ls
+/bin/ls -laF
+/bin/ls -l -a -F
 ```
 
-Las órdenes de los emacs, **una a una y con Enter**, como hará el evaluador. Pegadas de golpe, emacs no llega a detenerse antes del `jobs` y la pantalla se queda vacía hasta la siguiente orden; bash hace lo mismo.
+### Builtins
 
 ```bash
-emacs -nw &
+exit                       # vuelve a la shell de antes; lanzar 42sh otra vez
+echo "It works"
+echo It works
+cd /tmp; /bin/pwd          # /tmp
+cd /; cd tmp; /bin/pwd     # /tmp (ruta relativa)
+cd; /bin/pwd               # $HOME
+cd -; /bin/pwd             # cd - escribe /tmp; pwd, /tmp
+mkdir -p ~/dir; cd ~/dir; /bin/pwd
+cd ~/trabajo
 ```
 
-(cinco veces, y después)
+### Environment management
+
+`setenv` y `unsetenv` no existen. El enunciado 5.0 lo dice expresamente: *"env is a binary and not a shell built-in. Built-ins setenv and unsetenv are exclusive to the CSH shell family"*. La hoja admite la sintaxis de cada shell (*"depending on the implemented syntax"*), y la nuestra es la de POSIX:
 
 ```bash
-jobs                       # cinco emacs Stopped, el último con + y el penúltimo con -, y el ls Running
+env                        # clave=valor
+export FOO=bar; env | grep FOO
+echo $FOO                  # bar
+/usr/bin/env | grep FOO    # FOO=bar
+unset FOO; env | grep FOO  # nada
+unset FOO; env | grep FOO  # nada, y unset no da error
+/usr/bin/env | grep FOO    # nada
 ```
 
-Traer cada emacs con `fg`, comprobar que funciona (escribir algo) y salir con `Ctrl+X Ctrl+C`. Repetir con cada número que dé `jobs`:
+### PATH management
 
 ```bash
-fg %2
+unset PATH; export PATH=/bin:/usr/bin
+ls                         # funciona
+emacs                      # se abre; salir con Ctrl+X Ctrl+C
+unset PATH
+ls                         # 42sh: ls: No such file or directory (bash da lo mismo)
+emacs                      # también falla
+/bin/ls                    # funciona
+/usr/bin/emacs             # se abre
+export PATH=/usr/local/bin:/usr/bin:/bin
 ```
 
-```bash
-jobs                       # solo queda el ls
-cat <&4 fifo | cat -e      # como bash: "4: Bad file descriptor", porque el 4 no está abierto
-cat fifo | cat -e          # la salida del ls con $ al final; cortar con Ctrl+C sin esperar
-jobs                       # el ls acaba (Done o Broken pipe) y ya no queda nada
-```
+Hace falta emacs en modo texto: `sudo apt install emacs-nox` (en las máquinas de 42 ya está). Si `emacs` abre una ventana, usar `emacs -nw`.
 
-```bash
-ls -Rl / 2>&1              # pulsar Ctrl+Z mientras sale: [1]+  Stopped  ls -Rl / 2>&1
-jobs                       # el ls detenido
-ps a | grep "ls -Rl /" | grep -v grep
-kill PID                   # con el PID de la línea anterior (o: kill %1)
-jobs                       # Terminated
-jobs                       # ya nada
-ps a | grep "ls -Rl /" | grep -v grep   # nada
-```
+### Command line management
 
-`bg` (prueba sugerida):
+Enter con la línea vacía, con un espacio y con espacios y tabuladores: no pasa nada y vuelve el prompt.
 
-```bash
-sleep 30                   # Ctrl+Z
-bg                         # [1]+ sleep 30 &
-jobs                       # Running
-kill %1; jobs
-```
-
-Salir con trabajos detenidos:
-
-```bash
-sleep 30                   # Ctrl+Z
-exit                       # There are stopped jobs.
-exit                       # ahora sí sale (y los mata)
-```
-
-## 2. Señales
-
-```bash
-. $EVAL/senales.sh         # un hijo muere con cada señal: aviso como bash, código 128+n; la última, SIGINT, corta el fichero (como bash) y vuelve el prompt
-```
-
-Las que detienen en vez de matar, una a una (cada una deja un trabajo detenido):
-
-```bash
-sh -c 'kill -s TSTP $$'    # [1]+  Stopped
-sh -c 'kill -s STOP $$'    # [2]+  Stopped
-jobs
-kill -9 %1 %2; jobs
-```
-
-Teclas:
-
-- Prompt vacío, pulsar `Ctrl+C`: vuelve a salir un prompt vacío.
-- `cat`, Enter, y `Ctrl+\`: `Quit (core dumped)` y el prompt.
-- `cat`, Enter, y `Ctrl+C`: el prompt, sin mensaje.
-- `sleep 100`, Enter, y `Ctrl+C`: el prompt; `echo $?` da 130.
-
-## 3. El pipe de la hoja
-
-```bash
-base64 < /dev/urandom | head -c 1000 | grep 42 | wc -l | sed -e s/1/Yes/g -e s/0/No/g
-ps a | grep 'base64' | grep -v 'grep'      # nada: no queda ningún base64 colgado
-```
-
-## 4. Historial
-
-```bash
-echo uno
-echo dos
-echo tres
-fc -l                      # el historial numerado
-```
-
-```bash
-!-3                        # muestra y ejecuta "echo dos" (!-1 es el fc -l, !-2 el echo tres)
-```
-
-Con un número de `fc -l`:
-
-```bash
-!N                         # cambiar N por el número de "echo uno"
-```
-
-Persistencia: salir con `exit`, volver a lanzar `doc/evaluacion/lanzar.sh` y pulsar flecha arriba (o `fc -l`): siguen las órdenes de antes.
-
-Editor (mejor sin valgrind):
-
-```bash
-fc -e vim -1 -10           # las 10 últimas órdenes en vim, de la más nueva a la más vieja
-```
-
-Dejar en vim solo un par de líneas (por ejemplo `echo editado`), guardar con `:wq`: 42sh las muestra y las ejecuta, y entran en el historial en lugar de `fc`.
-
-Búsqueda: `Ctrl+R`, escribir `dos`: aparece `echo dos`; Enter lo ejecuta. `Ctrl+R` otra vez busca la anterior; `Ctrl+G` cancela.
-
-## 5. Completado
-
-Pulsar `Tab` donde pone `<Tab>`:
+`Tab` completa, como en bash. Para escribir un tabulador de verdad, en bash se pulsa `Ctrl+V` y después `Tab`, pero **en 42sh `Ctrl+V` todavía no está** (`plan.md`). De momento, la forma es copiar una línea con tabuladores y pegarla: lo pegado entra tal cual. Para pegarla, este bloque tiene tabuladores reales:
 
 ```text
-ls /sbin/<Tab><Tab>        # solo lo que hay en /sbin
-mkdi<Tab>                  # mkdir (del PATH)
-unali<Tab>                 # unalias (builtin)
+	 	 /bin/ls	 -l 	 -A	 
 ```
 
+### Pipes
+
 ```bash
-abc=def
+ls | cat -e
+ls | sort | cat -e
+base64 /dev/urandom | head -c 1000 | grep 42 | wc -l | sed -e 's/1/Yes/g' -e 's/0/No/g'
+ps a | grep base64 | grep -v grep      # nada: no queda ningún base64 colgado
 ```
+
+### Simple redirections
+
+```bash
+echo "Testing redirections," > /tmp/test.txt
+echo "with multiple lines" >> /tmp/test.txt
+cat /tmp/test.txt          # las dos líneas
+wc -c < /tmp/test.txt      # 42
+```
+
+### Logical operators
+
+```bash
+ls -l && ls                # las dos
+ls something || ls         # el error y después ls
+ls || ls something         # solo el primero
+```
+
+### Several commands following each other
+
+La hoja escribe `touch` a secas. Le falta el nombre: así, `touch` da `missing file operand`.
+
+```bash
+ls -1; touch newfile; ls -1        # la segunda lista tiene newfile de más
+```
+
+### A lil bit of everything
+
+Hay que lanzarlo en una carpeta sin `test`:
+
+```bash
+cd /tmp; rm -rf test
+mkdir test ; cd test ; ls -a ; ls | cat | wc -c > fifi ; cat fifi
+cd ~/trabajo
+```
+
+La salida es `.  ..` y `5`. El 5 es `fifi` más el salto de línea: `wc` crea `fifi` antes de que `ls` mire la carpeta. Es una carrera entre los procesos del pipe, igual que en bash. En la práctica la gana `wc`: 30 de 30 intentos dieron 5, en 42sh y en bash.
+
+## Parte opcional
+
+### Inhibitors
+
+Escribir a mano:
 
 ```text
-echo ${a<Tab>              # echo ${abc}
+echo "            # Enter: sale el prompt de continuación (> )
+hola mundo"       # hola mundo
+echo '
+hola mundo'       # hola mundo
+ls \
+-la               # ls -la
 ```
 
+**Extra:** `echo "a\"b" 'c\d' e\ f` da `a"b c\d e f`.
+
+### Heredoc
+
+Escribir a mano el poema después de la orden:
+
 ```bash
-unset abc
+cd /tmp; sort << EOF | cat -e > sorted_poem ; sed -e 's/Roses/Turnips/' < sorted_poem > better_poem; cd -; echo "I prefer turnips anyway" >> /tmp/better_poem; cat /tmp/better_poem
 ```
 
 ```text
-echo ${a<Tab>              # ya no ofrece abc
+Roses are red
+Violets are blue
+All my base are belong to you
+I love you
+EOF
 ```
 
-Bonus, autocompletado de parámetros:
+Sale el `cd -` (`/home/.../trabajo`) y después el poema ordenado, con `$`, `Turnips` y la última línea sin `$`. La hoja dice *bases* en la salida y *base* en el poema: sale lo que se escriba.
+
+### File descriptor aggregation
 
 ```bash
-_ramas() { COMPREPLY=($(compgen -W "main desarrollo pruebas" -- "$2")); }
-complete -F _ramas cambia
+rm -f nosuchfile
+rm nosuchfile 2>&-                       # nada
+rm nosuchfile 2>&1 | cat -e              # rm: cannot remove 'nosuchfile': No such file or directory$
+echo "No dollar character" 1>&2 | cat -e # No dollar character (sin $)
 ```
 
-```text
-cambia d<Tab>              # cambia desarrollo
-cambia <Tab><Tab>          # lista las tres
-cd <Tab><Tab>              # sin especificación: solo directorios
+El mensaje de la hoja (`rm: nosuchfile: No such file or directory$`) es el del `rm` de macOS. Lo escribe `rm`, no el shell.
+
+**Extra** (el enunciado pide `>&` y `<&`, y el ejemplo de precedencia):
+
+```bash
+ls doesnotexist . 2>&1 >/dev/null       # el error sale
+ls doesnotexist . >/dev/null 2>&1       # nada
+exec 3>/tmp/fd3; echo hola >&3; exec 3>&-; cat /tmp/fd3
+cat <&3                                  # 42sh: 3: Bad file descriptor
 ```
 
-## 6. Modos de edición
+### Line edition
+
+En modo emacs, el de por defecto:
+
+| Prueba de la hoja | Teclas |
+| --- | --- |
+| Mover el cursor | `←` `→` |
+| Editar donde está el cursor | escribir o borrar en medio de la línea |
+| Principio y final | `Inicio` `Fin` (también `Ctrl+A` y `Ctrl+E`) |
+| Historial | `↑` `↓` |
+| Palabra a palabra | `Ctrl+←` `Ctrl+→` |
+| Copiar y pegar | **hoy no hay en modo emacs** (está en `plan.md`); en modo vi, `yw`/`yy`/`Y` y `p`/`P` |
+| Varias líneas | una línea más larga que el terminal se edita entera (`Ctrl+A` sube a su principio); una orden con comillas o `\` abiertas sigue en la línea siguiente |
+
+`Inicio` y `Fin` solo funcionan si el terminal manda `ESC[H` y `ESC[F` (lo hacen el de VS Code, GNOME Terminal e iTerm2). En tmux o screen no: está en `plan.md`.
+
+**Extra:** los atajos que pide el enunciado 5.0.
 
 ```bash
 set -o vi
-set -o emacs               # (set -o readline cuando esté hecho)
+set -o emacs
 set -o | grep -E '^(vi|emacs)'
 ```
 
-Atajos del enunciado. Para cada uno, escribir `echo uno dos tres` (sin Enter) y probar.
+Para cada atajo, escribir `echo uno dos tres` (sin Enter) y probar.
 
-**Readline** (`set -o emacs`):
+**Emacs** (`set -o emacs`):
 
 | Tecla | Qué hace |
 | --- | --- |
@@ -223,18 +252,234 @@ Atajos del enunciado. Para cada uno, escribir `echo uno dos tres` (sin Enter) y 
 | `#` | comenta la línea, la ejecuta (no hace nada) y queda en el historial |
 | `v` | abre la línea en `$VISUAL`/`$EDITOR` (vi); al guardar, se ejecuta |
 
-## 7. Bonus
+### Back quotes
 
 ```bash
-$EVAL/script.sh            # (con "." delante también vale, pero la trampa EXIT sale al cerrar 42sh) while, for, if, case, funciones, recursión, heredocs, arrays...
+echo `ls -l`               # la salida de ls -l en una línea, no el texto "ls -l"
 ```
 
-Fuera de 42sh, la salida tiene que ser idéntica a la de bash:
+**Extra:** ``echo `echo \`echo dentro\``` da `dentro`, y `echo $(echo $(echo dentro))` también.
+
+### Globing
+
+En el código no hay `glob(3)` ni `fnmatch(3)`: el motor es `src/expansion/pattern.c` y las rutas, `src/expansion/glob.c`.
+
+```bash
+cd /tmp; rm -rf g; mkdir g; cd g; touch a1 a2 b1 bb .oculto
+echo *                     # a1 a2 b1 bb (sin .oculto)
+echo a?                    # a1 a2
+echo [ab]1                 # a1 b1
+echo [!a]*                 # b1 bb
+echo [a-b][0-9]            # a1 a2 b1
+echo {a,b}1 x{1..3}        # a1 b1 x1 x2 x3
+echo .*                    # .oculto (sin . ni ..: globskipdots, activa por defecto como en bash 5.2)
+echo z*                    # z* (sin coincidencias se queda tal cual)
+echo "*" \*                # * *
+cd ~/trabajo
+```
+
+### Sub-shell
+
+```bash
+(cd /; pwd); pwd           # / y después la carpeta de antes
+(exit 3); echo $?          # 3
+(echo uno; echo dos) | cat -e
+x=fuera; (x=dentro; echo $x); echo $x      # dentro, fuera
+(sleep 1; echo fin) &      # el aviso [1] PID, y fin al segundo
+{ echo uno; echo dos; } > /tmp/grupo; cat /tmp/grupo
+```
+
+### Local variables
+
+```bash
+a=uno; echo $a             # uno
+env | grep '^a='           # nada: no está exportada
+set | grep '^a='           # a=uno
+export a; env | grep '^a=' # a=uno
+b=dos env | grep '^b='     # b=dos, solo para esa orden
+echo $b                    # nada
+unset a; echo $a; env | grep '^a='     # nada
+echo ${?}                  # 1 (el grep que no encontró nada)
+```
+
+### History
+
+```bash
+echo uno
+echo dos
+echo tres
+history                    # o fc -l: el historial numerado
+!!                         # repite la anterior
+!-3                        # la tercera empezando por el final
+!N                         # cambiar N por el número de "echo uno"
+!ec                        # la última que empieza por ec
+history -c; history        # vacío
+```
+
+- Flechas `↑` `↓`: recorren el historial.
+- Búsqueda: `Ctrl+R`, escribir `dos`: aparece `echo dos`; Enter la ejecuta. `Ctrl+R` otra vez busca la anterior y `Ctrl+G` cancela.
+- Persistencia: salir con `exit`, volver a lanzar `doc/evaluacion/lanzar.sh` y pulsar `↑` (o `history`): siguen las órdenes de antes.
+- **Extra:** `fc` (mejor sin valgrind). `fc -e vim -1 -10` abre las 10 últimas órdenes en vim. Dejar un par de líneas (por ejemplo `echo editado`) y guardar con `:wq`: 42sh las muestra, las ejecuta y las mete en el historial en lugar de `fc`.
+
+### Files manipulation
+
+Descriptores (ver también *File descriptor aggregation*):
+
+```bash
+exec 4>/tmp/fd4; echo cuatro >&4; exec 4>&-; cat /tmp/fd4
+exec 5</tmp/fd4; read linea <&5; echo $linea; exec 5<&-
+echo hola 1>/tmp/uno 2>/tmp/dos; cat /tmp/uno
+cat < /tmp/uno > /tmp/copia; cat /tmp/copia
+echo abc <>/tmp/rw; cat /tmp/rw
+```
+
+`read` con todas sus opciones (`help read`):
+
+```bash
+read a b; echo "[$a] [$b]"           # escribir "uno dos tres": [uno] [dos tres]
+read -r l; echo "$l"                 # escribir a\b: a\b (sin -r, ab)
+read -p "nombre> " n; echo $n
+read -s -p "clave> " c; echo; echo $c        # no se ve lo que se escribe
+read -n 3 t; echo; echo $t           # vuelve sola tras 3 caracteres
+read -t 2 t; echo $?                 # sin escribir nada: 142 a los 2 s
+read -d , d <<< "uno,dos"; echo $d   # uno
+read -a arr <<< "x y z"; echo ${arr[1]}      # y
+IFS=: read u v <<< "1:2"; echo $u-$v         # 1-2
+read -u 5 q 5<<< cinco; echo $q      # cinco
+read -e -i inicial e; echo $e        # edita "inicial" con el editor
+read; echo $REPLY
+```
+
+### Autocompletado (la hoja lo llama "Files manipulation" otra vez)
+
+Pulsar `Tab` donde pone `<Tab>`:
+
+```text
+mkdi<Tab>                  # mkdir (del PATH)
+unali<Tab>                 # unalias (builtin)
+ls /us<Tab>                # ls /usr/
+ls /sbin/<Tab><Tab>        # solo lo que hay en /sbin
+cd ~/tra<Tab>              # cd ~/trabajo/
+```
+
+```bash
+abc=def
+```
+
+```text
+echo ${a<Tab>              # echo ${abc}
+echo $HO<Tab>              # echo $HOME
+```
+
+**Extra**, completado programable:
+
+```bash
+_ramas() { COMPREPLY=($(compgen -W "main desarrollo pruebas" -- "$2")); }
+complete -F _ramas cambia
+```
+
+```text
+cambia d<Tab>              # cambia desarrollo
+cambia <Tab><Tab>          # lista las tres
+cd <Tab><Tab>              # solo directorios
+```
+
+### Job control
+
+Mejor sin valgrind: con emacs bajo valgrind todo va muy lento.
+
+Básico:
+
+```bash
+sleep 30 &                 # [1] PID
+sleep 40 &                 # [2] PID
+jobs                       # [1]- Running ... [2]+ Running
+jobs -l                    # con los PID
+jobs -p                    # solo los PID
+fg %1                      # sleep 30 en primer plano; Ctrl+Z
+jobs                       # [1]+ Stopped
+bg                         # [1]+ sleep 30 &
+jobs -r; jobs -s           # los que corren / los detenidos
+kill %1 %2; jobs           # Terminated
+```
+
+Programas interactivos: emacs se detiene al intentar leer el terminal desde segundo plano. Las órdenes, **una a una y con Enter**. Pegadas de golpe, emacs no llega a detenerse antes del `jobs` y la pantalla se queda vacía hasta la siguiente orden; bash hace lo mismo.
+
+```bash
+emacs -nw &                # [1]+ Stopped emacs -nw
+emacs -nw &                # [2]+ Stopped
+jobs                       # los dos Stopped, el último con + y el otro con -
+fg %1                      # emacs vuelve y funciona: escribir algo y salir con Ctrl+X Ctrl+C
+fg                         # el otro
+jobs                       # nada
+```
+
+Con un fifo, un trabajo que sigue vivo mientras se hace otra cosa:
+
+```bash
+rm -f fifo; mkfifo fifo
+ls -lR /usr >fifo 2>&1 &
+jobs                       # [1]+ Running   ls -lR /usr > fifo 2>&1 &
+cat fifo | cat -e          # la salida del ls con $ al final; cortar con Ctrl+C sin esperar
+jobs                       # el ls acaba (Done o Broken pipe) y ya no queda nada
+```
+
+Detener y matar:
+
+```bash
+ls -Rl / 2>&1              # pulsar Ctrl+Z mientras sale: [1]+  Stopped  ls -Rl / 2>&1
+jobs
+kill %1                    # o kill PID
+jobs                       # Terminated
+jobs                       # nada
+```
+
+Salir con trabajos detenidos:
+
+```bash
+sleep 30                   # Ctrl+Z
+exit                       # There are stopped jobs.
+exit                       # ahora sí sale (y los mata)
+```
+
+### Extra: señales
+
+No están en la hoja, pero el enunciado 5.0 pide *"A correct monitoring of all signals"*.
+
+```bash
+. $EVAL/senales.sh         # un hijo muere con cada señal: aviso como bash, código 128+n; la última, SIGINT, corta el fichero (como bash) y vuelve el prompt
+```
+
+Las que detienen en vez de matar, una a una (cada una deja un trabajo detenido):
+
+```bash
+sh -c 'kill -s TSTP $$'    # [1]+  Stopped
+sh -c 'kill -s STOP $$'    # [2]+  Stopped
+jobs
+kill -9 %1 %2; jobs
+```
+
+Teclas:
+
+- Prompt vacío, pulsar `Ctrl+C`: vuelve a salir un prompt vacío.
+- `cat`, Enter, y `Ctrl+\`: `Quit (core dumped)` y el prompt.
+- `cat`, Enter, y `Ctrl+C`: el prompt, sin mensaje.
+- `sleep 100`, Enter, y `Ctrl+C`: el prompt; `echo $?` da 130.
+
+## Bonus
+
+### Shell script
+
+```bash
+$EVAL/script.sh            # while, for, if, case, funciones, recursión, heredocs, arrays...
+```
+
+Con `.` delante también vale, pero la trampa EXIT salta al cerrar 42sh. Fuera de 42sh, la salida tiene que ser idéntica a la de bash:
 
 ```bash
 diff <(bash doc/evaluacion/script.sh) <(./42sh doc/evaluacion/script.sh) && echo IGUAL
 ```
 
-## 8. Lo que no tenemos
+### Additional features
 
-Las partes opcionales se corrigen con ficheros que la hoja adjunta en la intranet (`42sh.quoting.txt`, `42sh.pattern_matching.txt`, `42sh.expansions.txt`, `42sh.grouped_commands.txt`, `42sh.command_sub.txt`, `42sh.exp_arithm.txt`, `42sh.process_sub.txt`, `42sh.history.txt`, `42sh.alias.txt`, `42sh.hash.txt` y `42sh.test.txt`). No están en el repositorio: si se consiguen, se pasan todos de una vez. Los mismos temas están cubiertos por `tests/shell/casos/`, comparando con bash.
+Lo que va más allá de la hoja y del enunciado está en `doc/Mejoras.md`. Para enseñar: arrays y asociativos, `[[ ]]` con `=~`, extglob y globstar, `select`, `coproc`, `trap`, `time`, `declare`, `printf -v`, sustitución de procesos y las opciones del editor de `set -o`.

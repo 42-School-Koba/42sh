@@ -2,9 +2,12 @@
 #
 # Lanza 42sh para ensayar la evaluación a mano.
 #
-# Uso:	doc/evaluacion/lanzar.sh				con el valgrind de la hoja y .valgrind.supp
-#		HOJA=1 doc/evaluacion/lanzar.sh			el comando de la hoja tal cual, sin supresiones
-#		SIN_VALGRIND=1 doc/evaluacion/lanzar.sh	sin valgrind (emacs y vim van mucho más rápidos)
+# Uso:	doc/evaluacion/lanzar.sh						bajo valgrind, con .valgrind.supp
+#		SIN_SUPRESIONES=1 doc/evaluacion/lanzar.sh		el mismo valgrind, sin supresiones
+#		SIN_VALGRIND=1 doc/evaluacion/lanzar.sh			sin valgrind (emacs y vim van mucho más rápidos)
+#
+# La hoja (doc/Hoja de evaluación.md) solo pide vigilar la memoria con top. El valgrind de aquí es
+# el que suelen usar los evaluadores, con las opciones más duras.
 #
 # Con --trace-children valgrind vigila también los programas que lanza 42sh (ls, sort, emacs...)
 # y avisa de sus fugas, que no son nuestras. .valgrind.supp las suprime (todo lo de /usr/bin y
@@ -33,7 +36,7 @@ if [[ -n "$SIN_VALGRIND" ]]; then
 	exec "$SH42" "$@"
 fi
 
-# El comando que sugiere la hoja, con las supresiones salvo con HOJA=1
+# Con las supresiones, salvo con SIN_SUPRESIONES=1
 SUPPRESSIONS=(--suppressions="$ROOT/.valgrind.supp")
-[[ -n "$HOJA" ]] && SUPPRESSIONS=()
+[[ -n "$SIN_SUPRESIONES" ]] && SUPPRESSIONS=()
 exec valgrind "${SUPPRESSIONS[@]}" --leak-check=full --show-leak-kinds=all --track-fds=yes --trace-children=yes -q "$SH42" "$@"
