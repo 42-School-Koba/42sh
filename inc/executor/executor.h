@@ -113,7 +113,6 @@
 	void	time_start(struct timespec *start, struct rusage *self, struct rusage *children);
 
 	// Texto de un comando simple para los mensajes
-	char	*command_text(const t_node *simple);
 	void	bash_command_set(char *text);
 	char	*arith_command_text(const char *expression, int spaced);
 

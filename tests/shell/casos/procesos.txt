@@ -173,3 +173,8 @@ true | ! time true; echo $?
 echo x |
 
 time cat
+
+@ salida: señales de tiempo real
+{ sh -c 'kill -s RTMIN $$'; echo $?; sh -c 'kill -s 40 $$'; echo $?; } 2>&1 | sed -E 's/^bash:/42sh:/; s/(line [0-9]+: )[0-9]+/\1PID/'
+exec 3>&2 2>/dev/null; sh -c 'kill -s RTMIN $$'; exec 2>&3 3>&-; ./no-existe; echo $?
+{ sh -c 'kill -s RTMIN $$' 2> /dev/null; } 2>&1 | sed -E 's/^bash:/42sh:/; s/(line [0-9]+: )[0-9]+/\1PID/'

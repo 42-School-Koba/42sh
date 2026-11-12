@@ -7,11 +7,15 @@
 # prompt. Las que por defecto se ignoran (CHLD, CONT, URG, WINCH) no escriben nada.
 # STOP, TSTP, TTIN y TTOU detienen al hijo en vez de matarlo: van aparte, en la guía.
 #
+# Faltan SYS y RTMAX a propósito: bajo valgrind fallan en el propio valgrind, no en 42sh
+# (se cae con SIGSYS en el hijo, y se queda la señal de tiempo real más alta para él). Sin
+# valgrind se pueden probar a mano: sh -c 'kill -s SYS $$' y sh -c 'kill -s RTMAX $$'.
+#
 # INT va la última: como en bash, un hijo que muere por SIGINT cuenta como un Ctrl+C del
 # usuario, y el shell corta lo que estaba ejecutando (el resto de este fichero).
 
 for senal in HUP QUIT ILL TRAP ABRT BUS FPE KILL USR1 SEGV USR2 PIPE ALRM TERM \
-		CHLD CONT URG XCPU XFSZ VTALRM PROF WINCH IO PWR SYS RTMIN RTMAX; do
+		CHLD CONT URG XCPU XFSZ VTALRM PROF WINCH IO PWR RTMIN; do
 	echo "--- SIG$senal"
 	sh -c "kill -s $senal \$\$"
 	echo "código: $?"

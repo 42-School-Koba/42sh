@@ -1,13 +1,12 @@
-#!/usr/bin/env bash
-#
 # Bonus "Shell script" de la hoja: un script con while, for, if, case, funciones, recursión,
 # expansiones, heredocs, subshells, sustituciones de comandos y trampas. La salida no depende
 # de la máquina, así que se compara con bash:
 #
 #	diff <(bash doc/evaluacion/script.sh) <(./42sh doc/evaluacion/script.sh) && echo IGUAL
 #
-# También se puede ejecutar con ./doc/evaluacion/script.sh desde 42sh (usa el #! de arriba solo
-# si se lanza como programa; con "./42sh script.sh" lo lee 42sh).
+# Desde 42sh se ejecuta con $EVAL/script.sh. No lleva #! a propósito: así lo lee el shell que
+# lo lanza (42sh lo lee él mismo, como bash con un script sin #!). Con "#!/usr/bin/env bash"
+# lo ejecutaría bash y no se probaría 42sh.
 
 # Funciones, recursión y return
 factorial() {

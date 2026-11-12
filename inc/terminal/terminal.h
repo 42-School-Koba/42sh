@@ -40,6 +40,7 @@
 #pragma region Methods
 
 	const char	*signal_to_str(int sig);
+	const char	*signal_description(int sig);
 	int			str_to_signal(const char *sig);
 	void		signals_set(void);
 	void		signal_install(int sig);

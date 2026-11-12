@@ -390,8 +390,8 @@
 		static void status_text(const t_job *job, const t_process *process, t_job_format format, char *out, size_t size) {
 			if (format == JOB_FORMAT_STANDARD && job_is_stopped(job))	snprintf(out, size, "Stopped");
 			else if (job_is_running(job))								snprintf(out, size, "Running");
-			else if (WIFSTOPPED(process->status))						snprintf(out, size, "%s", strsignal(WSTOPSIG(process->status)));
-			else if (WIFSIGNALED(process->status))						snprintf(out, size, "%s", strsignal(WTERMSIG(process->status)));
+			else if (WIFSTOPPED(process->status))						snprintf(out, size, "%s", signal_description(WSTOPSIG(process->status)));
+			else if (WIFSIGNALED(process->status))						snprintf(out, size, "%s", signal_description(WTERMSIG(process->status)));
 			else if (WEXITSTATUS(process->status))						snprintf(out, size, "Exit %d", WEXITSTATUS(process->status));
 			else														snprintf(out, size, "Done");
 		}

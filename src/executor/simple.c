@@ -295,7 +295,7 @@
 			return (exit_code);
 		}
 
-		command->text = command_text(node);
+		command->text = node_text(node);
 		xtrace_words(command->argc, command->argv);
 		exit_code = run_external(command, command->argv, node->redirs, SEARCH_DEFAULT);
 		restore_temporary(&command->saved);

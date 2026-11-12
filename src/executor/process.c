@@ -61,7 +61,7 @@
 
 		// Como printable_job_status de bash: Done, Exit N o el nombre de la señal
 		static void status_text(int status, char *out, size_t size) {
-			if (WIFSIGNALED(status))			snprintf(out, size, "%s", strsignal(WTERMSIG(status)));
+			if (WIFSIGNALED(status))			snprintf(out, size, "%s", signal_description(WTERMSIG(status)));
 			else if (WEXITSTATUS(status))		snprintf(out, size, "Exit %d", WEXITSTATUS(status));
 			else								snprintf(out, size, "Done");
 		}
@@ -121,7 +121,7 @@
 			if (!background && (shell.mode == MD_INTERACTIVE || sig == SIGTERM)) {
 				const char *core = "";
 				if (WCOREDUMP(status)) core = " (core dumped)";
-				dprintf(STDERR_FILENO, "%s%s\n", strsignal(sig), core);
+				dprintf(STDERR_FILENO, "%s%s\n", signal_description(sig), core);
 				return;
 			}
 

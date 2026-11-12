@@ -10,6 +10,30 @@
 	#include "internal/shell.h"
 	#include "utils/utils.h"
 	#include <signal.h>
+	#include <stdio.h>
+	#include <string.h>
+
+#pragma endregion
+
+#pragma region "Description"
+
+	// El texto de strsignal ("Segmentation fault", "Real-time signal 3"). Para las de tiempo real
+	// y las desconocidas, glibc lo construye con asprintf en un búfer que se queda reservado hasta
+	// el final: un proceso que sale después lo deja alcanzable. Esos se escriben aquí, igual
+	const char *signal_description(int sig) {
+		static char	buffer[64];
+
+		if (sig >= SIGRTMIN && sig <= SIGRTMAX) {
+			snprintf(buffer, sizeof(buffer), "Real-time signal %d", sig - SIGRTMIN);
+			return (buffer);
+		}
+		if (sig <= 0 || sig >= NSIG) {
+			snprintf(buffer, sizeof(buffer), "Unknown signal %d", sig);
+			return (buffer);
+		}
+
+		return (strsignal(sig));
+	}
 
 #pragma endregion
 
