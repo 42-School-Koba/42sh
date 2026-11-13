@@ -52,15 +52,130 @@ class XtermScreen(pyte.Screen):
 				line[x] = cell._replace(data=" ")
 
 
+	def resize(self, lines=None, columns=None):
+		"""Como xterm, el cursor no queda fuera de la pantalla al estrecharla."""
+		super().resize(lines, columns)
+		self.cursor.x = min(self.cursor.x, self.columns - 1)
+
+
+class ReflowScreen(XtermScreen):
+	"""Recoloca el texto al cambiar el ancho, como Windows Terminal, VTE o kitty.
+
+	Cada fila que el terminal ha partido por llegar al margen sigue en la siguiente, y al cambiar
+	el tamaño las filas así unidas se vuelven a partir con el ancho nuevo. El cursor sigue sobre
+	el mismo carácter y la pantalla se llena desde arriba, salvo que el cursor no quepa."""
+
+	def __init__(self, columns, lines):
+		super().__init__(columns, lines)
+		self.soft = set()
+
+	def draw(self, data):
+		for char in data:
+			if pyte.modes.DECAWM in self.mode:
+				wide_at_edge = wcwidth(char) == 2 and self.cursor.x == self.columns - 1
+				if self.cursor.x == self.columns or wide_at_edge:
+					self.soft.add(self.cursor.y)
+			super().draw(char)
+
+	def index(self):
+		top, bottom = self.margins or pyte.screens.Margins(0, self.lines - 1)
+		if self.cursor.y == bottom:
+			self.soft = {y - 1 for y in self.soft if top < y <= bottom} | {y for y in self.soft if y < top}
+		super().index()
+
+	def erase_in_line(self, how=0, *args, **kwargs):
+		if how in (0, 2):
+			self.soft.discard(self.cursor.y)
+		super().erase_in_line(how, *args, **kwargs)
+
+	def erase_in_display(self, how=0, *args, **kwargs):
+		if how == 0:
+			self.soft = {y for y in self.soft if y < self.cursor.y}
+		elif how in (2, 3):
+			self.soft = set()
+		super().erase_in_display(how, *args, **kwargs)
+
+	def resize(self, lines=None, columns=None):
+		lines = lines or self.lines
+		columns = columns or self.columns
+		if lines == self.lines and columns == self.columns:
+			return
+
+		# Las líneas lógicas, con una casilla por columna ("" tras un carácter ancho), y dónde
+		# está el cursor en ellas
+		logical, current = [], []
+		cursor_line, cursor_offset = 0, 0
+		for y in range(self.lines):
+			row = self.buffer[y]
+			cells = [row[x].data for x in range(self.columns)]
+			if y == self.cursor.y:
+				cursor_line, cursor_offset = len(logical), len(current) + min(self.cursor.x, self.columns)
+			if y in self.soft:
+				current += cells
+				continue
+			while cells and cells[-1] in (" ", ""):
+				cells.pop()
+			logical.append(current + cells)
+			current = []
+		if current:
+			logical.append(current)
+		while len(logical) > cursor_line + 1 and not logical[-1]:
+			logical.pop()
+
+		# Se vuelven a partir con el ancho nuevo
+		rows, soft = [], set()
+		cursor = (0, 0)
+		for index, cells in enumerate(logical):
+			row, col = [], 0
+			if index == cursor_line and cursor_offset == 0:
+				cursor = (len(rows), 0)
+			for offset, data in enumerate(cells):
+				if data == "":
+					continue
+				width = max(wcwidth(data[0]), 1)
+				if col + width > columns:
+					soft.add(len(rows))
+					rows.append(row)
+					row, col = [], 0
+				if index == cursor_line and offset == cursor_offset:
+					cursor = (len(rows), col)
+				row.append(data)
+				if width == 2:
+					row.append("")
+				col += width
+			if index == cursor_line and cursor_offset >= len(cells):
+				extra = col + cursor_offset - len(cells)
+				while extra >= columns:
+					soft.add(len(rows))
+					rows.append(row)
+					row, extra = [], extra - columns
+				cursor = (len(rows), extra)
+			rows.append(row)
+
+		drop = max(0, len(rows) - lines, cursor[0] - lines + 1)
+		rows = rows[drop:]
+		self.buffer.clear()
+		for y, row in enumerate(rows):
+			for x, data in enumerate(row):
+				self.buffer[y][x] = self.default_char._replace(data=data)
+		self.soft = {y - drop for y in soft if y >= drop}
+		self.lines, self.columns = lines, columns
+		self.set_margins()
+		self.cursor.y, self.cursor.x = cursor[0] - drop, min(cursor[1], columns - 1)
+		self.dirty.update(range(lines))
+
+
 class Term:
 	"""Un shell en un pseudo-terminal de <cols> x <rows>."""
 
-	def __init__(self, argv, cols, rows, home, strace_log=None):
-		self.screen = XtermScreen(cols, rows)
+	def __init__(self, argv, cols, rows, home, strace_log=None, reflow=False):
+		screen_class = ReflowScreen if reflow else XtermScreen
+		self.screen = screen_class(cols, rows)
 		self.stream = pyte.ByteStream(self.screen)
 		self.bracketed_paste = False
 		self.clipboard = []
 		self.bytes_out = 0
+		self.reports = 0
 		self.strace_log = strace_log
 		self.marks = []
 
@@ -98,6 +213,7 @@ class Term:
 		for match in re.finditer(rb"\x1b\]52;c;([A-Za-z0-9+/=]*)\x07", data):
 			self.clipboard.append(base64.b64decode(match.group(1)).decode("utf-8", errors="replace"))
 		self.bytes_out += len(data)
+		self.reports += data.count(b"\x1b[6n")
 		self.stream.feed(data)
 
 	def pump(self, quiet=0.25, limit=120.0):

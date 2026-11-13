@@ -31,6 +31,7 @@
 	#define ESCAPE_TIMEOUT		20		// ms para decidir si ESC va solo, en vi
 	#define SEQUENCE_TIMEOUT	50		// ms para el resto de una secuencia o de un carácter UTF-8
 	#define REPORT_TIMEOUT		500		// ms para la respuesta a ESC[6n
+	#define RESIZE_QUIET		100		// ms sin otro SIGWINCH para dar por terminado un cambio de tamaño
 	#define READ_BLOCK			4096
 	#define CTRL_C				3
 
@@ -397,6 +398,37 @@
 		}
 
 	#pragma endregion
+
+#pragma endregion
+
+#pragma region "Resize"
+
+	// Espera a que el tamaño del terminal deje de cambiar: RESIZE_QUIET ms sin otro SIGWINCH.
+	// Al arrastrar el borde de la ventana llegan muchos seguidos, y repintar en cada uno deja
+	// restos en los terminales que recolocan el texto. Lo que se escriba mientras se queda en el
+	// terminal, y un SIGINT o un SIGHUP cortan la espera y quedan pendientes para key_read
+	void key_settle_resize(void) {
+		sigset_t		blocked, previous;
+		struct timespec	limit;
+
+		sigemptyset(&blocked);
+		sigaddset(&blocked, SIGINT);
+		sigaddset(&blocked, SIGWINCH);
+		while (1) {
+			sigprocmask(SIG_BLOCK, &blocked, &previous);
+			terminal.pending_resize = 0;
+			if (terminal.pending_interrupt || terminal.pending_hangup) {
+				sigprocmask(SIG_SETMASK, &previous, NULL);
+				return;
+			}
+			limit.tv_sec = RESIZE_QUIET / 1000;
+			limit.tv_nsec = (long)(RESIZE_QUIET % 1000) * 1000000L;
+			int result = pselect(0, NULL, NULL, NULL, &limit, &previous);
+			sigprocmask(SIG_SETMASK, &previous, NULL);
+			// Otra señal, como SIGCHLD, vuelve a empezar la espera
+			if (!result) return;
+		}
+	}
 
 #pragma endregion
 

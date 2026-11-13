@@ -1013,36 +1013,88 @@
 
 	#pragma region "Resize"
 
+		// Cómo ha quedado la línea en pantalla tras el cambio de tamaño
+		typedef enum e_reflow {
+			REFLOW_UNKNOWN,				// no se sabe: el terminal no contesta o los dos casos coinciden
+			REFLOW_NONE,				// las filas siguen donde estaban, como en xterm
+			REFLOW_DONE					// el terminal ha recolocado el texto, como Windows Terminal o VTE
+		} t_reflow;
+
+		// Pregunta al terminal dónde ha quedado el cursor. Si ha recolocado el texto, el cursor
+		// está donde lo pondría la línea pintada con el ancho nuevo; si no, sigue en su columna.
+		// Además, el principio de la línea no puede estar por encima de la pantalla
+		static t_reflow detect_reflow(size_t kept_col, size_t kept_up, size_t moved_col, size_t moved_up, size_t *row) {
+			static int	no_report;
+			size_t		column = 0;
+
+			if (no_report || !g_caps.cursor_report) return (REFLOW_UNKNOWN);
+			if (!key_cursor_position(row, &column)) {
+				no_report = 1;
+				return (REFLOW_UNKNOWN);
+			}
+			if (column >= columns()) column = columns() - 1;
+
+			int kept = (column == kept_col && *row >= kept_up);
+			int moved = (column == moved_col && *row >= moved_up);
+			if (kept && !moved) return (REFLOW_NONE);
+			if (moved && !kept) return (REFLOW_DONE);
+			return (REFLOW_UNKNOWN);
+		}
+
 		// El terminal ha cambiado de tamaño. Se sube a la primera fila visible de la línea, se borra
 		// y se vuelve a empezar ahí con el tamaño nuevo. Hay terminales que recolocan el texto al
-		// cambiar el ancho y otros que no: se sube lo menor de las dos cuentas, que nunca borra
-		// lo que había encima de la línea. Si se queda corto, quedan restos de la línea arriba
+		// cambiar el ancho y otros que no, y la posición del cursor dice cuál es el caso. Si no se
+		// sabe, se sube lo menor de las dos cuentas, que nunca borra lo que había encima de la
+		// línea, aunque se quede corto y deje restos de ella arriba
 		void display_resize(void) {
 			load_caps();
+			key_settle_resize();
+
 			size_t old_up = g_screen.cursor.row - g_screen.top;
+			size_t old_col = g_screen.cursor.col;
 			size_t old_origin = g_screen.origin;
+			int		old_top = (g_screen.top != 0);
 
 			terminal_update_limits();
-			size_t new_up = old_up;
+			size_t width = columns();
+
+			// Las filas no se han movido: el cursor sigue en su columna, o en la última si ya no cabe
+			size_t kept_up = old_up;
+			size_t kept_col = old_col;
+			if (kept_col >= width) kept_col = width - 1;
+
+			// El terminal ha recolocado el texto: la línea está pintada con el ancho nuevo, y lo que
+			// había delante del prompt en su fila ocupa ahora otras columnas
+			size_t moved_origin = old_origin % width;
+			size_t moved_up = old_up;
+			size_t moved_col = kept_col;
 			if (g_screen.shown_prompt) {
 				t_line		line = { g_screen.shown_prompt, strlen(g_screen.shown_prompt), g_screen.shown_text, g_screen.shown_len };
 				t_position	cursor_position;
 				t_position	end;
 
-				if (g_screen.origin >= columns()) g_screen.origin = 0;
+				g_screen.origin = moved_origin;
 				layout(&line, g_screen.cursor_offset, &cursor_position, &end);
-				new_up = normalize(cursor_position).row;
+				cursor_position = normalize(cursor_position);
+				moved_up = cursor_position.row;
+				moved_col = cursor_position.col;
 			}
 
-			size_t up = old_up;
-			if (new_up < up) up = new_up;
+			size_t		row = screen_rows() - 1;
+			t_reflow	reflow = detect_reflow(kept_col, kept_up, moved_col, moved_up, &row);
+
+			size_t up = kept_up;
+			if (reflow == REFLOW_DONE || (reflow == REFLOW_UNKNOWN && moved_up < up)) up = moved_up;
+			if (up > row) up = row;
 			if (up >= screen_rows()) up = screen_rows() - 1;
+
+			// La columna del prompt solo se conserva si se ha llegado de verdad a su fila
+			size_t column = 0;
+			if (reflow == REFLOW_DONE && up == moved_up)							column = moved_origin;
+			else if (reflow != REFLOW_DONE && !old_top && up == old_up && old_origin < width)	column = old_origin;
 
 			out_string(g_caps.carriage_return);
 			move_steps(g_caps.up, g_caps.up_n, up);
-
-			size_t column = 0;
-			if (!g_screen.top && up == old_up && old_origin < columns()) column = old_origin;
 			move_steps(g_caps.right, g_caps.right_n, column);
 			out_string(g_caps.clear_end);
 

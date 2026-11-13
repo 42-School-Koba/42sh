@@ -44,6 +44,7 @@
 	void			key_deadline_set(int seconds);
 	int				key_deadline_remaining(void);
 	int				key_cursor_position(size_t *row, size_t *column);
+	void			key_settle_resize(void);
 	int				key_pending(void);
 	void			key_free(void);
 

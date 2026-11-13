@@ -319,23 +319,39 @@ def test_deshacer_vi(home):
 	return False, f"la línea queda {line!r}"
 
 
+def screen_rows_text(term):
+	"""Filas de la pantalla sin los espacios del final ni las filas vacías de abajo."""
+	rows = [row.rstrip() for row in term.lines()]
+	while rows and not rows[-1]:
+		rows.pop()
+	return rows
+
+
+def expected_screen(lines, cols):
+	"""Filas de varias líneas seguidas partidas con el ancho cols, y el cursor al final de la última."""
+	rows = []
+	for line in lines[:-1]:
+		rows += expected_layout(line, cols)[0]
+	last, (row, col) = expected_layout(lines[-1], cols)
+	cursor = (len(rows) + row, col)
+	rows += last
+	return [row.rstrip() for row in rows], cursor
+
+
 def test_redimensionar(home):
-	"""Al cambiar el ancho, la línea se repinta entera con el ancho nuevo y se sigue pudiendo editar."""
+	"""Al cambiar el ancho, la línea se repinta entera con el ancho nuevo, sin restos encima, y se sigue pudiendo editar."""
 	term = start(40, 12, home)
 	term.action("\x0c", quiet=0.3)
 	prompt = prompt_row(term)
 	line = "echo " + "b" * 70
 	term.action(line, quiet=0.3)
-	for cols in (30, 50, 25):
+	for cols in (30, 50, 25, 60):
 		term.resize(cols, 12)
-		rows, expected_cursor = expected_layout(prompt + line, cols)
-		screen = [row.rstrip() for row in term.lines()]
-		row, col = term.cursor()
-		# Al ensanchar pueden quedar restos de la línea encima: basta con que esté entera debajo
-		first = row - expected_cursor[0]
-		if first < 0 or screen[first:first + len(rows)] != rows or col != expected_cursor[1]:
+		rows, expected_cursor = expected_screen([prompt + line], cols)
+		screen = screen_rows_text(term)
+		if screen != rows or term.cursor() != expected_cursor:
 			term.close()
-			return False, f"con {cols} columnas: {screen} con el cursor en {(row, col)}; se esperaba {rows}"
+			return False, f"con {cols} columnas: {screen} con el cursor en {term.cursor()}; se esperaba {rows} con {expected_cursor}"
 	term.action("\x01X", quiet=0.3)
 	term.action("\r", quiet=0.4)
 	term.action("history -w\r", quiet=0.4)
@@ -344,6 +360,64 @@ def test_redimensionar(home):
 	if "X" + line in history:
 		return True, ""
 	return False, f"en el historial: {history[-1] if history else '(vacío)'!r}"
+
+
+def test_redimensionar_recolocando(home):
+	"""En un terminal que recoloca el texto al cambiar el ancho, la línea se repinta una vez, sin el prompt repetido ni borrar lo de encima."""
+	term = Term([SH42], 40, 12, home, reflow=True)
+	term.pump(quiet=0.6)
+	term.action("\x0c", quiet=0.3)
+	prompt = prompt_row(term)
+	term.action("echo uno\r", quiet=0.4)
+	term.action("printf abc\r", quiet=0.4)
+	line = "echo " + "c" * 70
+	term.action(line, quiet=0.3)
+	before = [prompt + "echo uno", "uno", prompt + "printf abc"]
+	for cols in (30, 50, 25, 60, 33):
+		term.resize(cols, 12)
+		rows, expected_cursor = expected_screen(before + ["abc" + prompt + line], cols)
+		screen = screen_rows_text(term)
+		if screen != rows or term.cursor() != expected_cursor:
+			term.close()
+			return False, f"con {cols} columnas: {screen} con el cursor en {term.cursor()}; se esperaba {rows} con {expected_cursor}"
+	# Con el cursor en medio de la línea
+	term.action("\x01" + "\x1bf" * 2, quiet=0.3)
+	term.resize(45, 12)
+	rows, _ = expected_screen(before + ["abc" + prompt + line], 45)
+	screen = screen_rows_text(term)
+	if screen != rows:
+		term.close()
+		return False, f"con el cursor en medio: {screen}; se esperaba {rows}"
+	term.action("X\r", quiet=0.4)
+	term.action("history -w\r", quiet=0.4)
+	term.close()
+	history = history_lines(home)
+	if "echo " + "c" * 70 + "X" in history or any(entry.startswith("echo ") and "X" in entry for entry in history):
+		return True, ""
+	return False, f"en el historial: {history[-1] if history else '(vacío)'!r}"
+
+
+def test_redimensionar_arrastrando(home):
+	"""Al arrastrar el borde llegan muchos SIGWINCH seguidos: se repinta una sola vez, al acabar."""
+	term = Term([SH42], 60, 12, home, reflow=True)
+	term.pump(quiet=0.6)
+	term.action("\x0c", quiet=0.3)
+	prompt = prompt_row(term)
+	line = "echo " + "d" * 80
+	term.action(line, quiet=0.3)
+	reports = term.reports
+	for cols in range(59, 30, -2):
+		term.resize(cols, 12, quiet=0.01)
+	term.pump(quiet=0.4)
+	rows, expected_cursor = expected_screen([prompt + line], 31)
+	screen = screen_rows_text(term)
+	cursor, queries = term.cursor(), term.reports - reports
+	term.close(keys="\x03exit\r")
+	if queries != 1:
+		return False, f"{queries} consultas de la posición del cursor en vez de 1"
+	if screen != rows or cursor != expected_cursor:
+		return False, f"{screen} con el cursor en {cursor}; se esperaba {rows} con {expected_cursor}"
+	return True, ""
 
 
 def test_kill_int_en_el_prompt(home):

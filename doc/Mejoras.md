@@ -203,6 +203,12 @@ r
 fin 2
 ```
 
+## Cambio de tamaño del terminal
+
+**bash:** readline repinta la línea en cada `SIGWINCH` y sube siempre las filas que ocupaba la línea con el ancho viejo. En los terminales que recolocan el texto al cambiar el ancho (Windows Terminal, VTE, kitty), la línea ya ocupa otras filas, así que al arrastrar el borde de la ventana quedan restos y el prompt repetido, uno por cada repintado intermedio.
+
+**42sh:** espera a que pasen 100 ms sin otro `SIGWINCH` y repinta una sola vez. Antes de subir pregunta al terminal la posición del cursor (`ESC[6n`). Si el terminal no ha recolocado el texto, el cursor sigue en su columna. Si lo ha recolocado, está donde lo pondría la línea partida con el ancho nuevo. Así sabe cuántas filas tiene que subir, y nunca más de las que hay en pantalla por encima del cursor. Si el terminal no contesta, o los dos casos dan la misma columna, sube lo menor de las dos cuentas: puede dejar algún resto, pero nunca borra lo que había encima de la línea. Lo prueban `redimensionar`, `redimensionar_recolocando` y `redimensionar_arrastrando` en `tests/editor/run.py`, con un emulador que recoloca el texto como Windows Terminal.
+
 ## Ausencias
 
 Lo que bash tiene y 42sh no, a propósito.
