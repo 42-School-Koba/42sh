@@ -5,6 +5,7 @@ que se comporte como xterm, VTE y el terminal de VS Code con los caracteres
 anchos. Opcionalmente lo ejecuta bajo strace para contar las llamadas a write().
 """
 
+import base64
 import fcntl
 import os
 import re
@@ -58,6 +59,7 @@ class Term:
 		self.screen = XtermScreen(cols, rows)
 		self.stream = pyte.ByteStream(self.screen)
 		self.bracketed_paste = False
+		self.clipboard = []
 		self.bytes_out = 0
 		self.strace_log = strace_log
 		self.marks = []
@@ -92,6 +94,9 @@ class Term:
 		# El modo de bracketed paste no lo sigue pyte: se detecta en la salida.
 		for match in re.finditer(rb"\x1b\[\?2004([hl])", data):
 			self.bracketed_paste = match.group(1) == b"h"
+		# Lo que el shell manda al portapapeles del sistema (OSC 52), que pyte no sigue
+		for match in re.finditer(rb"\x1b\]52;c;([A-Za-z0-9+/=]*)\x07", data):
+			self.clipboard.append(base64.b64decode(match.group(1)).decode("utf-8", errors="replace"))
 		self.bytes_out += len(data)
 		self.stream.feed(data)
 

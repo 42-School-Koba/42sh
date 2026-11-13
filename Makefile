@@ -73,6 +73,7 @@ SRCS	=	main.c											\
 			terminal/readinput/common/history.c				\
 			terminal/readinput/common/history_file.c		\
 			terminal/readinput/common/keys.c				\
+			terminal/readinput/common/killring.c			\
 			terminal/readinput/common/prompt.c				\
 			terminal/readinput/common/termcaps.c			\
 			terminal/readinput/common/terminfo.c			\

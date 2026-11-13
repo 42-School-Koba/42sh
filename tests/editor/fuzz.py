@@ -40,10 +40,12 @@ FAILS = os.path.join(ROOT, "tests", "editor", "fallos")
 TEXT = ["a", "z", "0", " ", "-", "'", "\"", "$", "(", ")", "{", "|", ";", "\\", "漢", "é", "é", "ñ", "😀",
 		"​", "\t", "ls ", "echo ", "$HOME", "${", "$(", "~/", "/us"]
 INVALID = [b"\xff", b"\xc3", b"\xe6\xbc", b"\x1b[", b"\x1b[1;", b"\x1bO", b"\x1b[999;999R", b"\x00"]
+# Ctrl+V va siempre con su tecla: suelto al final de una tanda, insertaría el Ctrl+C que la cierra
 EMACS = ["\x1b[D", "\x1b[C", "\x1b[A", "\x1b[B", "\x1b[H", "\x1b[F", "\x1b[1;5D", "\x1b[1;5C", "\x1b[3~",
 		"\x01", "\x05", "\x02", "\x06", "\x7f", "\x08", "\x0b", "\x15", "\x17", "\x19", "\x14", "\x1f",
 		"\x12", "\x07", "\x0c", "\x10", "\x0e", "\x16x", "\x1bb", "\x1bf", "\x1bd", "\x1b\x7f", "\x1b.",
-		"\x1bu", "\x1bl", "\x1bc", "\x1by", "\x1b"]
+		"\x1bu", "\x1bl", "\x1bc", "\x1by", "\x1b", "\x00", "\x1bw", "\x18\x18", "\x18\x15", "\x18",
+		"\x16\t", "\x16\x1b[A", "\x1bOH", "\x1bOF", "\x1b[1~", "\x1b[4~", "\x1b[7~", "\x1b[8~", "\x1bOD"]
 VI = ["h", "l", "w", "b", "e", "W", "B", "E", "0", "$", "^", "x", "X", "D", "C", "S", "s", "rq", "dw", "db",
 		"dd", "cw", "yw", "yy", "p", "P", "u", ".", "~", "fa", "Fz", "ta", ";", ",", "i", "a", "A", "I", "k",
 		"j", "G", "3", "R", "\x1b", "\x7f", "\x0c", "\t", "\x15", "\x17"]
@@ -59,7 +61,8 @@ def random_key(rng, vi, insert):
 	if choice < 0.55:
 		return rng.choice(TEXT)
 	if vi:
-		return rng.choice(["\x1b", "\x7f", "\x17", "\x15", "\t", "\x1b[D", "\x1b[C", "\x1b[A", "\x1b[B"])
+		return rng.choice(["\x1b", "\x7f", "\x17", "\x15", "\x19", "\x16\t", "\t", "\x1b[D", "\x1b[C", "\x1b[A",
+							"\x1b[B", "\x1bOH", "\x1b[4~"])
 	return rng.choice(EMACS)
 
 

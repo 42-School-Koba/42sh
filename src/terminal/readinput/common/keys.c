@@ -5,6 +5,7 @@
 
 	#include "terminal/terminal.h"
 	#include "terminal/readinput/keys.h"
+	#include "terminal/readinput/terminfo.h"
 	#include "internal/shell.h"
 
 	#include <errno.h>
@@ -291,6 +292,36 @@
 
 	#pragma endregion
 
+	#pragma region "Normalize"
+
+		// Inicio, Fin y las flechas llegan de forma distinta según el terminal y su modo: ESC O H
+		// con el teclado en modo aplicación, ESC[1~ en tmux, screen y la consola de Linux, ESC[7~
+		// en rxvt. Todas se convierten en la forma de xterm, ESC[H, ESC[F y ESC[A a ESC[D, que es
+		// la que reconocen los modos. También las de khome y kend del terminfo del terminal
+		static void normalize(t_key *key) {
+			static const char *const	aliases[][2] = {
+				{ "\033OH", "\033[H" }, { "\033[1~", "\033[H" }, { "\033[7~", "\033[H" },
+				{ "\033OF", "\033[F" }, { "\033[4~", "\033[F" }, { "\033[8~", "\033[F" },
+				{ "\033OA", "\033[A" }, { "\033OB", "\033[B" }, { "\033OC", "\033[C" }, { "\033OD", "\033[D" },
+				{ NULL, NULL }
+			};
+			const char	*home = terminfo_string(TI_KEY_HOME);
+			const char	*end = terminfo_string(TI_KEY_END);
+			const char	*canonical = NULL;
+
+			key->bytes[key->len] = '\0';
+			for (size_t i = 0; aliases[i][0] && !canonical; ++i)
+				if (!strcmp((const char *)key->bytes, aliases[i][0])) canonical = aliases[i][1];
+			if (!canonical && home && *home && !strcmp((const char *)key->bytes, home))	canonical = "\033[H";
+			if (!canonical && end && *end && !strcmp((const char *)key->bytes, end))	canonical = "\033[F";
+			if (!canonical) return;
+
+			key->len = strlen(canonical);
+			memcpy(key->bytes, canonical, key->len + 1);
+		}
+
+	#pragma endregion
+
 	#pragma region "Deadline"
 
 		// Arma el plazo de TMOUT, en segundos desde ahora, o lo quita con 0 o menos
@@ -318,8 +349,8 @@
 
 	#pragma region "Read"
 
-		// Devuelve la siguiente tecla. Mientras se espera, una señal pendiente corta la espera
-		// Ctrl+@ da un NUL, que cortaría la línea: se descarta, y en bash tampoco inserta nada
+		// Devuelve la siguiente tecla. Mientras se espera, una señal pendiente corta la espera.
+		// Ctrl+Espacio (Ctrl+@) da una tecla NUL: pone la marca en emacs y en lo demás se descarta
 		t_key_status key_read(t_key *key, int meta) {
 			memset(key, 0, sizeof(*key));
 
@@ -330,7 +361,6 @@
 			}
 
 			while (1) {
-				while (queued() && !queue_at(0)) consume(1);
 				if (queued()) break;
 
 				// Con TMOUT, al vencer el plazo; y hasta que se quite, cada lectura lo repite
@@ -358,7 +388,11 @@
 				}
 			}
 
-			if (queue_at(0) == '\033') return (read_escape(key, meta));
+			if (queue_at(0) == '\033') {
+				t_key_status status = read_escape(key, meta);
+				if (status == KEY_OK && !key->paste) normalize(key);
+				return (status);
+			}
 			return (take(key, utf8_length(0)));
 		}
 

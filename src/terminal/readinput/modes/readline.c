@@ -3,6 +3,7 @@
 	#include "terminal/terminal.h"
 	#include "terminal/readinput/display.h"
 	#include "terminal/readinput/history.h"
+	#include "terminal/readinput/killring.h"
 	#include "terminal/readinput/prompt.h"
 	#include "terminal/readinput/readinput.h"
 	#include "terminal/readinput/termcaps.h"
@@ -19,6 +20,7 @@
 	}	t_word;
 
 	static char	*tmp_line;
+	static int	ctrl_x;				// Ctrl+X espera la segunda tecla
 
 	static void home();
 
@@ -105,15 +107,11 @@
 
 			#pragma region "Start"						("CTRL + U")
 
+				// Corta desde el principio de la línea hasta el cursor
 				static void backspace_start() {
-					if (!buffer.length || !buffer.position || buffer.position > buffer.length) { display_beep(); return; }
+					if (!buffer.position || buffer.position > buffer.length) { display_beep(); return; }
 
-					undo_push(0);
-
-					memmove(&buffer.value[0], &buffer.value[buffer.position], buffer.length - buffer.position);
-					buffer.length -= buffer.position;
-					buffer.position = 0;
-					buffer.value[buffer.length] = '\0';
+					kill_ring_cut(0, buffer.position, KILL_BACKWARD);
 				}
 
 			#pragma endregion
@@ -141,24 +139,29 @@
 
 			#pragma region "Word"						("CTRL + Del")
 
+				// Corta hasta el final de la palabra, con los signos de puntuación como separadores
 				static void delete_word() {
 					if (buffer.position >= buffer.length) return;
-					
-					undo_push(0);
 
 					size_t end_pos = buffer.position;
-				
+
 					while (end_pos < buffer.length && (isspace(buffer.value[end_pos]) || ispunct(buffer.value[end_pos])))
 						end_pos++;
 					while (end_pos < buffer.length && !isspace(buffer.value[end_pos]) && !ispunct(buffer.value[end_pos]))
 						end_pos += char_size(buffer.value[end_pos]);
-				
-					size_t delete_len = end_pos - buffer.position;
-				
-					if (delete_len > 0) {
-						memmove(&buffer.value[buffer.position], &buffer.value[end_pos], buffer.length - end_pos + 1);
-						buffer.length -= delete_len;
-					}
+
+					kill_ring_cut(buffer.position, end_pos, KILL_FORWARD);
+				}
+
+			#pragma endregion
+
+			#pragma region "Kill Line"					("CTRL + K")
+
+				// Corta desde el cursor hasta el final de la línea
+				static void kill_line() {
+					if (buffer.position > buffer.length) return;
+
+					kill_ring_cut(buffer.position, buffer.length, KILL_FORWARD);
 				}
 
 			#pragma endregion
@@ -424,6 +427,111 @@
 
 		#pragma endregion
 
+		#pragma region "Words"							("ALT + F, ALT + B, ALT + D, ALT + BackSpace, CTRL + W")
+
+			// Las palabras de readline: letras y cifras. Los bytes de un carácter UTF-8 cuentan
+			// como letras, así que «añó» es una sola palabra
+			static int is_word(size_t position) {
+				unsigned char c = buffer.value[position];
+
+				return (c >= 0x80 || isalnum(c));
+			}
+
+			static size_t word_forward(size_t position) {
+				while (position < buffer.length && !is_word(position))	position++;
+				while (position < buffer.length && is_word(position))	position++;
+				return (position);
+			}
+
+			static size_t word_backward(size_t position) {
+				while (position > 0 && !is_word(position - 1))	position--;
+				while (position > 0 && is_word(position - 1))	position--;
+				return (position);
+			}
+
+			// Alt+F y Alt+B: al final de la palabra siguiente y al principio de la anterior
+			static void forward_word()	{ buffer.position = word_forward(buffer.position); }
+			static void backward_word()	{ buffer.position = word_backward(buffer.position); }
+
+			// Alt+D: corta hasta el final de la palabra
+			static void kill_word() {
+				kill_ring_cut(buffer.position, word_forward(buffer.position), KILL_FORWARD);
+			}
+
+			// Alt+Backspace: corta hasta el principio de la palabra
+			static void backward_kill_word() {
+				if (!buffer.position) { display_beep(); return; }
+
+				kill_ring_cut(word_backward(buffer.position), buffer.position, KILL_BACKWARD);
+			}
+
+			// Ctrl+W: corta hasta el espacio anterior, como unix-word-rubout
+			static void unix_word_rubout() {
+				if (!buffer.position) { display_beep(); return; }
+
+				size_t start = buffer.position;
+				while (start > 0 && (buffer.value[start - 1] == ' ' || buffer.value[start - 1] == '\t'))	start--;
+				while (start > 0 && buffer.value[start - 1] != ' ' && buffer.value[start - 1] != '\t')	start--;
+				kill_ring_cut(start, buffer.position, KILL_BACKWARD);
+			}
+
+		#pragma endregion
+
+		#pragma region "Yank"							("CTRL + Y, ALT + Y")
+
+			static void yank() {
+				if (!kill_ring_yank()) display_beep();
+			}
+
+			static void yank_pop() {
+				if (!kill_ring_yank_pop()) display_beep();
+			}
+
+		#pragma endregion
+
+		#pragma region "Mark"							("CTRL + Space, ALT + W, CTRL + X CTRL + X")
+
+			// Ctrl+Espacio: pone la marca en el cursor
+			static void set_mark() {
+				buffer.mark = buffer.position;
+				buffer.mark_set = 1;
+			}
+
+			// Alt+W: copia lo que hay entre la marca y el cursor sin borrarlo. Sin marca, la línea
+			// entera. Cada copia es una entrada nueva, aunque siga a un corte
+			static void copy_region() {
+				size_t start = 0, end = buffer.length;
+
+				if (buffer.mark_set) {
+					start = buffer.mark;
+					end = buffer.position;
+					if (start > buffer.length) start = buffer.length;
+					if (start > end) { size_t swap = start; start = end; end = swap; }
+				}
+				if (start == end) { display_beep(); return; }
+				kill_ring_copy(start, end, KILL_ALONE);
+			}
+
+			// Ctrl+X Ctrl+X: cambia el cursor y la marca. Sin marca, la marca está al principio
+			static void exchange_mark() {
+				if (buffer.mark > buffer.length) { display_beep(); return; }
+
+				size_t position = buffer.position;
+				buffer.position = buffer.mark;
+				buffer.mark = position;
+				buffer.mark_set = 1;
+			}
+
+			// La tecla que sigue a Ctrl+X: Ctrl+X cambia cursor y marca, Ctrl+U deshace
+			static void ctrl_x_command() {
+				ctrl_x = 0;
+				if		(buffer.c == 24)	exchange_mark();
+				else if	(buffer.c == 21)	undo_pop();
+				else						display_beep();
+			}
+
+		#pragma endregion
+
 		#pragma region "Undo"							("CTRL + _")
 
 			static void undo() {
@@ -487,7 +595,14 @@
 						seq[result] = '\0';
 
 						if (result > 0) {
-							if (seq[0] == 't') { swap_word(); return (1); }						//	ALT + T			Swap word				(Not working with multi-width chars 漢 🤬)
+							char meta = tolower((unsigned char)seq[0]);
+							if (result == 1 && meta == 't') { swap_word();			return (1); }	//	ALT + T			Swap word				(Not working with multi-width chars 漢 🤬)
+							if (result == 1 && meta == 'f') { forward_word();		return (1); }	//	ALT + F			Next word end
+							if (result == 1 && meta == 'b') { backward_word();		return (1); }	//	ALT + B			Previous word start
+							if (result == 1 && meta == 'd') { kill_word();			return (1); }	//	ALT + D			Cut to the word end
+							if (result == 1 && meta == 'y') { yank_pop();			return (1); }	//	ALT + Y			Paste the previous cut
+							if (result == 1 && meta == 'w') { copy_region();		return (1); }	//	ALT + W			Copy the region or the line
+							if (result == 1 && (seq[0] == 127 || seq[0] == 8)) { backward_kill_word(); return (1); }	//	ALT + BackSpace	Cut to the word start
 							if (seq[0] == '[') { seq[1] = modifiers(seq);
 								if (seq[1] == 'A') 						arrow_up();				//	Up				History prev
 								if (seq[1] == 'B') 						arrow_down();			//	Down			History next
@@ -509,7 +624,8 @@
 		#pragma region "Specials"
 
 			static int specials() {
-				if (buffer.c == 127)						{ backspace();					}	//	[BackSpace]	Delete the previous character
+				if (buffer.c == 0)							{ set_mark();					}	//	[CTRL + Space]	Set the mark
+				else if (buffer.c == 127)					{ backspace();					}	//	[BackSpace]	Delete the previous character
 				else if	(buffer.c == 1)						{ home();						}	//	[CTRL + A]	Cursor to the start
 				else if (buffer.c == 2)						{ arrow_left(1);				}	//	[CTRL + B]	Cursor left
 				else if (buffer.c == 4)						{ delete_char();				}	//	[CTRL + D]	Delete
@@ -518,13 +634,17 @@
 				else if (buffer.c == 8)						{ backspace();					}	//	[CTRL + H]	Delete the previous character
 				else if (buffer.c == 9)						{ autocomplete();				}	//	[Tab]		Auto-Complete
 				else if (buffer.c == 10)					{ enter();						}	//	[CTRL + J]	Enter
-				else if (buffer.c == 11)					{ delete_end(1);				}	//	[CTRL + K]	Delete from cursor to end
+				else if (buffer.c == 11)					{ kill_line();					}	//	[CTRL + K]	Cut from cursor to end
 				else if (buffer.c == 12)					{ clear_screen();				}	//	[CTRL + L]	Clear screen
 				else if (buffer.c == 14)					{ arrow_down();					}	//	[CTRL + N]	History prev
 				else if (buffer.c == 16)					{ arrow_up();					}	//	[CTRL + P]	History next
 				else if (buffer.c == 18)					{ history_search();				}	//	[CTRL + R]	History incremental search
 				else if (buffer.c == 20)					{ swap_char();					}	//	[CTRL + T]	Swap the current character with the previous one
-				else if (buffer.c == 21)					{ backspace_start();			}	//	[CTRL + U]	Backspace from cursor to the start of the line
+				else if (buffer.c == 21)					{ backspace_start();			}	//	[CTRL + U]	Cut from the start of the line to the cursor
+				else if (buffer.c == 22)					{ readinput_quote_next();		}	//	[CTRL + V]	Insert the next key as is
+				else if (buffer.c == 23)					{ unix_word_rubout();			}	//	[CTRL + W]	Cut to the previous space
+				else if (buffer.c == 24)					{ ctrl_x = 1;					}	//	[CTRL + X]	Prefix: CTRL + X exchanges cursor and mark, CTRL + U undoes
+				else if (buffer.c == 25)					{ yank();						}	//	[CTRL + Y]	Paste the last cut
 				else if (buffer.c == 31)					{ undo();						}	//	[CTRL + _]	Undo last action
 				else if (buffer.c >= 1 && buffer.c <= 26)	{ ;								}	//	Ignore other CTRL + X commands
 				else if (buffer.c >= 28 && buffer.c <= 31)	{ ;								}	//	Ignore other CTRL + X commands
@@ -543,6 +663,10 @@
 
 	int readline(void) {
 		int result = 0;
+
+		// Ctrl+C corta la línea también tras Ctrl+X
+		if (ctrl_x && buffer.c != 3) { ctrl_x_command(); return (0); }
+		ctrl_x = 0;
 
 		if		(ctrl_d())			result = 1;
 		else if	(ctrl_c())			result = 1;

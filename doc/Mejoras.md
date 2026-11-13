@@ -150,16 +150,34 @@ hola
 
 **bash:** `set -o` y `shopt` solo tienen las opciones de bash; las de readline van aparte, en `bind` y en `~/.inputrc`.
 
-**42sh:** el editor tiene dos opciones más en `set -o`: `hide_ctrl_chars` (no escribir `^C` al cortar una línea) y `multiwidth_chars` (calcular el ancho de los caracteres anchos y combinados). Salen al final de `set -o` y de `set +o`, y lo que escribe `set +o` se relee igual. Todas las demás opciones de bash existen con su nombre, su orden y su valor por defecto, y fuera de un terminal se listan con el formato de bash; en un terminal, con colores.
+**42sh:** el editor tiene tres opciones más en `set -o`: `hide_ctrl_chars` (no escribir `^C` al cortar una línea), `multiwidth_chars` (calcular el ancho de los caracteres anchos y combinados) y `system_clipboard` (mandar lo cortado y lo copiado al portapapeles del sistema). Salen al final de `set -o` y de `set +o`, y lo que escribe `set +o` se relee igual. Todas las demás opciones de bash existen con su nombre, su orden y su valor por defecto, y fuera de un terminal se listan con el formato de bash; en un terminal, con colores.
 
 ```
-$ 42sh -c 'set +o' | tail -3
+$ 42sh -c 'set +o' | tail -4
 set +o xtrace
 set +o hide_ctrl_chars
 set -o multiwidth_chars
+set +o system_clipboard
 ```
 
 Como bash no las conoce, no salen en `SHELLOPTS`: un bash que herede `SHELLOPTS` exportada las rechazaría con `invalid option name`.
+
+## Copiar sin borrar y el portapapeles del sistema
+
+**bash:** readline solo copia al anillo de cortes borrando: `Ctrl+K`, `Ctrl+W` y compañía. `copy-region-as-kill` existe, pero no tiene ninguna tecla asignada, y lo cortado no sale del shell.
+
+**42sh:** `Alt+W` copia sin borrar lo que hay entre la marca (`Ctrl+Espacio`) y el cursor, o la línea entera si no se ha puesto marca. Cada copia es una entrada nueva del anillo, aunque siga a un corte. Con `set -o system_clipboard` (desactivada por defecto), cada corte y cada copia van también al portapapeles del sistema con la secuencia OSC 52, que entienden xterm, Windows Terminal, kitty y tmux: lo cortado en la shell se pega en cualquier otro programa. Como las demás opciones del editor, no sale en `SHELLOPTS`.
+
+```
+42sh> echo uno dos tres        ← Alt+W y Ctrl+Y
+42sh> echo uno dos tresecho uno dos tres
+```
+
+## Inicio y Fin en cualquier terminal
+
+**bash:** readline reconoce `Inicio` y `Fin` por las secuencias del terminfo y unas pocas fijas, así que según el terminal alguna se escapa (con `TERM=xterm`, la `ESC[7~` de rxvt escribe `~`), y en el modo comando de vi `ESC[1~` y `ESC[4~` se leen como órdenes sueltas: el `~` cambia mayúsculas y minúsculas.
+
+**42sh:** las secuencias de `Inicio` y `Fin` de todos los terminales conocidos (`ESC[H`, `ESC O H`, `ESC[1~`, `ESC[7~` y sus parejas de `Fin`) y las del terminfo funcionan en emacs y en los dos modos de vi.
 
 ## Variables dinámicas exportadas
 

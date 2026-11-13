@@ -49,6 +49,7 @@
 		{	"xtrace",					&shell.options.xtrace,						O_SET,		'x'	},
 		{	"hide_ctrl_chars",			&shell.options.hide_ctrl_chars,				O_SET,		0	},
 		{	"multiwidth_chars",			&shell.options.multiwidth_chars,			O_SET,		0	},
+		{	"system_clipboard",			&shell.options.system_clipboard,			O_SET,		0	},
 
 		//	=== SHOPT ===
 		{	"autocd",					&shell.options.autocd,						O_SHOPT,	0	},
@@ -199,7 +200,7 @@
 
 		for (int i = 0; options[i].name; ++i) {
 			if (options[i].type != type || (out && !*options[i].value)) continue;
-			if (!strcmp(options[i].name, "hide_ctrl_chars") || !strcmp(options[i].name, "multiwidth_chars")) continue;
+			if (!strcmp(options[i].name, "hide_ctrl_chars") || !strcmp(options[i].name, "multiwidth_chars") || !strcmp(options[i].name, "system_clipboard")) continue;
 			size_t name_len = strlen(options[i].name);
 			if (out && len + (len != 0) + name_len + 1 > size) break;
 			if (out && len) out[len] = ':';
@@ -333,6 +334,7 @@
 		shell.options.vi						= 0;
 		shell.options.hide_ctrl_chars			= 0;
 		shell.options.multiwidth_chars			= 1;
+		shell.options.system_clipboard			= 0;
 
 		//	=== HISTORY ===
 		shell.options.history					= 0;

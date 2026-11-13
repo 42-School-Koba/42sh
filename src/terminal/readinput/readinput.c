@@ -3,6 +3,7 @@
 	#include "terminal/terminal.h"
 	#include "terminal/readinput/display.h"
 	#include "terminal/readinput/history.h"
+	#include "terminal/readinput/killring.h"
 	#include "terminal/readinput/prompt.h"
 	#include "terminal/readinput/readinput.h"
 	#include "terminal/readinput/termcaps.h"
@@ -23,6 +24,7 @@
 	int			vi_mode;
 
 	static int	paste_mode;
+	static int	quote_next;			// Ctrl+V: la tecla siguiente entra tal cual
 	static int	plain_line;			// read -e: sin expansión del historial
 	static char	*g_initial;			// read -i: el texto con el que empieza la línea
 
@@ -96,6 +98,65 @@
 		free(temp);
 		buffer.position = end;
 		return (1);
+	}
+
+#pragma endregion
+
+#pragma region "Buffer"
+
+	#pragma region "Insert"
+
+		// Mete len bytes en position, sin mover el cursor. Devuelve 0 si no hay memoria
+		int buffer_insert(size_t position, const char *text, size_t len) {
+			if (!buffer.value || position > buffer.length) return (0);
+
+			while (buffer.length + len + 1 >= buffer.size) {
+				char *grown = realloc(buffer.value, buffer.size * 2);
+				if (!grown) return (0);
+				buffer.value = grown;
+				buffer.size *= 2;
+			}
+			memmove(&buffer.value[position + len], &buffer.value[position], buffer.length - position);
+			memcpy(&buffer.value[position], text, len);
+			buffer.length += len;
+			buffer.value[buffer.length] = '\0';
+			return (1);
+		}
+
+	#pragma endregion
+
+	#pragma region "Remove"
+
+		// Quita lo que va de start a end, sin mover el cursor
+		void buffer_remove(size_t start, size_t end) {
+			if (end > buffer.length) end = buffer.length;
+			if (start >= end) return;
+
+			memmove(&buffer.value[start], &buffer.value[end], buffer.length - end);
+			buffer.length -= end - start;
+			buffer.value[buffer.length] = '\0';
+		}
+
+	#pragma endregion
+
+#pragma endregion
+
+#pragma region "Quoted Insert"
+
+	// Ctrl+V en emacs y en el modo inserción de vi: la tecla siguiente entra tal cual
+	void readinput_quote_next(void) {
+		quote_next = 1;
+	}
+
+	// Inserta la tecla leída tal cual, con todos sus bytes: Tab da un tabulador, Enter un ^M y
+	// una flecha su secuencia de escape, como en readline. Ctrl+Espacio da un NUL, que cortaría
+	// la línea, y no se inserta
+	static void quoted_insert(void) {
+		if (!buffer.key.len || !buffer.key.bytes[0]) { display_beep(); return; }
+
+		undo_push(1);
+		if (buffer_insert(buffer.position, (const char *)buffer.key.bytes, buffer.key.len))
+			buffer.position += buffer.key.len;
 	}
 
 #pragma endregion
@@ -219,21 +280,7 @@
 			}
 
 			undo_push(0);
-			while (buffer.length + len + 1 >= buffer.size) {
-				char *grown = realloc(buffer.value, buffer.size * 2);
-				if (!grown) {
-					free(text);
-					return;
-				}
-				buffer.value = grown;
-				buffer.size *= 2;
-			}
-
-			memmove(&buffer.value[buffer.position + len], &buffer.value[buffer.position], buffer.length - buffer.position);
-			memcpy(&buffer.value[buffer.position], text, len);
-			buffer.position += len;
-			buffer.length += len;
-			buffer.value[buffer.length] = '\0';
+			if (buffer_insert(buffer.position, text, len)) buffer.position += len;
 			free(text);
 
 			// En el modo comando de vi, el cursor se queda sobre el último carácter
@@ -305,6 +352,8 @@
 			buffer.position = buffer.length = vi_mode = 0;
 			buffer.value = calloc(buffer.size, sizeof(char));
 			buffer.CTRL = buffer.ALT = buffer.SHIFT = 0;
+			buffer.mark = buffer.mark_set = 0;
+			quote_next = 0;
 			if (buffer.value && g_initial) {
 				size_t initial_len = strlen(g_initial);
 				if (initial_len + 1 >= buffer.size) {
@@ -332,8 +381,8 @@
 			restart_line();
 
 			while (!result) {
-				// En emacs, ESC es el prefijo de Meta
-				t_key_status status = key_read(&buffer.key, shell.options.emacs);
+				// En emacs, ESC es el prefijo de Meta, salvo tras Ctrl+V
+				t_key_status status = key_read(&buffer.key, shell.options.emacs && !quote_next);
 
 				if (status == KEY_EOF || !isatty(STDIN_FILENO)) {
 					terminal.input_closed = 1;
@@ -357,11 +406,23 @@
 
 				// Un SIGINT de fuera, como kill -INT, es lo mismo que Ctrl+C
 				if (status == KEY_INTERRUPT) {
+					quote_next = 0;
 					buffer.key.bytes[0] = 3;
 					buffer.key.len = 1;
 				}
 
 				if (buffer.key.paste || buffer.key.bytes[0] != '\t') autocomplete_forget();
+				kill_ring_next_key();
+				if (quote_next && !buffer.key.paste) {
+					quote_next = 0;
+					quoted_insert();
+					redisplay();
+					continue;
+				}
+				quote_next = 0;
+
+				// Ctrl+Espacio da un NUL: solo emacs lo usa, para poner la marca
+				if (!buffer.key.paste && !buffer.key.bytes[0] && (!shell.options.emacs || hist_searching)) continue;
 				if (buffer.key.paste) {
 					if (hist_searching) {
 						buffer.c = 0;
@@ -432,6 +493,7 @@
 			undo_clear();
 			autocomplete_forget();
 			vi_free();
+			kill_ring_free();
 			display_free();
 			key_free();
 		}

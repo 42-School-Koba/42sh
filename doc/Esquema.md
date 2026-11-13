@@ -9,6 +9,12 @@
 			- Dumb
 			- Emacs
 				- ALT + T		Swap word														(Not working with multi-width chars 漢 🤬)
+				- ALT + F		Next word end
+				- ALT + B		Previous word start
+				- ALT + D		Cut to the word end
+				- ALT + BackSp	Cut to the word start
+				- ALT + Y		Paste the previous cut											(Only after CTRL + Y or ALT + Y)
+				- ALT + W		Copy from the mark to the cursor, or the whole line without mark
 				- Up			History prev
 				- Down			History next
 				- Left			Cursor left
@@ -26,13 +32,18 @@
 				- [CTRL + H]	Delete the previous character
 				- [Tab]			Auto-Complete
 				- [CTRL + J]	Enter
-				- [CTRL + K]	Delete from cursor to end
+				- [CTRL + K]	Cut from cursor to end
 				- [CTRL + L]	Clear screen
 				- [CTRL + N]	History prev
 				- [CTRL + P]	History next
 				- [CTRL + R]	History incremental search
 				- [CTRL + T]	Swap the current character with the previous one
-				- [CTRL + U]	Backspace from cursor to the start of the line
+				- [CTRL + U]	Cut from the start of the line to the cursor
+				- [CTRL + V]	Insert the next key as is
+				- [CTRL + W]	Cut to the previous space
+				- [CTRL + X]	CTRL + X exchanges cursor and mark, CTRL + U undoes
+				- [CTRL + Y]	Paste the last cut
+				- [CTRL + Space]	Set the mark
 				- [CTRL + _]	Undo last action
 			- Vi
 				- Up			History next
@@ -50,7 +61,10 @@
 				- [CTRL + J]	Enter
 				- [CTRL + R]	History incremental search
 				- [CTRL + T]	Swap the current character with the previous one
-				- [CTRL + U]	Backspace from cursor to the start of the line
+				- [CTRL + U]	Cut from the start of the line to the cursor
+				- [CTRL + V]	Insert the next key as is										(Only in insertion mode)
+				- [CTRL + W]	Cut to the previous space
+				- [CTRL + Y]	Paste the last cut												(Only in insertion mode)
 				- [CTRL + _]	Undo the last change
 				- i				Enter insert mode at the cursor position
 				- I				Enter insert mode at the beginning of the line

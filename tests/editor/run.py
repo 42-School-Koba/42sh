@@ -896,6 +896,187 @@ def test_operadores_vi_4(home):
 	return check_vi_operators(home, 3)
 
 
+# Cortes y pegado: (texto, teclas, línea tras el prompt «$ », columna del cursor tras el prompt).
+# El anillo de cortes dura toda la sesión, así que cada caso cuenta con lo cortado en los de antes:
+# cada lista va entera y en orden en un mismo terminal. Los resultados de las listas _BASH son los
+# de bash 5.2; los de _42SH, lo que 42sh hace mejor (doc/Mejoras.md): Alt+W, Inicio y Fin de rxvt y
+# en el modo comando de vi, y Ctrl+Espacio, que no mete un NUL en la línea
+KILLS_EMACS_BASH = [
+	('uno dos tres', "\x01\x0b\x19", 'uno dos tres', 12),
+	('uno dos tres', "\x17\x17\x19", 'uno dos tres', 12),
+	('uno dos tres', "\x17\x02\x02\x17\x19", 'uno dos', 6),
+	('uno dos tres', "\x02\x02\x02\x02\x15\x19", 'uno dos tres', 8),
+	('uno dos tres', "\x01\x1bd\x1bd\x19", 'uno dos tres', 7),
+	('uno dos tres', "\x0bX\x15\x19\x1by", 'uno dos', 7),
+	('uno dos tres', "\x1b\x7f\x19", 'uno dos tres', 12),
+	('uno dos tres', "\x0b\x19\x19", 'uno dos trestrestres', 20),
+	('uno dos tres', "\x1by", 'uno dos tres', 12),
+	('uno dos tres', "\x17\x01\x0b\x19\x1by\x1by", 'tres', 4),
+	('uno dos tres', "\x17\x19\x1f", 'uno dos', 8),
+	('uno.dos  tres', "\x17\x17\x19", 'uno.dos  tres', 13),
+	('uno.dos  tres', "\x1b\x7f\x1b\x7f\x19", 'uno.dos  tres', 13),
+	('uno.dos tres', "\x01\x1bd\x1bd\x19", 'uno.dos tres', 7),
+	('uno dos tres', "\x01\x1bf\x1bf\x0b\x01\x19", ' tresuno dos', 5),
+	('uno dos tres', "\x1bb\x1bb\x17\x19", 'uno dos tres', 4),
+	('uno dos tres', "\x02\x02\x1bd\x19", 'uno dos tres', 12),
+	('añó ñú dos', "\x1bb\x1bb\x1bd\x19\x19", 'añó ñúñú dos', 8),
+	('uno dos tres', "\x1bOHX\x1bOFY", 'Xuno dos tresY', 14),
+	('uno dos tres', "\x1b[1~X\x1b[4~Y", 'Xuno dos tresY', 14),
+	('uno dos tres', "\x1bOD\x1bODZ", 'uno dos trZes', 11),
+	('uno dos', "\x01\x16\x09X", '      Xuno dos', 7),
+	('uno dos', "\x16\x01\x16\x1b", 'uno dos^A^[', 11),
+	('uno dos', "\x16\x0dX", 'uno dos^MX', 10),
+	('uno dos tres', "\x01\x1bf\x00\x1bf\x18\x18Z", 'unoZ dos tres', 4),
+	('uno dos tres', "\x18\x18Z", 'Zuno dos tres', 1),
+	('uno dos tres', "\x02\x02\x00\x01\x18\x18Z\x18\x18W", 'Wuno dos trZes', 1),
+	('uno dos tres', "\x17\x18\x15", 'uno dos tres', 12),
+	('uno dos tres', "\x18aZ", 'uno dos tresZ', 13),
+	('uno dos tres', "\x1bF\x1bB\x1bDQ", 'uno dos Q', 9),
+]
+
+KILLS_EMACS_42SH = [
+	('uno dos tres', "\x1b[7~X\x1b[8~Y", 'Xuno dos tresY', 14),
+	('uno dos tres', "\x1bw\x05\x19", 'uno dos tresuno dos tres', 24),
+	('uno dos tres', "\x01\x00\x1bf\x1bw\x05\x19", 'uno dos tresuno', 15),
+	('uno dos tres', "\x01\x1bf\x00\x05\x1bw\x01\x19", ' dos tresuno dos tres', 9),
+	('uno dos tres', "\x00\x1bw\x19", 'uno dos tres dos tres', 21),
+	('uno dos', "\x16\x00X", 'uno dosX', 8),
+]
+
+KILLS_VI_BASH = [
+	('abc', "\x1b0xp", 'bac', 1),
+	('abc', "\x1b0xxp", 'cb', 1),
+	('abcd', "\x1bXp", 'abdc', 3),
+	('uno dos', "\x1b0wDP", 'unodos', 5),
+	('uno dos', "\x1b0wCzz\x1bp", 'uno zzdos', 8),
+	('uno dos', "\x1b0slz\x1bp", 'lzuno dos', 2),
+	('uno dos', "\x1bSzz\x1bp", 'zzuno dos', 8),
+	('uno dos', "\x17\x1bP", 'unodos', 5),
+	('uno dos', "\x17\x19", 'uno dos', 7),
+	('uno dos', "\x15\x19", 'uno dos', 7),
+	('uno dos', "\x1b0dwxP", 'dos', 0),
+	('uno dos', "\x1b0dwdwP", 'dos', 2),
+	('uno dos', "\x1b0ywxp", 'nuo dos', 1),
+	('uno dos', "\x1b0wy$0P", 'dosuno dos', 2),
+	('uno dos tres', "\x17\x17\x19", 'uno dos', 8),
+	('uno dos tres', "\x17X\x17\x19", 'uno dos X', 9),
+	('uno dos', "\x16\x09X", 'uno dos       X', 15),
+	('uno dos', "\x1b03xp", ' unodos', 3),
+]
+
+KILLS_VI_42SH = [
+	('uno dos', "\x1b\x1b[1~iX\x1b\x1bOFaY", 'Xuno dosY', 9),
+	('uno dos', "\x1b0\x1b[4~iZ", 'uno doZs', 7),
+	('uno dos', "\x00X", 'uno dosX', 8),
+]
+
+
+def split_keys(keys, emacs):
+	"""Las teclas una a una: ESC[...final y ESC O x enteras y, en emacs, ESC con la tecla siguiente (Meta)."""
+	out, i = [], 0
+	while i < len(keys):
+		if keys[i] == "\x1b" and i + 1 < len(keys) and keys[i + 1] == "[":
+			j = i + 2
+			while j < len(keys) and not ("@" <= keys[j] <= "~"):
+				j += 1
+			out.append(keys[i:j + 1])
+			i = j + 1
+		elif keys[i] == "\x1b" and i + 2 < len(keys) and keys[i + 1] == "O":
+			out.append(keys[i:i + 3])
+			i += 3
+		elif keys[i] == "\x1b" and i + 1 < len(keys) and emacs:
+			out.append(keys[i:i + 2])
+			i += 2
+		else:
+			out.append(keys[i])
+			i += 1
+	return out
+
+
+def check_kills(home, mode, cases):
+	"""Escribe cada caso, pulsa sus teclas y compara la línea y el cursor; Ctrl+C pasa al siguiente."""
+	term = start(120, 10, home)
+	term.action(f"PS1='$ '; set -o {mode}\r", quiet=0.4)
+	failures = []
+	for text, keys, expected, column in cases:
+		term.action(text, quiet=0.1)
+		for key in split_keys(keys, mode == "emacs"):
+			term.action(key, quiet=0.08)
+		row, col = term.cursor()
+		got = (term.lines()[row].rstrip()[2:], col - 2)
+		if got != (expected, column):
+			failures.append(f"{text!r} + {keys!r}: esperado {(expected, column)!r}, obtenido {got!r}")
+		term.action("\x03", quiet=0.2)
+	term.close()
+	if failures:
+		return False, f"{len(failures)} de {len(cases)}: " + "; ".join(failures[:4])
+	return True, f"{len(cases)} casos"
+
+
+def test_cortes_emacs(home):
+	"""Ctrl+K, Ctrl+U, Ctrl+W, Alt+D, Alt+Backspace, Ctrl+Y y Alt+Y, Alt+F y Alt+B, la marca, Ctrl+V e
+	Inicio y Fin en sus secuencias dejan en emacs la misma línea que bash."""
+	return check_kills(home, "emacs", KILLS_EMACS_BASH)
+
+
+def test_cortes_emacs_mejoras(home):
+	"""Alt+W copia la zona entre la marca y el cursor, o la línea entera sin marca; Inicio y Fin de rxvt."""
+	return check_kills(home, "emacs", KILLS_EMACS_42SH)
+
+
+def test_cortes_vi(home):
+	"""x, X, D, C, s, S, d, y, Ctrl+W y Ctrl+U guardan en el anillo, y p, P y Ctrl+Y pegan, como en bash."""
+	return check_kills(home, "vi", KILLS_VI_BASH)
+
+
+def test_cortes_vi_mejoras(home):
+	"""Inicio y Fin en el modo comando de vi, y Ctrl+Espacio en el modo inserción no inserta nada."""
+	return check_kills(home, "vi", KILLS_VI_42SH)
+
+
+def test_anillo_compartido(home):
+	"""Lo cortado en emacs se pega con p en vi, y lo borrado en vi con Ctrl+Y en emacs."""
+	term = start(120, 10, home)
+	term.action("PS1='$ '\r", quiet=0.4)
+	term.action("echo uno dos\x17", quiet=0.1)
+	term.action("\x03", quiet=0.2)
+	term.action("set -o vi\r", quiet=0.4)
+	term.action("echo ", quiet=0.1)
+	term.action("\x1b", quiet=0.1)
+	term.action("p", quiet=0.1)
+	row, _ = term.cursor()
+	vi_line = term.lines()[row].rstrip()
+	term.action("0x", quiet=0.1)
+	term.action("\x03", quiet=0.2)
+	term.action("set -o emacs\r", quiet=0.4)
+	term.action("\x19", quiet=0.1)
+	row, _ = term.cursor()
+	emacs_line = term.lines()[row].rstrip()
+	term.close()
+	if vi_line != "$ echo dos" or emacs_line != "$ e":
+		return False, f"vi {vi_line!r}, emacs {emacs_line!r}"
+	return True, ""
+
+
+def test_portapapeles_del_sistema(home):
+	"""Con set -o system_clipboard, cada corte y cada copia van también al portapapeles con OSC 52,
+	y los cortes seguidos mandan la entrada entera. Sin la opción, no se manda nada."""
+	term = start(120, 10, home)
+	term.action("echo uno dos\x17", quiet=0.1)
+	term.action("\x03", quiet=0.2)
+	before = list(term.clipboard)
+	term.action("set -o system_clipboard\r", quiet=0.4)
+	term.action("echo uno dos\x17\x17", quiet=0.2)
+	term.action("\x03", quiet=0.2)
+	term.action("echo ñú\x1bw", quiet=0.2)
+	term.action("\x03", quiet=0.2)
+	got = list(term.clipboard)
+	term.close()
+	if before or got != ["dos", "uno dos", "echo ñú"]:
+		return False, f"sin la opción {before!r}, con ella {got!r}"
+	return True, ""
+
+
 def screen_text(term):
 	return [line.rstrip() for line in term.lines()]
 

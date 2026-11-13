@@ -26,10 +26,12 @@
 			TI_CURSOR_LEFT			= 14,		// cub1 (le)
 			TI_CURSOR_RIGHT			= 17,		// cuf1 (nd)
 			TI_CURSOR_UP			= 19,		// cuu1 (up)
+			TI_KEY_HOME				= 76,		// khome (kh)
 			TI_PARM_DOWN			= 107,		// cud (DO)
 			TI_PARM_LEFT			= 111,		// cub (LE)
 			TI_PARM_RIGHT			= 112,		// cuf (RI)
 			TI_PARM_UP				= 114,		// cuu (UP)
+			TI_KEY_END				= 164,		// kend (@7)
 			TI_CURSOR_REPORT		= 294		// u7
 		} t_terminfo_string;
 

@@ -90,7 +90,7 @@ Hace falta emacs en modo texto: `sudo apt install emacs-nox` (en las máquinas d
 
 Enter con la línea vacía, con un espacio y con espacios y tabuladores: no pasa nada y vuelve el prompt.
 
-`Tab` completa, como en bash. Para escribir un tabulador de verdad, en bash se pulsa `Ctrl+V` y después `Tab`, pero **en 42sh `Ctrl+V` todavía no está** (`plan.md`). De momento, la forma es copiar una línea con tabuladores y pegarla: lo pegado entra tal cual. Para pegarla, este bloque tiene tabuladores reales:
+`Tab` completa, como en bash. Para escribir un tabulador de verdad se pulsa `Ctrl+V` y después `Tab`, como en bash (en emacs y en el modo inserción de vi). También se puede pegar una línea con tabuladores: lo pegado entra tal cual. Este bloque tiene tabuladores reales:
 
 ```text
 	 	 /bin/ls	 -l 	 -A	 
@@ -210,10 +210,10 @@ En modo emacs, el de por defecto:
 | Principio y final | `Inicio` `Fin` (también `Ctrl+A` y `Ctrl+E`) |
 | Historial | `↑` `↓` |
 | Palabra a palabra | `Ctrl+←` `Ctrl+→` |
-| Copiar y pegar | **hoy no hay en modo emacs** (está en `plan.md`); en modo vi, `yw`/`yy`/`Y` y `p`/`P` |
+| Copiar y pegar | cortar con `Ctrl+K` `Ctrl+U` `Ctrl+W` `Alt+D` `Alt+Backspace` y pegar con `Ctrl+Y` (`Alt+Y` recorre lo anterior); copiar sin borrar con `Alt+W`: sin marca copia la línea entera, y con `Ctrl+Espacio` se pone la marca y copia de ahí al cursor. En modo vi, `yw`/`yy`/`Y` y `p`/`P` |
 | Varias líneas | una línea más larga que el terminal se edita entera (`Ctrl+A` sube a su principio); una orden con comillas o `\` abiertas sigue en la línea siguiente |
 
-`Inicio` y `Fin` solo funcionan si el terminal manda `ESC[H` y `ESC[F` (lo hacen el de VS Code, GNOME Terminal e iTerm2). En tmux o screen no: está en `plan.md`.
+`Inicio` y `Fin` funcionan con todas las secuencias que mandan los terminales: `ESC[H`/`ESC[F` (VS Code, GNOME Terminal, iTerm2), `ESC O H`/`ESC O F` (teclado en modo aplicación), `ESC[1~`/`ESC[4~` (tmux, screen, consola de Linux), `ESC[7~`/`ESC[8~` (rxvt) y las del terminfo del terminal, en emacs y en vi.
 
 **Extra:** los atajos que pide el enunciado 5.0.
 
@@ -234,6 +234,13 @@ Para cada atajo, escribir `echo uno dos tres` (sin Enter) y probar.
 | `Ctrl+_` | deshacer |
 | `Ctrl+T` | intercambia los dos caracteres del cursor |
 | `Alt+T` | intercambia las dos palabras del cursor |
+| `Alt+F` / `Alt+B` | una palabra adelante / atrás |
+| `Ctrl+K` / `Ctrl+U` | corta hasta el final / desde el principio |
+| `Ctrl+W` / `Alt+Backspace` / `Alt+D` | corta la palabra de detrás (hasta el espacio / hasta la puntuación) / la de delante |
+| `Ctrl+Y` / `Alt+Y` | pega lo último cortado / justo después, lo cambia por lo anterior |
+| `Ctrl+Espacio`, `Alt+W` | pone la marca, copia de la marca al cursor (sin marca, la línea) |
+| `Ctrl+X Ctrl+X` | cambia el cursor y la marca |
+| `Ctrl+V` | inserta la tecla siguiente tal cual (`Ctrl+V Tab` da un tabulador) |
 
 **Vi** (`set -o vi`; `Esc` pasa a modo comando):
 

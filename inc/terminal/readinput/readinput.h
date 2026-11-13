@@ -26,6 +26,8 @@
 			t_key			key;			// la tecla completa
 			char			*value;
 			size_t			size, position, length;
+			size_t			mark;			// la marca de emacs (Ctrl+Espacio), si mark_set
+			int				mark_set;
 			int				SHIFT, ALT, CTRL;
 		} t_buffer;
 
@@ -46,6 +48,9 @@
 	char	*readinput(char *prompt);
 	char	*readinput_line(const char *prompt, const char *initial);
 	int		buffer_swap_chars(void);
+	int		buffer_insert(size_t position, const char *text, size_t len);
+	void	buffer_remove(size_t start, size_t end);
+	void	readinput_quote_next(void);
 	void	readinput_free(void);
 
 	//	---------- MODES -----------

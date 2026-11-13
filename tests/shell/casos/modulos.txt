@@ -72,9 +72,9 @@ test 1 -eq x; echo $?
 [ ! -f / ] && echo no es fichero
 
 @ salida: set -o, set +o y shopt con el formato y el orden de bash
-set -o | grep -v -e hide_ctrl_chars -e multiwidth_chars
-set +o | grep -v -e hide_ctrl_chars -e multiwidth_chars
-shopt; shopt -p; shopt -s; shopt -u; shopt -o -p | grep -v -e hide_ctrl_chars -e multiwidth_chars
+set -o | grep -v -e hide_ctrl_chars -e multiwidth_chars -e system_clipboard
+set +o | grep -v -e hide_ctrl_chars -e multiwidth_chars -e system_clipboard
+shopt; shopt -p; shopt -s; shopt -u; shopt -o -p | grep -v -e hide_ctrl_chars -e multiwidth_chars -e system_clipboard
 shopt extglob nullglob; echo $?; shopt -s extglob; shopt extglob; echo $?
 shopt -q extglob; echo $?; shopt -q nullglob; echo $?; shopt -q; echo $?
 shopt -s -u extglob; echo $?

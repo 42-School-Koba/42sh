@@ -47,6 +47,7 @@
 			int	vi;							//	SET			1 = Vi editing mode										0 = Disabled
 			int	hide_ctrl_chars;			//	O_SET		1 = Hide control characters (^C)						0 = Show them
 			int	multiwidth_chars;			//	O_SET		1 = Enable multi-width character support				0 = ASCII only
+			int	system_clipboard;			//	O_SET		1 = Cuts and copies also go to the system clipboard	0 = Only to the kill ring
 			
 			//	=== HISTORY ===
 			int	history;					//	SET			1 = Command history enabled								0 = Disabled

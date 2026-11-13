@@ -3,6 +3,7 @@
 	#include "terminal/terminal.h"
 	#include "terminal/readinput/display.h"
 	#include "terminal/readinput/history.h"
+	#include "terminal/readinput/killring.h"
 	#include "terminal/readinput/prompt.h"
 	#include "terminal/readinput/readinput.h"
 	#include "terminal/readinput/termcaps.h"
@@ -19,7 +20,7 @@
 	enum e_cursor_mode { CURSOR, AFTER_CURSOR, FIRST, LAST };
 
 	static int	number_mode, replacement_mode, replacement_char;
-	static char	n[7], last_cmd, last_char[7], *clipboard, *tmp_line;
+	static char	n[7], last_cmd, last_char[7], *tmp_line;
 	static int	rep_n;
 
 	static void	insert_mode(int mode);
@@ -99,15 +100,25 @@
 
 			#pragma region "Start"						("CTRL + U")
 
+				// Corta desde el principio de la línea hasta el cursor
 				static void backspace_start() {
-					if (!buffer.length || !buffer.position || buffer.position > buffer.length) return;
-					
-					undo_push(0);
+					if (!buffer.position || buffer.position > buffer.length) return;
 
-					memmove(&buffer.value[0], &buffer.value[buffer.position], buffer.length - buffer.position);
-					buffer.length -= buffer.position;
-					buffer.position = 0;
-					buffer.value[buffer.length] = '\0';
+					kill_ring_cut(0, buffer.position, KILL_ALONE);
+				}
+
+			#pragma endregion
+
+			#pragma region "Word"						("CTRL + W")
+
+				// Corta hasta el espacio anterior, como unix-word-rubout
+				static void unix_word_rubout() {
+					if (!buffer.position || buffer.position > buffer.length) { display_beep(); return; }
+
+					size_t start = buffer.position;
+					while (start > 0 && (buffer.value[start - 1] == ' ' || buffer.value[start - 1] == '\t'))	start--;
+					while (start > 0 && buffer.value[start - 1] != ' ' && buffer.value[start - 1] != '\t')	start--;
+					kill_ring_cut(start, buffer.position, KILL_ALONE);
 				}
 
 			#pragma endregion
@@ -155,11 +166,12 @@
 						end_pos += char_size(buffer.value[end_pos]);
 				
 					size_t delete_len = end_pos - buffer.position;
-				
+					kill_ring_copy(buffer.position, end_pos, KILL_ALONE);
+
 					if (delete_len > 0) {
 						memmove(&buffer.value[buffer.position], &buffer.value[end_pos], buffer.length - end_pos + 1);
 						buffer.length -= delete_len;
-					}		
+					}
 					
 					if (vi_mode == EDIT && buffer.position == buffer.length) {
 						if (buffer.position) {
@@ -172,10 +184,14 @@
 
 			#pragma region "End"						("C, S, D")
 
+				// Borra hasta el final de la línea. C, S y D (push) guardan lo borrado en el anillo
 				static void delete_end(int push) {
 					if (!buffer.length || buffer.position > buffer.length) return;
-					
-					if (push) undo_push(0);
+
+					if (push) {
+						kill_ring_copy(buffer.position, buffer.length, KILL_ALONE);
+						undo_push(0);
+					}
 
 					size_t deleted = buffer.length - buffer.position;
 					if (buffer.position < buffer.length) {
@@ -664,8 +680,11 @@
 			#pragma region "[N] BackSpace"				("X")
 
 				static void n_backspace() {
-					int number = get_n();
+					int		number = get_n();
+					size_t	start = buffer.position;
 
+					for (int i = 0; i < number && start > 0; ++i) start = char_prev(start, buffer.value);
+					kill_ring_copy(start, buffer.position, KILL_ALONE);
 					undo_push(0);
 
 					while (number--) backspace(0);
@@ -677,8 +696,11 @@
 
 				static void n_delete_char() {
 					if (buffer.position == buffer.length) { display_beep(); return; }
-					int number = get_n();
+					int		number = get_n();
+					size_t	end = buffer.position;
 
+					for (int i = 0; i < number && end < buffer.length; ++i) end = next_char(end);
+					kill_ring_copy(buffer.position, end, KILL_ALONE);
 					undo_push(0);
 
 					while (number--) delete_char(0);
@@ -699,7 +721,7 @@
 			// c, d e y con un movimiento: 0 ^ $ | h l espacio w W e E b B f F t T ; , o el propio
 			// operador para la línea entera (cc, dd, yy). El contador puede ir delante del
 			// operador, delante del movimiento o en los dos sitios, y se multiplican, como en vi.
-			// Lo borrado o copiado va al portapapeles de p y P
+			// Lo borrado o copiado va al anillo de cortes, que pegan p y P
 
 			#pragma region "Key"
 
@@ -860,8 +882,7 @@
 			#pragma region "Apply"
 
 				static void apply_operator(char operator, size_t start, size_t end, int whole_line) {
-					free(clipboard);
-					clipboard = ft_substr(buffer.value, start, end - start);
+					kill_ring_copy(start, end, KILL_ALONE);
 
 					if (operator == 'y') {
 						if (!whole_line) buffer.position = start;
@@ -912,8 +933,7 @@
 		#pragma region "Copy"							("Y")
 
 			static void copy_to_end() {
-				free(clipboard);
-				clipboard = ft_strdup(&buffer.value[buffer.position]);
+				kill_ring_copy(buffer.position, buffer.length, KILL_ALONE);
 			}
 
 		#pragma endregion
@@ -923,6 +943,7 @@
 			// p pega detrás del cursor y P en el cursor. Con contador se pega el texto repetido de
 			// una vez, y el cursor queda en el último carácter pegado, como en vi
 			static void paste(int before) {
+				const char *clipboard = kill_ring_top();
 				if (!clipboard || !*clipboard) { display_beep(); return; }
 
 				int		number = get_n();
@@ -940,6 +961,15 @@
 				for (int i = 0; i < number; ++i) memcpy(&buffer.value[position + i * length], clipboard, length);
 				buffer.length += total;
 				buffer.position = char_prev(position + total, buffer.value);
+			}
+
+		#pragma endregion
+
+		#pragma region "Yank"							("CTRL + Y")
+
+			// Ctrl+Y en el modo inserción, como en emacs: pega delante del cursor
+			static void yank_insert() {
+				if (!kill_ring_yank()) display_beep();
 			}
 
 		#pragma endregion
@@ -1127,7 +1157,10 @@
 				else if (buffer.c == 12)					{ display_clear_screen();		}	//	[CTRL + L]	Clear screen
 				else if (buffer.c == 18)					{ history_search();				}	//	[CTRL + R]	History incremental search
 				else if (buffer.c == 20)					{ swap_char();					}	//	[CTRL + T]	Swap the current character with the previous one
-				else if (buffer.c == 21)					{ backspace_start();			}	//	[CTRL + U]	Backspace from cursor to the start of the line
+				else if (buffer.c == 21)					{ backspace_start();			}	//	[CTRL + U]	Cut from the start of the line to the cursor
+				else if (buffer.c == 22 && !vi_mode)		{ readinput_quote_next();		}	//	[CTRL + V]	Insert the next key as is									(Only in insertion mode)
+				else if (buffer.c == 23)					{ unix_word_rubout();			}	//	[CTRL + W]	Cut to the previous space
+				else if (buffer.c == 25 && !vi_mode)		{ yank_insert();				}	//	[CTRL + Y]	Paste the last cut											(Only in insertion mode)
 				else if (buffer.c == 31)					{ n_undo(0);					}	//	[CTRL + _]	Undo the last change
 				else if (buffer.c >= 1 && buffer.c <= 26)	{ ;								}	//	Ignore other CTRL + X commands
 				else if (buffer.c >= 28 && buffer.c <= 31)	{ ;								}	//	Ignore other CTRL + X commands
@@ -1197,10 +1230,8 @@
 
 #pragma region "Free"
 
-	// El portapapeles dura toda la sesión, como el kill ring de readline. Se libera al salir
+	// Lo que el modo conserva entre líneas. Se libera al salir
 	void vi_free(void) {
-		free(clipboard);
-		clipboard = NULL;
 		free(tmp_line);
 		tmp_line = NULL;
 	}
