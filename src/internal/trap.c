@@ -21,8 +21,12 @@
 	// Las señales atrapadas solo se marcan; la orden se ejecuta entre órdenes
 	static volatile sig_atomic_t	g_pending[NSIG];
 	static volatile sig_atomic_t	g_any_pending;
-	// Dentro de una trampa no se ejecutan DEBUG, ERR ni RETURN
+	// Las trampas en marcha: todas, para $BASH_COMMAND, y cada una, porque DEBUG, ERR y RETURN
+	// no se ejecutan dentro de sí mismas, pero sí dentro de las demás, como en bash
 	static int						g_running;
+	static int						g_active[TRAP_COUNT];
+	// $? de antes de la trampa más interna, para un return sin número dentro de ella
+	static int						g_status;
 
 #pragma endregion
 
@@ -136,18 +140,21 @@
 
 		// Una copia, porque la trampa puede cambiarse a sí misma, que va en la pila de limpieza
 		// por si un hijo sale en mitad de ella
-		static void run_command(char *command) {
+		static void run_command(int index, char *command) {
 			t_cleanup cleanup;
 
 			cleanup_push(&cleanup, release_command, &command);
 			g_running++;
+			g_active[index]++;
 			run_string(command, SOURCE_EVAL);
+			g_active[index]--;
 			g_running--;
 			cleanup_pop(&cleanup);
 			free(command);
 		}
 
-		// Ejecuta la orden de una trampa. $? se conserva, salvo que la trampa llame a exit
+		// Ejecuta la orden de una trampa. $? se conserva, salvo que la trampa llame a exit o a
+		// return, que dejan el suyo, como en bash
 		static void run_trap(int index) {
 			if (!g_traps[index] || !*g_traps[index]) return;
 
@@ -155,8 +162,11 @@
 			if (!command) return;
 
 			int exit_code = shell.exit_code;
-			run_command(command);
-			if (!shell.exit) shell.exit_code = exit_code;
+			int outer_status = g_status;
+			g_status = exit_code;
+			run_command(index, command);
+			g_status = outer_status;
+			if (!shell.exit && !shell.returning) shell.exit_code = exit_code;
 		}
 
 	#pragma endregion
@@ -191,25 +201,40 @@
 		shell.exit = 0;
 		shell.discard = DISCARD_NONE;
 		shell.interrupted = 0;
-		run_command(command);
+		run_command(TRAP_EXIT, command);
 		if (!shell.exit) shell.exit_code = exit_code;
 		shell.exit = 1;
 	}
 
 	void trap_run_err(void) {
-		if (!g_running) run_trap(TRAP_ERR);
+		if (!g_active[TRAP_ERR]) run_trap(TRAP_ERR);
 	}
 
 	void trap_run_debug(void) {
-		if (!g_running) run_trap(TRAP_DEBUG);
+		if (!g_active[TRAP_DEBUG]) run_trap(TRAP_DEBUG);
 	}
 
+	// Un return en la trampa RETURN la termina, y no a quien vuelve: bash la dispararía otra vez
+	// sin fin, y 42sh cortaba el resto del script
 	void trap_run_return(void) {
-		if (!g_running) run_trap(TRAP_RETURN);
+		if (g_active[TRAP_RETURN]) return;
+		run_trap(TRAP_RETURN);
+		shell.returning = 0;
 	}
 
 	int trap_running(void) {
 		return (g_running > 0);
+	}
+
+	// $? de antes de la trampa en marcha: return sin número dentro de una trampa lo devuelve,
+	// como en bash
+	int trap_status(void) {
+		return (g_status);
+	}
+
+	// Si la trampa tiene una orden (no la acción por defecto ni ignorar)
+	int trap_is_set(int index) {
+		return (g_traps[index] && *g_traps[index]);
 	}
 
 #pragma endregion

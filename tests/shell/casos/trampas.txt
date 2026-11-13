@@ -167,3 +167,27 @@ trap 'echo "d: $BASH_COMMAND"' DEBUG; for ((i=0; i<1; i++)); do :; done
 @ salida: BASH_COMMAND, caso 10
 trap 'echo "e: $BASH_COMMAND"' EXIT; echo fin
 
+@ salida: DEBUG dentro de las trampas ERR, EXIT y de señales
+trap 'echo "dbg [$BASH_COMMAND]"' DEBUG; trap 'echo err; echo err2' ERR; false; echo fin
+trap 'echo "usr [$BASH_COMMAND]"; :' USR1; kill -USR1 $$
+trap 'echo d' DEBUG; trap '(echo sub); x=$(echo cs); echo $x; for i in 1; do [[ a ]]; ((1)); done' EXIT; echo x
+
+@ salida: DEBUG dentro de RETURN con set -T, y ERR dentro de DEBUG
+set -T; trap 'echo "dbg [$BASH_COMMAND]"' DEBUG; f(){ :; }; trap 'echo ret' RETURN; f
+trap - DEBUG RETURN; set +T; trap 'echo "dbg [$BASH_COMMAND]"; false' DEBUG; trap 'echo err' ERR; true
+
+@ salida: una trampa no se ejecuta dentro de sí misma
+trap 'echo d' DEBUG; trap 'false' ERR; false; echo $?
+trap - DEBUG; trap 'echo e; trap "echo nuevo" ERR; false' ERR; false; false
+
+@ salida: la trampa ERR tiene que estar puesta antes del comando
+f(){ trap 'echo t' ERR; return 3; }; f; echo $?; f; echo $?
+trap - ERR; f && echo y; (f); echo $?
+trap - ERR; g(){ trap 'echo t' ERR; }; g; false; echo $?
+
+@ salida: return dentro de una trampa
+f(){ trap 'echo t; return 5' ERR; false; echo no; }; f; echo $?; f; echo $?
+trap - ERR; f(){ trap 'echo t; false; return' ERR; (exit 7); echo no; }; f; echo $?
+trap - ERR; f(){ trap 'return' USR1; kill -USR1 $$; echo no; }; f; echo $?
+f(){ trap 'return 9' USR1; kill -USR1 $$; echo no; }; f; echo $?
+trap 'echo t; return 5' ERR; false; echo $?

@@ -36,6 +36,8 @@
 	void		trap_run_debug(void);
 	void		trap_run_return(void);
 	int			trap_running(void);
+	int			trap_status(void);
+	int			trap_is_set(int index);
 	void		traps_child_reset(void);
 	void		traps_clear(void);
 	char		*trap_take(int index);

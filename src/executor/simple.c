@@ -364,7 +364,9 @@
 	// hijo sale con su código
 	// Un builtin que falla dentro de un subshell dispara ERR (que el hijo tiene con set -E); el
 	// que es un elemento de un pipeline, no, como en bash
+	// La trampa tiene que estar puesta antes de ejecutarlo, como en execute_simple_status
 	void execute_simple_in_place(const t_node *node, int err_trap) {
+		if (!trap_is_set(TRAP_ERR)) err_trap = 0;
 		g_in_place = 1;
 		shell.exit_code = execute_simple(node);
 		if (err_trap && shell.exit_code && !executor_ignoring_errors() && !executor_stopped()) trap_run_err();

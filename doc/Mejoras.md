@@ -191,6 +191,18 @@ RANDOM=8121
 RANDOM=30473
 ```
 
+## `return` en la trampa RETURN
+
+**bash:** un `return` dentro de la trampa RETURN vuelve a disparar la trampa, y así sin fin: `f(){ trap 'echo r; return' RETURN; :; }; f` escribe `r` hasta que se le acaba la memoria.
+
+**42sh:** el `return` termina la trampa, la función devuelve su estado y el script sigue.
+
+```
+$ 42sh -c "f(){ trap 'echo r; return' RETURN; return 2; }; f; echo fin \$?"
+r
+fin 2
+```
+
 ## Ausencias
 
 Lo que bash tiene y 42sh no, a propósito.

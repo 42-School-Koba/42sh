@@ -65,12 +65,13 @@
 
 	// La trampa ERR y set -e, cuando un comando simple, un subshell o un pipeline fallan fuera
 	// de los sitios donde un fallo no cuenta: las condiciones, la izquierda de && y || y detrás
-	// de !. Como bash, primero la trampa y después la salida
-	static void check_failure(void) {
+	// de !. Como bash, primero la trampa y después la salida. err_trap: si la trampa ERR puede
+	// saltar; en un comando simple, si estaba puesta antes de ejecutarlo
+	static void check_failure(int err_trap) {
 		if (!shell.exit_code || executor_ignoring_errors() || executor_stopped()) return;
 
 		int exit_code = shell.exit_code;
-		trap_run_err();
+		if (err_trap) trap_run_err();
 		if (shell.options.errexit && !shell.exit) {
 			shell.exit_code = exit_code;
 			shell.exit = 1;
@@ -125,7 +126,7 @@
 		if (node->pipeline.negate) g_ignore_errors++;
 		if (commands && commands->next) {
 			shell.exit_code = pipeline_run(node, 0);
-			check_failure();
+			check_failure(1);
 		} else if (commands) {
 			execute(commands->command);
 		}
@@ -214,19 +215,22 @@
 
 #pragma region "Execute"
 
-	// Un comando simple en el shell deja también PIPESTATUS, como un pipeline de uno
+	// Un comando simple en el shell deja también PIPESTATUS, como un pipeline de uno. La trampa
+	// ERR salta si estaba puesta antes de ejecutarlo, como el was_error_trap de bash: la que
+	// pone una función no salta por su propia llamada
 	static void execute_simple_status(const t_node *node) {
+		int err_trap = trap_is_set(TRAP_ERR);
 		shell.exit_code = execute_simple(node);
 		if (executor_stopped()) return;
 
 		int code = shell.exit_code;
 		pipestatus_set(&code, 1);
-		check_failure();
+		check_failure(err_trap);
 	}
 
 	static void execute_subshell_status(const t_node *node) {
 		execute_subshell(node);
-		check_failure();
+		check_failure(1);
 	}
 
 	static void execute_node(const t_node *node) {
@@ -246,9 +250,9 @@
 			case NODE_CASE:			execute_case(node);							break;
 			case NODE_FUNCTION:		execute_function_definition(node);			break;
 			case NODE_COPROC:		execute_coproc(node);						break;
-			case NODE_ARITH:		execute_arith(node);	check_failure();	break;
+			case NODE_ARITH:		execute_arith(node);	check_failure(1);	break;
 			case NODE_ARITH_FOR:	execute_arith_for(node);					break;
-			case NODE_CONDITIONAL:	execute_conditional(node);	check_failure();	break;
+			case NODE_CONDITIONAL:	execute_conditional(node);	check_failure(1);	break;
 		}
 	}
 

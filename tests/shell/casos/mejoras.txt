@@ -121,3 +121,13 @@ rc: 0
 tiene valor 3 nuevo
 --- stderr
 --- ficheros
+
+@ mejora: return en la trampa RETURN la termina y el script sigue
+f(){ trap 'echo r; return' RETURN; return 2; }; f; echo fin $?
+@@
+rc: 0
+--- stdout
+r
+fin 2
+--- stderr
+--- ficheros

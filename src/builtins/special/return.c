@@ -1,6 +1,7 @@
 #pragma region "Includes"
 
 	#include "internal/shell.h"
+	#include "internal/trap.h"
 	#include "executor/executor.h"
 	#include "utils/utils.h"
 	#include "utils/getopt.h"
@@ -98,8 +99,10 @@
 
 
 		// Como bash: primero el número (que da 2 si no lo es) y después el exceso de argumentos,
-		// que descarta el resto de la orden. Sin número, el código de la última orden
+		// que descarta el resto de la orden. Sin número, el código de la última orden o, dentro
+		// de una trampa, el de antes de la trampa
 		int ret = shell.exit_code;
+		if (trap_running()) ret = trap_status();
 		long number = 0;
 		if (result->argc && !executor_number(result->argv[0], &number)) {
 			error_print("return: %s: numeric argument required", result->argv[0]);
