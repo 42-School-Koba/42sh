@@ -564,9 +564,9 @@
 			saved->next = *saved_list;
 			*saved_list = saved;
 
-			// Como en bash, el valor temporal va tal cual, sin -i, -l ni -u: los atributos
+			// Como en bash, el valor temporal va tal cual, sin -i, -l, -u ni -c: los atributos
 			// vuelven con el resto de la variable en restore_temporary
-			if (var) var->flags &= ~(VAR_INTEGER | VAR_LOWER | VAR_UPPER);
+			if (var) var->flags &= ~(VAR_INTEGER | VAR_LOWER | VAR_UPPER | VAR_CAPITAL);
 			int failed = variable_scalar_set(shell.env, assignment.name, assignment.value, assignment.append, VAR_EXPORTED, 0);
 			if (failed) assignment_error(NULL, assignment.name, NULL);
 			free(text);

@@ -206,19 +206,6 @@
 
 #pragma region "Attributes"
 
-	// Las letras de los atributos, en el orden de bash
-	static void attribute_letters(const t_var *var, char *letters) {
-		size_t len = 0;
-
-		if (var && (var->flags & VAR_ARRAY))		letters[len++] = 'a';
-		if (var && (var->flags & VAR_ASSOCIATIVE))	letters[len++] = 'A';
-		if (var && (var->flags & VAR_INTEGER))		letters[len++] = 'i';
-		if (var && (var->flags & VAR_REFERENCE))	letters[len++] = 'n';
-		if (var && (var->flags & VAR_READONLY))		letters[len++] = 'r';
-		if (var && (var->flags & VAR_EXPORTED))		letters[len++] = 'x';
-		letters[len] = '\0';
-	}
-
 #pragma endregion
 
 #pragma region "Pairs"
@@ -263,7 +250,7 @@
 		char	letters[16];
 		t_text	out = {0};
 
-		attribute_letters(var, letters);
+		variable_attribute_letters(var, letters);
 		int whole = (subscript && (!strcmp(subscript, "@") || !strcmp(subscript, "*")));
 
 		if (letters[0]) {
@@ -292,7 +279,8 @@
 
 #pragma region "Case"
 
-	// U, u y L, también para los atributos -u y -l de las variables
+	// U, u y L, también para los atributos -u y -l de las variables. C es el atributo -c: la
+	// primera letra en mayúscula y el resto en minúscula
 	char *transform_case(const char *value, char operator) {
 		mbstate_t	state = {0};
 		size_t		len = strlen(value);
@@ -309,8 +297,8 @@
 			}
 
 			wint_t changed = wide;
-			if (operator == 'U' || (operator == 'u' && i == 0))	changed = towupper(wide);
-			else if (operator == 'L')							changed = towlower(wide);
+			if (operator == 'U' || ((operator == 'u' || operator == 'C') && i == 0))	changed = towupper(wide);
+			else if (operator == 'L' || operator == 'C')								changed = towlower(wide);
 			append_wide(&out, changed);
 			i += size;
 		}
@@ -339,8 +327,18 @@
 		int transform_apply(t_value *value, const char *name, const char *subscript, char operator) {
 			int whole = (subscript && (!strcmp(subscript, "@") || !strcmp(subscript, "*")));
 
+			// @a y @A de una variable sin valor (declare -i x) dan sus atributos, como en bash
+			t_var *var = variable_get(shell.env, name, 1);
+			shell.error = 0;
+			if (operator == 'a' && !value->count && var) {
+				char letters[16];
+				variable_attribute_letters(var, letters);
+				value_add(value, letters);
+				return (0);
+			}
+
 			if (operator == 'A') {
-				if (!value->count && !whole) return (0);
+				if (!value->count && !whole && (!var || !(var->flags & ~VAR_UNASSIGNED))) return (0);
 				value_replace(value, transform_assignment(name, subscript, value));
 				return (0);
 			}
@@ -367,7 +365,7 @@
 					case 'E':	result = transform_escapes(value->items[i]);	break;
 					case 'P':	result = transform_prompt(value->items[i]);		break;
 					case 'a':
-						attribute_letters(variable_get(shell.env, name, 1), letters);
+						variable_attribute_letters(variable_get(shell.env, name, 1), letters);
 						result = lex_strdup(letters);
 						break;
 					default:	result = transform_case(value->items[i], operator);	break;

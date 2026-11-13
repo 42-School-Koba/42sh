@@ -128,6 +128,40 @@ f(){ eval 'readonly -a m=(1)'; }; f; echo $?
 f(){ readonly -a m=(1); }; eval f; echo $?
 echo 'declare -a m=(1); echo src' > lib; . ./lib; source ./lib; echo $?
 
+@ salida: orden de las letras de declare -p y de @a
+declare -ilrx a=1; declare -ux b=x; declare -tlx c; declare -Arxu e; declare -airtxl h; declare -p a b c e h
+readonly -p | grep " a="; export -p | grep " a="
+echo ${a@a} ${b@a} ${c@a} ${h@a}; echo "${a@A}"
+
+@ salida: -c, -l y -u se excluyen
+declare -ul q=Ab; declare -p q
+declare -u r; declare -l r; declare -p r; declare -c s; declare -lu s; declare -p s
+declare -l t; declare +u t; declare -l v; declare +l -u v; declare -c w; declare -l +c w; declare -p t v w
+f(){ local -ul q; local -p; }; f
+
+@ salida: declare -c
+declare -c a; a="hELLO wORLD"; echo "$a"; a=" ab CD"; echo "[$a]"; a="1aB"; echo $a; a="élan ÉTÉ"; echo $a; a=x; a+=YZ; echo $a
+declare -c m; m=(aa bB); m[3]=CC; declare -p m; read m <<< rEAD; printf -v m[1] %s pRINTF; declare -p m; declare +c m; m=xX; echo $m
+declare -A h; declare -c h; h[k]=aBC; declare -ic n=5; declare -p h n
+declare -c x=aB; x=Cd env | grep ^x=; declare -p x; declare -c; f(){ local -c l=xY; declare -p l; }; f
+
+@ salida: atributos con una referencia
+declare -nt f=g; declare -nl f3=G; declare -nx f6=k; declare -nu f7=ab; declare -nc z=aB; declare -p f f3 f6 f7 z
+declare -n f4=g; declare -x f4; declare -n f5=h; export f5; declare -p f4 g f5 h
+declare -n r=g; declare r=1; declare -r r; declare -p r g
+declare -n s=t; declare -i s=2+3; declare -l s=AB; declare -p s t
+declare -n u=v; declare -a u=(1 2); readonly u; declare -t u; declare -p u v
+x=x; declare -n e=x[1]; declare -x e; declare -A k; declare -n q=k[a]; declare -r q; declare -n o=b[2]; declare o=v; declare -p x k b
+declare -n p=nada; export -n p; echo $?; declare -p nada
+declare -n w; declare -x w; declare -p w; declare +n f4; declare -p f4
+declare -n r1=r2; declare -n r2=r3; declare -x r1; declare -p r1 r2 r3
+declare -n y=g2; f(){ local -x y; declare -p y g2; }; f
+
+@ salida: @a y @A de una variable sin valor
+declare -A h=([k]=v); echo "[${h@a}] [${h[k]@a}] [${h[z]@a}]"; declare -a e; echo "[${e@a}] [${e[@]@a}]"
+declare -i u; echo "[${u@a}] [${u@A}]"; declare -A v; echo "[${v@A}]"; declare -ul x; echo "[${x@A}]"; echo "[${nada@A}] [${nada@a}]"
+declare -x x2; echo "[${x2@A}]"; f(){ local z; echo "[${z@A}]"; }; f; set -- x; echo "[${1@a}]"
+
 @ salida: unset de elementos
 a=(1 2 3); unset a[1]; echo ${!a[@]}; unset "a[0]"; declare -p a
 declare -A h=([x]=1 [y]=2); unset h[x]; declare -p h; unset h; declare -p h

@@ -27,7 +27,8 @@
 			VAR_UPPER			= 1 << 7,	// declare -u: mayúsculas al asignar
 			VAR_TRACE			= 1 << 8,	// declare -t
 			VAR_UNASSIGNED		= 1 << 9,	// array de declare -a o -A que no se ha asignado
-			VAR_DYNAMIC			= 1 << 10	// SECONDS, RANDOM...: el valor se calcula al leerla (dynamic.c)
+			VAR_DYNAMIC			= 1 << 10,	// SECONDS, RANDOM...: el valor se calcula al leerla (dynamic.c)
+			VAR_CAPITAL			= 1 << 11	// declare -c: la primera letra en mayúscula y el resto en minúscula
 		} t_var_type;
 
 		// Set:					var->flags |= VAR_EXPORTED
@@ -89,6 +90,7 @@
 	int		variable_reference_del(t_env *env, const char *key);
 	int		variable_array_reference(const char *text, char **name, char **subscript);
 	char	*variable_reference_target(t_env *env, const char *name);
+	void	variable_attribute_letters(const t_var *var, char *letters);
 	int		variable_reference_element(t_env *env, const char *name, char **base, char **subscript);
 	//	---------- DELETE ----------
 	int		variable_unset(t_env *env, const char *key, int reference);

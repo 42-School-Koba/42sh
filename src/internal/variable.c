@@ -266,7 +266,8 @@
 #pragma region "Stored Value"
 
 	// El valor que se guarda según los atributos: -i lo evalúa como una expresión aritmética (y
-	// += suma la del valor anterior), y -l y -u lo pasan a minúsculas o mayúsculas. Devuelve NULL
+	// += suma la del valor anterior), y -l, -u y -c lo pasan a minúsculas, mayúsculas o con la
+	// primera en mayúscula. Devuelve NULL
 	// con shell.error: sin memoria, o E_VAR_ARITHMETIC si la expresión falla (ya avisada, y la
 	// orden se descarta, como en bash)
 	static char *stored_value(int flags, const char *old, const char *value, int append) {
@@ -287,9 +288,12 @@
 		if (append && old)	joined = ft_strjoin(old, value, J_FREE_NONE);
 		else				joined = ft_strdup(value);
 		if (!joined) shell.error = E_NO_MEMORY;
-		if (!joined || !(flags & (VAR_LOWER | VAR_UPPER))) return (joined);
+		if (!joined || !(flags & (VAR_LOWER | VAR_UPPER | VAR_CAPITAL))) return (joined);
 
-		char *converted = transform_case(joined, (flags & VAR_UPPER) ? 'U' : 'L');
+		char operator = 'L';
+		if (flags & VAR_UPPER)		operator = 'U';
+		if (flags & VAR_CAPITAL)	operator = 'C';
+		char *converted = transform_case(joined, operator);
 		if (!converted) shell.error = E_NO_MEMORY;
 		free(joined);
 		return (converted);
@@ -420,7 +424,7 @@
 			static int scalar_store(t_env *env, const char *key, const char *value, int append, int type, int local) {
 				if (!env || !key) return (0);
 
-				type &= (VAR_EXPORTED | VAR_READONLY | VAR_INTEGER | VAR_LOWER | VAR_UPPER | VAR_TRACE);
+				type &= (VAR_EXPORTED | VAR_READONLY | VAR_INTEGER | VAR_LOWER | VAR_UPPER | VAR_CAPITAL | VAR_TRACE);
 
 				shell.error = 0;
 				t_var *var = (local) ? NULL : variable_get(env, key, 1);
@@ -1273,16 +1277,26 @@
 				return (transform_quote(value));
 			}
 
+			// Las letras de los atributos, en el orden de bash (var_attribute_string): a A i n r t x
+			// y después c l u. letters tiene sitio para 16
+			void variable_attribute_letters(const t_var *var, char *letters) {
+				const char	*names = "aAinrtxclu";
+				const int	flags[] = {VAR_ARRAY, VAR_ASSOCIATIVE, VAR_INTEGER, VAR_REFERENCE, VAR_READONLY, VAR_TRACE, VAR_EXPORTED, VAR_CAPITAL, VAR_LOWER, VAR_UPPER};
+				int			len = 0;
+
+				for (int k = 0; var && names[k]; ++k)
+					if (var->flags & flags[k]) letters[len++] = names[k];
+				letters[len] = '\0';
+			}
+
 			// declare -FLAGS nombre=valor (con reuse, como declare -p) o nombre=valor, como set
 			static char *declaration_text(const t_var *var, int reuse) {
-				const char	*letters = "aAilnrtux";
-				const int	flags[] = {VAR_ARRAY, VAR_ASSOCIATIVE, VAR_INTEGER, VAR_LOWER, VAR_REFERENCE, VAR_READONLY, VAR_TRACE, VAR_UPPER, VAR_EXPORTED};
-				char		var_type[16];
-				int			j = 0;
+				char	var_type[16];
+				int		j = 0;
 
 				var_type[j++] = '-';
-				for (int k = 0; letters[k]; ++k)
-					if (var->flags & flags[k]) var_type[j++] = letters[k];
+				variable_attribute_letters(var, var_type + 1);
+				j += strlen(var_type + 1);
 				if (j == 1) var_type[j++] = '-';
 				var_type[j++] = ' ';
 				var_type[j] = '\0';

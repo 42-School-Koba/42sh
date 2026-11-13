@@ -188,8 +188,8 @@
 #pragma region "Attributes"
 
 	// Las opciones de atributo, en el orden en que bash las escribe
-	static const char	*g_letters = "aAilnrtux";
-	static const int	g_flags[] = {VAR_ARRAY, VAR_ASSOCIATIVE, VAR_INTEGER, VAR_LOWER, VAR_REFERENCE, VAR_READONLY, VAR_TRACE, VAR_UPPER, VAR_EXPORTED};
+	static const char	*g_letters = "aAinrtxclu";
+	static const int	g_flags[] = {VAR_ARRAY, VAR_ASSOCIATIVE, VAR_INTEGER, VAR_REFERENCE, VAR_READONLY, VAR_TRACE, VAR_EXPORTED, VAR_CAPITAL, VAR_LOWER, VAR_UPPER};
 
 	static int attributes(t_parse_result *result, int plus) {
 		int flags = 0;
@@ -316,7 +316,12 @@
 					error_print("%s: `%s': invalid variable name for name reference", builtin, target);
 					return (1);
 				}
-				char *copy = ft_strdup(target);
+				// Con -l, -u o -c en la misma orden, el nombre también cambia (declare -nu r=ab)
+				char operator = 0;
+				if (var->flags & VAR_LOWER)		operator = 'L';
+				if (var->flags & VAR_UPPER)		operator = 'U';
+				if (var->flags & VAR_CAPITAL)	operator = 'C';
+				char *copy = (operator) ? transform_case(target, operator) : ft_strdup(target);
 				if (!copy) return (1);
 				free(var->data.scalar);
 				var->data.scalar = copy;
@@ -329,18 +334,48 @@
 
 	#pragma region "Flags"
 
-		// Pone y quita los atributos que no son de tipo. -l y -u se excluyen, como en bash
+		// Pone y quita los atributos que no son de tipo. -c, -l y -u se excluyen, como en bash:
+		// cada una quita las otras, así que pedir dos no deja ninguna
 		static int declare_flags(t_var *var, const char *name, int set, int unset, const char *builtin) {
-			const int simple = VAR_INTEGER | VAR_LOWER | VAR_UPPER | VAR_TRACE | VAR_EXPORTED;
+			const int simple = VAR_INTEGER | VAR_TRACE | VAR_EXPORTED;
+			const int casing = VAR_LOWER | VAR_UPPER | VAR_CAPITAL;
+			const int wanted = set & casing;
 
 			if ((unset & VAR_READONLY) && (var->flags & VAR_READONLY)) return (declare_error(builtin, name, "readonly variable"));
 			if (unset & (VAR_ARRAY | VAR_ASSOCIATIVE)) return (declare_error(builtin, name, "cannot destroy array variables in this way"));
 
-			if (set & VAR_LOWER) var->flags &= ~VAR_UPPER;
-			if (set & VAR_UPPER) var->flags &= ~VAR_LOWER;
+			if (wanted) var->flags &= ~casing;
+			if (wanted && !(wanted & (wanted - 1))) var->flags |= wanted;
 			var->flags |= (set & simple);
-			var->flags &= ~(unset & (simple | VAR_REFERENCE));
+			var->flags &= ~(unset & (simple | casing | VAR_REFERENCE));
 			return (0);
+		}
+
+	#pragma endregion
+
+	#pragma region "Follow"
+
+		// Una referencia que ya apunta a algo, en una orden sin -n ni +n: los atributos y el valor
+		// van al destino, como en bash (declare -n r=g; declare -x r exporta g). Devuelve el
+		// argumento con el nombre del destino, o NULL si no hay que seguirla. Con un elemento
+		// (r=a[1]) van al array, y array dice si hay que convertirlo: si no es un asociativo
+		static char *declare_follow(const char *arg, const char *name, int local, int *array) {
+			t_var *var = (local) ? find_here(name) : variable_get(shell.env, name, 0);
+			shell.error = 0;
+			*array = 0;
+			if (!var || !(var->flags & VAR_REFERENCE) || !var->data.scalar) return (NULL);
+
+			char *target = variable_reference_target(shell.env, name);
+			if (!target) return (NULL);
+			char *bracket = strchr(target, '[');
+			if (bracket) {
+				*bracket = '\0';
+				t_var *base = variable_get(shell.env, target, 0);
+				shell.error = 0;
+				*array = (!base || !(base->flags & VAR_ASSOCIATIVE));
+				*bracket = '[';
+			}
+			return (ft_strjoin(target, arg + strlen(name), J_FREE_VAL_1));
 		}
 
 	#pragma endregion
@@ -361,6 +396,18 @@
 				return (1);
 			}
 
+			int		array = 0;
+			char	*followed = NULL;
+			if (!((set | unset) & VAR_REFERENCE)) followed = declare_follow(arg, name, local, &array);
+			if (followed) {
+				free(name);
+				name = declare_name_of(followed, &has_value);
+				if (!name) return (free(followed), 1);
+				arg = followed;
+				local = 0;
+				if (array) set |= VAR_ARRAY;
+			}
+
 			int failed = declare_create(name, builtin, local);
 			if (!failed && (set & (VAR_ARRAY | VAR_ASSOCIATIVE))) {
 				failed = variable_array_convert(shell.env, name, (set & VAR_ASSOCIATIVE) != 0);
@@ -371,7 +418,11 @@
 			t_var *var = variable_get(shell.env, name, 0);
 			shell.error = 0;
 			if (!failed && !var) failed = 1;
-			if (!failed && (set & VAR_REFERENCE)) failed = declare_reference(name, arg, has_value, builtin);
+			if (!failed && (set & VAR_REFERENCE)) {
+				// Con -n, los demás atributos van a la referencia, salvo -i, como en bash
+				failed = declare_flags(var, name, set & ~VAR_INTEGER, unset, builtin);
+				if (!failed) failed = declare_reference(name, arg, has_value, builtin);
+			}
 			else if (!failed) {
 				failed = declare_flags(var, name, set, unset, builtin);
 				if (!failed && has_value) failed = (assign_text(arg, builtin, 0, local, 1) != 0);
@@ -381,6 +432,7 @@
 			if (!failed && var && (set & VAR_READONLY)) var->flags |= VAR_READONLY;
 			shell.error = 0;
 			free(name);
+			free(followed);
 			return (failed);
 		}
 
@@ -398,16 +450,27 @@
 				return (1);
 			}
 
+			int		array = 0;
+			char	*followed = declare_follow(arg, name, 0, &array);
+			if (followed) {
+				free(name);
+				name = declare_name_of(followed, &has_value);
+				if (!name) return (free(followed), 1);
+				arg = followed;
+			}
+
 			int failed = 0;
 			if (has_value) failed = declare_name(arg, type, 0, 0, builtin);
 			if (!shell.discard) {
 				if (!undo && !has_value) failed = declare_create(name, builtin, 0);
+				if (!undo && !failed && array) failed = variable_array_convert(shell.env, name, 0);
 				t_var *var = variable_get(shell.env, name, 0);
 				shell.error = 0;
 				if (var && undo)	var->flags &= ~attribute;
 				else if (var)		var->flags |= attribute;
 			}
 			free(name);
+			free(followed);
 			return (failed);
 		}
 
@@ -541,7 +604,7 @@
 		char *syntax = "declare [-aAfFgiIlnrtux] [name[=value] ...] or declare -p [-aAfFilnrtux] [name ...]";
 		if (argc && !strcmp(argv[0], "typeset")) syntax = "typeset [-aAfFgiIlnrtux] name[=value] ... or typeset -p [-aAfFilnrtux] [name ...]";
 
-		t_parse_result *result = parse_options(argc, argv, "fFgIpaAilnrtux", "aAilnrtux", long_opts, syntax, IGNORE_OFF);
+		t_parse_result *result = parse_options(argc, argv, "fFgIpaAcilnrtux", "aAcilnrtux", long_opts, syntax, IGNORE_OFF);
 		if (!result) return (free_options(result), (shell.error == E_OPT_MAX || shell.error == E_OPT_INVALID || shell.error == E_OPT_NO_ARGUMENT) ? 2 : 1);
 
 		if (find_long_option(result, "help") && !strcmp(argv[0], "typeset"))	return (free_options(result), bt_typeset_help(HELP_NORMAL, 0));
