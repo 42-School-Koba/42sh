@@ -99,15 +99,22 @@
 
 		static int copy_single(t_lexer *lexer, t_text *out) {
 			int line = lexer->line;
+			int saved_quote = lexer->quote;
 
 			take(lexer, out);
+			lexer->quote = '\'';
 			while (1) {
 				int c = lex_peek_raw(lexer);
-				if (c == LEX_END) return (eof_error(lexer, "'", line));
+				if (c == LEX_END) break;
 
 				take_raw(lexer, out);
-				if (c == '\'') return (0);
+				if (c == '\'') {
+					lexer->quote = saved_quote;
+					return (0);
+				}
 			}
+			lexer->quote = saved_quote;
+			return (eof_error(lexer, "'", line));
 		}
 
 	#pragma endregion
@@ -155,7 +162,10 @@
 		static int copy_double(t_lexer *lexer, t_text *out) {
 			if (lex_depth_enter(lexer)) return (-1);
 
+			int saved_quote = lexer->quote;
+			lexer->quote = '"';
 			int result = copy_double_content(lexer, out);
+			lexer->quote = saved_quote;
 			lex_depth_leave(lexer);
 			return (result);
 		}
@@ -166,17 +176,24 @@
 
 		static int copy_ansi(t_lexer *lexer, t_text *out) {
 			int line = lexer->line;
+			int saved_quote = lexer->quote;
 
 			take(lexer, out);
 			take(lexer, out);
+			lexer->quote = '\'';
 			while (1) {
 				int c = lex_peek_raw(lexer);
-				if (c == LEX_END)	return (eof_error(lexer, "'", line));
+				if (c == LEX_END)	break;
 				if (c == '\\')		{ copy_escape(lexer, out); continue; }
 
 				take_raw(lexer, out);
-				if (c == '\'') return (0);
+				if (c == '\'') {
+					lexer->quote = saved_quote;
+					return (0);
+				}
 			}
+			lexer->quote = saved_quote;
+			return (eof_error(lexer, "'", line));
 		}
 
 	#pragma endregion
@@ -206,9 +223,13 @@
 
 		// $(...) dentro de otra construcción, como ${x:-$(...)}. El contenido lo analiza el parser
 		static int copy_command(t_lexer *lexer, t_text *out, int line) {
-			t_text content = {0};
+			t_text	content = {0};
+			int		saved_quote = lexer->quote;
 
-			if (parse_substitution(lexer, &content, line)) return (text_free(&content), -1);
+			lexer->quote = 0;
+			int failed = parse_substitution(lexer, &content, line);
+			lexer->quote = saved_quote;
+			if (failed) return (text_free(&content), -1);
 			text_append(out, content.value, content.len);
 			text_append_char(out, ')');
 			text_free(&content);

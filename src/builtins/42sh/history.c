@@ -154,7 +154,7 @@
 
 			for (int i = 0; i < result->argc; i++) {
 				char *line = ft_strdup(result->argv[i]);
-				expand_history(&line, 0);
+				expand_history(&line, 0, 0);
 				print(STDOUT_FILENO, ft_strjoin(line, "\n", J_FREE_VAL_1), P_FREE_JOIN);
 			}
 

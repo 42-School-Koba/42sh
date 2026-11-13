@@ -148,14 +148,22 @@
 
 			const t_part	*tail = word->tail;
 			size_t			pending_len = word->pending.len;
+			int				saved_quote = lexer->quote;
+
+			lexer->quote = '\'';
 			while (1) {
 				int c = lex_peek_raw(lexer);
-				if (c == LEX_END)	return (lex_set_error(lexer, "unexpected EOF while looking for matching `''", line));
+				if (c == LEX_END)	break;
 
 				lex_advance(lexer);
-				if (c == '\'') return (word_close_quote(word, tail, pending_len), 0);
+				if (c == '\'') {
+					lexer->quote = saved_quote;
+					return (word_close_quote(word, tail, pending_len), 0);
+				}
 				word_add_char(word, QUOTE_SINGLE, c);
 			}
+			lexer->quote = saved_quote;
+			return (lex_set_error(lexer, "unexpected EOF while looking for matching `''", line));
 		}
 
 	#pragma endregion
@@ -164,7 +172,7 @@
 
 		// Dentro de comillas dobles la barra invertida solo escapa $, `, " y \.
 		// Las expansiones siguen activas y quedan marcadas como entrecomilladas
-		static int scan_double(t_lexer *lexer, t_word_builder *word) {
+		static int scan_double_content(t_lexer *lexer, t_word_builder *word) {
 			int line = lexer->line;
 
 			lex_take(lexer);
@@ -199,6 +207,16 @@
 			}
 		}
 
+		// Las líneas que se piden dentro de las comillas empiezan en ellas para el historial
+		static int scan_double(t_lexer *lexer, t_word_builder *word) {
+			int saved_quote = lexer->quote;
+
+			lexer->quote = '"';
+			int result = scan_double_content(lexer, word);
+			lexer->quote = saved_quote;
+			return (result);
+		}
+
 	#pragma endregion
 
 	#pragma region "ANSI-C"
@@ -211,7 +229,11 @@
 			lex_take(lexer);
 			word->flags |= TOKEN_FLAG_QUOTED;
 
-			if (scan_ansi_body(lexer, &content, line)) return (text_free(&content), -1);
+			int saved_quote = lexer->quote;
+			lexer->quote = '\'';
+			int failed = scan_ansi_body(lexer, &content, line);
+			lexer->quote = saved_quote;
+			if (failed) return (text_free(&content), -1);
 
 			word_add_empty(word, QUOTE_SINGLE);
 			word_add_text(word, QUOTE_SINGLE, &content);
@@ -245,7 +267,12 @@
 			int		line = lexer->line;
 
 			for (int i = 0; i < open_len; ++i) lex_take(lexer);
+
+			// Dentro de $(...) y <(...) las comillas de fuera ya no cuentan para el historial
+			int saved_quote = lexer->quote;
+			lexer->quote = 0;
 			int failed = scan_body(lexer, &content, line);
+			lexer->quote = saved_quote;
 
 			// Los cuerpos de los heredocs sin cerrar de una sustitución van con su segmento
 			t_heredoc_tail *bodies = lexer->closed_bodies;
@@ -342,7 +369,11 @@
 			int		line = lexer->line;
 
 			lex_take(lexer);
-			if (scan_backtick_body(lexer, &content, quote == QUOTE_DOUBLE, line)) return (text_free(&content), -1);
+			int saved_quote = lexer->quote;
+			lexer->quote = 0;
+			int failed = scan_backtick_body(lexer, &content, quote == QUOTE_DOUBLE, line);
+			lexer->quote = saved_quote;
+			if (failed) return (text_free(&content), -1);
 
 			word_add_expansion(word, PART_BACKTICK, quote, &content);
 			return (0);

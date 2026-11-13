@@ -25,8 +25,8 @@
 
 	static int	paste_mode;
 	static int	quote_next;			// Ctrl+V: la tecla siguiente entra tal cual
-	static int	plain_line;			// read -e: sin expansión del historial
 	static char	*g_initial;			// read -i: el texto con el que empieza la línea
+	static char	*g_reedit;			// histverify y histreedit: la línea con la que empieza el siguiente prompt
 
 #pragma endregion
 
@@ -203,61 +203,6 @@
 
 	#pragma endregion
 
-	#pragma region "Reset Buffer"
-
-		static void reset_buffer() {
-			free(buffer.value);
-			buffer.size = 1024;
-			buffer.position = buffer.length = 0;
-			buffer.value = calloc(buffer.size, sizeof(char));
-		}
-
-	#pragma endregion
-
-	#pragma region "History Expansion"
-
-		// Expande !! y compañía al aceptar la línea. Devuelve 1 si hay que seguir editando
-		static int history_expansion() {
-			if (!shell.options.histexpand || !buffer.value || !buffer.value[0]) return (0);
-
-			char	*original = ft_strdup(buffer.value);
-			int		result;
-
-			// Con histverify, la línea expandida se vuelve a editar en lugar de ejecutarse
-			if (shell.options.histverify) {
-				result = expand_history(&buffer.value, 0);
-				if (result == 1) {
-					free(original);
-					buffer.position = buffer.size = buffer.length = ft_strlen(buffer.value);
-					restart_line();
-					return (1);
-				}
-			} else {
-				result = expand_history(&buffer.value, 1);
-				write(STDOUT_FILENO, "\r", 1);
-			}
-
-			if (result != 2) {
-				free(original);
-				return (0);
-			}
-
-			// Evento no encontrado: con histreedit se recupera la línea para corregirla
-			write(STDOUT_FILENO, "\r", 1);
-			if (shell.options.histreedit) {
-				free(buffer.value);
-				buffer.value = original;
-				buffer.position = buffer.size = buffer.length = ft_strlen(buffer.value);
-			} else {
-				free(original);
-				reset_buffer();
-			}
-			restart_line();
-			return (1);
-		}
-
-	#pragma endregion
-
 	#pragma region "Paste"
 
 		// Lo pegado entra tal cual en el buffer, como un solo paso de deshacer. Los saltos de línea
@@ -346,8 +291,20 @@
 	#pragma region "ReadInput"
 
 		char *readinput(char *prompt) {
-			if (!isatty(STDIN_FILENO)) return (read_plain_line(prompt));
-			int result = 0;
+			// Sin terminal no hay línea que volver a editar, como en bash
+			if (!isatty(STDIN_FILENO)) {
+				free(g_reedit);
+				g_reedit = NULL;
+				return (read_plain_line(prompt));
+			}
+
+			char	*reedit = NULL;
+			int		result = 0;
+			if (!g_initial && g_reedit) {
+				reedit = g_reedit;
+				g_reedit = NULL;
+				g_initial = reedit;
+			}
 			buffer.size = 1024;
 			buffer.position = buffer.length = vi_mode = 0;
 			buffer.value = calloc(buffer.size, sizeof(char));
@@ -452,8 +409,6 @@
 					redisplay();
 					continue;
 				}
-
-				if (!plain_line && history_expansion()) result = 0;
 			}
 
 			history_set_pos_last();
@@ -462,6 +417,10 @@
 
 			disable_raw_mode();
 
+			if (reedit) {
+				free(reedit);
+				g_initial = NULL;
+			}
 			return (buffer.value);
 		}
 
@@ -469,18 +428,27 @@
 
 	#pragma region "Read"
 
-		// read -e: una línea con el editor, con el texto de -i ya escrito y sin expansión del
-		// historial. Devuelve NULL con Ctrl+D en una línea vacía
+		// read -e: una línea con el editor, con el texto de -i ya escrito. Devuelve NULL con
+		// Ctrl+D en una línea vacía
 		char *readinput_line(const char *prompt, const char *initial) {
 			if (!isatty(STDIN_FILENO)) return (read_plain_line(prompt));
 
-			plain_line = 1;
 			if (initial && *initial) g_initial = ft_strdup(initial);
 			char *line = readinput((char *)prompt);
 			free(g_initial);
 			g_initial = NULL;
-			plain_line = 0;
 			return (line);
+		}
+
+	#pragma endregion
+
+	#pragma region "Re-edit"
+
+		// histverify y histreedit: la línea se edita otra vez en el siguiente prompt, como el
+		// re_edit de bash. Pasa a ser del editor; si ya había otra, gana la última
+		void readinput_reedit(char *line) {
+			free(g_reedit);
+			g_reedit = line;
 		}
 
 	#pragma endregion
@@ -490,6 +458,8 @@
 		// Libera lo que el editor conserva entre líneas: el portapapeles de vi, el pintado y la cola de teclas.
 		// buffer.value no, porque es la línea devuelta y la libera quien la recibe
 		void readinput_free(void) {
+			free(g_reedit);
+			g_reedit = NULL;
 			undo_clear();
 			autocomplete_forget();
 			vi_free();

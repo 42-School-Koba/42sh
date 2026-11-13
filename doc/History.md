@@ -118,7 +118,13 @@ La expansión del historial permite referenciar comandos previos usando `!`.
 | `!string`           | Comando más reciente que empieza con "string"    | `!vim`         |
 | `!?string`          | Comando más reciente que contiene "string"       | `!?config`     |
 | `!?string?`         | Comando más reciente que contiene "string"       | `!?config?`    |
-|
+
+Como en bash (`pre_process_line`), la expansión se hace línea a línea, cuando el lexer llega a cada una, y no sobre todo lo que devuelve el editor. En un pegado de varias líneas, `!!` de la tercera es la orden de la segunda, que ya se ha ejecutado. El editor solo lee: `src/terminal/input.c` trocea lo leído y expande cada línea antes de darla al lexer.
+
+- Una línea con un evento que no existe se descarta entera, también dentro de un compuesto o de unas comillas, y el pegado sigue con la siguiente.
+- Una línea que empieza dentro de comillas simples abiertas en otra anterior no se expande hasta cerrarlas. El lexer guarda las comillas abiertas en `quote` cuando pide la línea siguiente. Los cuerpos de los heredocs no se expanden.
+- Con `histverify`, la línea expandida no se ejecuta: se deja en el siguiente prompt para editarla, y el resto del pegado se ejecuta antes. Con `histreedit`, lo mismo con la línea que ha fallado. Sin terminal, como con `42sh -i < fichero`, la línea solo se descarta.
+- Un error de sintaxis, o Ctrl+C sobre el trabajo en primer plano, descarta el resto de su línea, y el pegado sigue con la siguiente.
 
 ## Opciones del Historial
 

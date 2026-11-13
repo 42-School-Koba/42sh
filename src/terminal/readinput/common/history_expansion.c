@@ -130,13 +130,16 @@
 
 #pragma region "Expand"
 
-	int expand_history(char **input, int show_expansion) {
+	// quote son las comillas en las que empieza la línea (' o "), abiertas en una línea anterior
+	int expand_history(char **input, int show_expansion, int quote) {
 		if (!shell.options.history || !shell.options.histexpand || !input || !*input) return (0);
 
 		char *value = *input;
 		size_t i = 0;
 		size_t length = ft_strlen(value);
-		int changes = 0, in_escape = 0, in_quotes = 0, in_dquotes = 0;
+		int changes = 0, in_escape = 0;
+		int in_quotes = (quote == '\'');
+		int in_dquotes = (quote == '"');
 
 		int ret = 0;
 

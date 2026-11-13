@@ -654,6 +654,74 @@ def test_historial_pegado(home):
 	return False, f"historial {history!r}"
 
 
+def output_after_paste(term, first):
+	"""Las filas de la pantalla que siguen al eco del pegado, que acaba en la fila de <first>."""
+	lines = [line.rstrip() for line in term.lines()]
+	start = max(index for index, line in enumerate(lines) if line.endswith(first))
+	return [line for line in lines[start + 1:] if line]
+
+
+def test_expansion_historial_pegado(home):
+	"""En un pegado, cada línea se expande al llegar a ella, como en bash: !! es la orden de antes y un evento que falla descarta solo su línea."""
+	term = start(80, 24, home)
+	term.action("echo antes\r", quiet=0.3)
+	term.paste("echo uno\recho dos\r!!\r!99999\recho tres")
+	term.action("\r", quiet=0.6)
+	output = output_after_paste(term, "echo tres")
+	term.close()
+	expected = ["uno", "dos", "echo dos", "dos", "42sh: !99999: event not found", "tres"]
+	history = history_lines(home)
+	if output[:6] == expected and history[-5:] == ["echo uno", "echo dos", "echo dos", "echo tres", "exit"]:
+		return True, ""
+	return False, f"salida {output!r}, historial {history!r}"
+
+
+def test_expansion_historial_pegado_comillas(home):
+	"""Una línea de un pegado que empieza dentro de comillas simples no se expande; dentro de dobles, sí."""
+	term = start(80, 24, home)
+	term.action("echo antes\r", quiet=0.3)
+	term.paste("echo 'a\r!!'\recho \"b\r!!\"")
+	term.action("\r", quiet=0.6)
+	output = output_after_paste(term, "!!\"")
+	term.close()
+	expected = ["a", "!!", "echo 'a", "!!'\"", "b", "echo 'a", "!!'"]
+	if output[:7] == expected:
+		return True, ""
+	return False, f"salida {output!r}"
+
+
+def test_pegado_sigue_tras_error(home):
+	"""Un error de sintaxis o Ctrl+C sobre el trabajo en primer plano descartan el resto de su línea, y el pegado sigue con la siguiente."""
+	term = start(80, 24, home)
+	term.paste("echo a; fi; echo b\recho $?")
+	term.action("\r", quiet=0.6)
+	output = output_after_paste(term, "echo $?")
+	term.paste("sleep 3; echo no\recho sigue")
+	term.action("\r", quiet=0.5)
+	term.action("\x03", quiet=0.8)
+	term.action("echo $?\r", quiet=0.4)
+	screen = "\n".join(line.rstrip() for line in term.lines())
+	term.close()
+	if output[:2] == ["42sh: syntax error near unexpected token `fi'", "2"] and "\nsigue\n" in screen and "\nno\n" not in screen:
+		return True, ""
+	return False, f"salida {output!r}; pantalla:\n{screen}"
+
+
+def test_pegado_histverify(home):
+	"""Con histverify, la línea expandida de un pegado se deja para el siguiente prompt y el pegado sigue."""
+	term = start(80, 24, home)
+	term.action("shopt -s histverify\r", quiet=0.3)
+	term.paste("echo uno\r!!\recho tres")
+	term.action("\r", quiet=0.6)
+	output = output_after_paste(term, "echo tres")
+	row, col = term.cursor()
+	line = term.lines()[row][:col]
+	term.close()
+	if output[:2] == ["uno", "tres"] and line.endswith("> echo uno"):
+		return True, ""
+	return False, f"salida {output!r}, línea {line!r}"
+
+
 def test_historial_lithist(home):
 	"""Con shopt -s lithist, la entrada conserva los saltos de línea."""
 	term = start(80, 24, home)

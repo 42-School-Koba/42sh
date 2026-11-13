@@ -58,6 +58,31 @@
 
 	#pragma endregion
 
+	#pragma region "Append Line"
+
+		// Añade una línea al final de la entrada, como si la diera read_line. La línea pasa a ser
+		// del lexer. Sirve para las líneas siguientes de un pegado, que se dan de una en una
+		void lex_append_line(t_lexer *lexer, char *line) {
+			size_t len = strlen(line);
+			if (!len) {
+				free(line);
+				return;
+			}
+			lex_echo_line(lexer, line);
+
+			t_input *input = input_new(line, len, NULL);
+			if (!lexer->input) {
+				lexer->input = input;
+				return;
+			}
+
+			t_input *last = lexer->input;
+			while (last->next) last = last->next;
+			last->next = input;
+		}
+
+	#pragma endregion
+
 	#pragma region "Read More"
 
 		// Añade al final la siguiente línea de la entrada. Devuelve 0 si no hay más
@@ -69,23 +94,12 @@
 					lexer->source_end = 1;
 					break;
 				}
-
-				size_t len = strlen(line);
-				if (!len) {
+				if (!*line) {
 					free(line);
 					continue;
 				}
-				lex_echo_line(lexer, line);
 
-				t_input *input = input_new(line, len, NULL);
-				if (!lexer->input) {
-					lexer->input = input;
-					return (1);
-				}
-
-				t_input *last = lexer->input;
-				while (last->next) last = last->next;
-				last->next = input;
+				lex_append_line(lexer, line);
 				return (1);
 			}
 

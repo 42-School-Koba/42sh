@@ -50,7 +50,7 @@
 #pragma region "Methods"
 
 	//	-------- EXPANSION ---------
-	int			expand_history(char **input, int show_expansion);
+	int			expand_history(char **input, int show_expansion, int quote);
 	//	---------- SEARCH ----------
 	int			history_search();
 	void		history_search_redisplay();

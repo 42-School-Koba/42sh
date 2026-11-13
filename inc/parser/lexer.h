@@ -226,6 +226,7 @@
 			int				continuation;		// se está quitando una continuación con barra invertida
 			int				comment_seen;		// la línea actual tiene un comentario
 			int				reading_heredoc;	// se está leyendo el cuerpo de un heredoc
+			int				quote;				// comillas abiertas (' o ") al pedir una línea, para la expansión del historial
 			int				depth;				// construcciones y compuestos abiertos, hasta LEX_MAX_DEPTH
 			// Error
 			char			*error;				// "" si el parser ya ha informado del error
@@ -294,6 +295,7 @@
 	void		lex_push_alias(t_lexer *lexer, const char *name, const char *value);
 	int			lex_alias_active(t_lexer *lexer, const char *name);
 	size_t		lex_line_column(const t_lexer *lexer);
+	void		lex_append_line(t_lexer *lexer, char *line);
 	// Historial
 	void		lex_history_finish_line(t_lexer *lexer);
 	void		lex_history_reset(t_lexer *lexer);

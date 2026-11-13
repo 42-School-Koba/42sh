@@ -45,8 +45,13 @@
 		size_t		end;
 	} t_file_source;
 
+	// Lo que da el editor puede traer varias líneas, de un pegado: se dan al lexer de una en una,
+	// y cada una se expande en el historial al llegar a ella
 	typedef struct s_interactive_source {
 		int			eof;				// Ctrl+D en una línea de PS2
+		char		*pending;			// lo leído que aún no se ha dado al lexer, o NULL
+		size_t		offset;				// dónde empieza en pending la línea siguiente
+		t_lexer		*lexer;				// el que pide las líneas, para saber en qué comillas empiezan
 	} t_interactive_source;
 
 	#pragma region "String"
@@ -128,23 +133,101 @@
 			return (line);
 		}
 
-		// Líneas de continuación con PS2. Ctrl+C y Ctrl+D terminan la entrada
+		// La línea siguiente de lo leído, sin el '\n', o NULL si no queda nada
+		static char *pending_line(t_interactive_source *source) {
+			if (!source->pending) return (NULL);
+
+			char	*start = source->pending + source->offset;
+			char	*newline = strchr(start, '\n');
+			size_t	len = strlen(start);
+
+			if (newline) len = newline - start;
+			char *line = lex_alloc(len + 1);
+			memcpy(line, start, len);
+			line[len] = '\0';
+			source->offset += len + 1;
+
+			if (!newline) {
+				free(source->pending);
+				source->pending = NULL;
+				source->offset = 0;
+			}
+			return (line);
+		}
+
+		// Expansión del historial de una línea, como pre_process_line de bash: cuando el lexer
+		// llega a ella, después de ejecutar las órdenes anteriores. Una línea que empieza dentro de
+		// comillas simples no se expande hasta cerrarlas, y la de un heredoc no se expande.
+		// Devuelve NULL si la línea se descarta: el evento no existe (con histreedit se edita otra
+		// vez), o con histverify, que deja la expansión para editarla en el siguiente prompt
+		static char *history_line(char *line, const t_lexer *lexer) {
+			int quote = 0;
+
+			if (!shell.options.history || !shell.options.histexpand) return (line);
+			if (lexer && lexer->reading_heredoc) return (line);
+			if (lexer) quote = lexer->quote;
+
+			char	*original = ft_strdup(line);
+			int		result = expand_history(&line, !shell.options.histverify, quote);
+
+			if (result == 0 || (result == 1 && !shell.options.histverify)) {
+				free(original);
+				return (line);
+			}
+			if (result == 1) {
+				free(original);
+				readinput_reedit(line);
+				return (NULL);
+			}
+
+			free(line);
+			if (shell.options.histreedit)	readinput_reedit(original);
+			else							free(original);
+			return (NULL);
+		}
+
+		// La línea siguiente para el lexer, ya expandida y con su '\n', o NULL si no queda nada leído
+		static char *next_line(t_interactive_source *source) {
+			char *line = pending_line(source);
+
+			while (line) {
+				line = history_line(line, source->lexer);
+				if (line) return (with_newline(line));
+				line = pending_line(source);
+			}
+			return (NULL);
+		}
+
+		// Líneas de continuación: las que quedan de un pegado y después las de PS2. Ctrl+C y
+		// Ctrl+D terminan la entrada
 		static char *read_interactive_line(void *context) {
-			t_interactive_source	*source = context;
+			t_interactive_source *source = context;
 
-			prompt_update(PS2);
-			char					*input = readinput(prompt_PS2);
+			while (1) {
+				char *line = next_line(source);
+				if (line) return (line);
 
-			if (terminal.signal == SIGINT || terminal.timed_out) {
-				free(input);
-				return (NULL);
+				prompt_update(PS2);
+				char *input = readinput(prompt_PS2);
+
+				if (terminal.signal == SIGINT || terminal.timed_out) {
+					free(input);
+					return (NULL);
+				}
+				if (!input) {
+					source->eof = 1;
+					return (NULL);
+				}
+				source->pending = input;
+				source->offset = 0;
 			}
-			if (!input) {
-				source->eof = 1;
-				return (NULL);
-			}
+		}
 
-			return (with_newline(input));
+		static void release_source(void *data) {
+			t_interactive_source *source = data;
+
+			free(source->pending);
+			source->pending = NULL;
 		}
 
 	#pragma endregion
@@ -558,6 +641,55 @@
 			text_free(data);
 		}
 
+		// Analiza y ejecuta las órdenes que empiezan en line, que pasa a ser del parser. Como en
+		// bash, cada orden entra en el historial al terminar de leerla, antes de ejecutarla, y las
+		// líneas siguientes de un pegado se dan al lexer cuando hacen falta, sin pedir más líneas
+		// mientras quede texto
+		static t_parse_status run_interactive(t_interactive_source *source, t_text *entry, char *line, int *first) {
+			t_parser		parser;
+			t_node			*node = NULL;
+			t_parse_status	status;
+
+			parser_init(&parser, line, read_interactive_line, source, SOURCE_INTERACTIVE, NULL);
+			parser.lexer.line = g_session_line;
+			parser.lexer.history = entry;
+			parser.lexer.echo_input = 1;
+			source->lexer = &parser.lexer;
+			if (parser.lexer.input) lex_echo_line(&parser.lexer, parser.lexer.input->value);
+
+			while (1) {
+				// Cada orden tiene su plazo; la primera, desde el prompt
+				if (!*first) tmout_arm();
+				*first = 0;
+				status = parser_next(&parser, &node);
+				key_deadline_set(0);
+				if (terminal.timed_out) break;
+				add_history_entry(&parser, entry, status == PARSE_ERROR);
+				if (status != PARSE_OK) break;
+
+				prompt_ps0();
+				run_node(node);
+				shell.command_number++;
+				if (shell.discard == DISCARD_TOP) {
+					shell.discard = DISCARD_NONE;
+					shell.exit_code = 1;
+				}
+				// Ctrl+C mató el trabajo en primer plano: el resto de la línea no se ejecuta
+				if (shell.exit || shell.interrupted) break;
+				if (!parser_has_input(&parser)) {
+					char *next = next_line(source);
+					if (!next) break;
+					lex_append_line(&parser.lexer, next);
+				}
+			}
+
+			// La línea cortada con Ctrl+C también cuenta
+			g_session_line = parser.lexer.line + (terminal.signal == SIGINT);
+			source->lexer = NULL;
+			parser_free(&parser);
+			return (status);
+		}
+
 		// Lee una entrada con PS1 y ejecuta sus órdenes. Devuelve 1 si hay que salir
 		int interactive_input(void) {
 			// Los avisos de los trabajos en segundo plano van antes del prompt
@@ -583,68 +715,43 @@
 
 			t_interactive_source	source = {0};
 			t_text					entry = {0};
-			t_cleanup				entry_cleanup;
-			t_parser				parser;
-			t_node					*node = NULL;
-			t_parse_status			status;
+			t_cleanup				entry_cleanup, source_cleanup;
+			t_parse_status			status = PARSE_OK;
+			int						first = 1;
 
-			// La entrada del historial vive mientras se ejecutan las órdenes de la línea
+			// La entrada del historial y lo que queda del pegado viven mientras se ejecutan las órdenes
+			source.pending = input;
 			cleanup_push(&entry_cleanup, release_entry, &entry);
+			cleanup_push(&source_cleanup, release_source, &source);
 
-			parser_init(&parser, with_newline(input), read_interactive_line, &source, SOURCE_INTERACTIVE, NULL);
-			parser.lexer.line = g_session_line;
-			parser.lexer.history = &entry;
-			parser.lexer.echo_input = 1;
-			if (parser.lexer.input) lex_echo_line(&parser.lexer, parser.lexer.input->value);
-
-			// Un pegado con varias líneas trae varias órdenes: se ejecutan todas, de una en una,
-			// sin pedir más líneas mientras quede texto. Como en bash, cada orden entra en el
-			// historial al terminar de leerla, antes de ejecutarla
-			int first = 1;
-			while (1) {
-				// Cada orden tiene su plazo; la primera, desde el prompt
-				if (!first) tmout_arm();
-				first = 0;
-				status = parser_next(&parser, &node);
-				key_deadline_set(0);
-				if (terminal.timed_out) break;
-				add_history_entry(&parser, &entry, status == PARSE_ERROR);
-				if (status != PARSE_OK) break;
-
-				prompt_ps0();
-				run_node(node);
-				shell.command_number++;
-				if (shell.discard == DISCARD_TOP) {
-					shell.discard = DISCARD_NONE;
-					shell.exit_code = 1;
+			// Un error de sintaxis descarta el resto de la línea, y también Ctrl+C si mata el trabajo
+			// en primer plano. Como en bash, un pegado sigue con la línea siguiente
+			int ran = 0;
+			while (!shell.exit && !terminal.timed_out) {
+				char *line = next_line(&source);
+				if (!line) break;
+				if (ran && status == PARSE_ERROR) shell.exit_code = 2;
+				status = run_interactive(&source, &entry, line, &first);
+				ran = 1;
+				if (shell.interrupted) {
+					shell.interrupted = 0;
+					shell.exit_code = 128 + SIGINT;
+					continue;
 				}
-				if (shell.exit || !parser_has_input(&parser)) break;
+				if (status != PARSE_ERROR) break;
 			}
 
-			if (terminal.timed_out) {
-				parser_free(&parser);
-				cleanup_pop(&entry_cleanup);
-				text_free(&entry);
-				return (tmout_expired());
-			}
-
-			// Ctrl+C mató el trabajo en primer plano: el resto de la línea no se ha ejecutado
-			if (shell.interrupted) {
-				shell.interrupted = 0;
-				shell.exit_code = 128 + SIGINT;
-			}
-
-			// La línea cortada con Ctrl+C también cuenta
-			int interrupted = (terminal.signal == SIGINT);
-			g_session_line = parser.lexer.line + interrupted;
-			parser_free(&parser);
+			// Una línea descartada por la expansión del historial también cuenta
+			if (!ran) g_session_line++;
+			cleanup_pop(&source_cleanup);
+			release_source(&source);
 			cleanup_pop(&entry_cleanup);
 			text_free(&entry);
-
+			if (terminal.timed_out) return (tmout_expired());
 			if (status != PARSE_ERROR) return (0);
 			shell.exit_code = 2;
-			if (interrupted)	shell.exit_code = 128 + SIGINT;
-			if (source.eof)		return (end_of_file());
+			if (terminal.signal == SIGINT)	shell.exit_code = 128 + SIGINT;
+			if (source.eof)					return (end_of_file());
 			return (0);
 		}
 

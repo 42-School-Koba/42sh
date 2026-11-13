@@ -47,6 +47,7 @@
 	void	disable_raw_mode();
 	char	*readinput(char *prompt);
 	char	*readinput_line(const char *prompt, const char *initial);
+	void	readinput_reedit(char *line);
 	int		buffer_swap_chars(void);
 	int		buffer_insert(size_t position, const char *text, size_t len);
 	void	buffer_remove(size_t start, size_t end);
