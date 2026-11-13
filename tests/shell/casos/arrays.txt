@@ -86,6 +86,48 @@ export r=2; echo $?
 declare r=2; echo $?
 readonly 1x=2; echo $?
 
+@ salida: readonly y export con -a y -A sin valor no cambian el tipo
+declare -A m=([k]=v); readonly -a m; echo $?; declare -p m
+declare -a z=(1); export -A z; echo $?; declare -p z
+s=1; readonly -a s; readonly -A r; export -a x; declare -p s r x
+
+@ salida: readonly y export con -a y -A y valor
+export -a x=(1 2); export -A y=([a]=1); declare -p x y
+s=1; readonly -a s=2; readonly -aA w=x; export -Aa v=(1); declare -p s w v
+declare -i i; readonly -a i=(1+1); declare -p i
+declare -A m=([k]=v); readonly -a m=x n=(1); echo $?; declare -p m n
+declare -A e=([k]=v); export -a e=x; echo $?; declare -p e
+
+@ salida: listados de readonly y export con -a y -A
+declare -A m=([k]=v); declare -a i=(1); declare -x s=1; readonly m i
+readonly -a | grep -v BASH_VERSINFO; echo ==; readonly -A -p; echo ==; export -x m i; export -a; echo ==; export -pA
+
+@ salida: readonly -n y export -n no crean la variable
+x=1; readonly -n r=x; readonly -n x; declare -p r x
+readonly -n nueva; export -n otra; echo $?; declare -p nueva otra
+export -n -a l=(1); declare -p l
+
+@ salida: una lista que no se puede convertir descarta la orden
+declare -A m=([k]=v)
+declare -a m=(1 2); echo mismo
+echo $?
+readonly -a m=(1) || echo o; echo tras $?
+{ export -a m=(3); echo grupo; }; echo tras $?
+declare -a i=(1); declare -A i=([a]=1); echo $?
+readonly -a "q=(1 2)"; declare -p q
+declare -a m=x; echo x $?
+
+@ salida: una lista que no se puede convertir dentro de funciones y de eval
+declare -A m=([k]=v)
+f(){ declare -ga m=(1); echo dentro; }; f; echo $?
+f(){ local -A m; declare -a m=(1); echo dentro; }; f; echo $?
+f(){ declare -a m=(1); declare -p m; }; f
+f(){ g; }; g(){ readonly -a m=(1); }; f; echo $?
+eval 'declare -a m=(1); echo ev'; echo $?
+f(){ eval 'readonly -a m=(1)'; }; f; echo $?
+f(){ readonly -a m=(1); }; eval f; echo $?
+echo 'declare -a m=(1); echo src' > lib; . ./lib; source ./lib; echo $?
+
 @ salida: unset de elementos
 a=(1 2 3); unset a[1]; echo ${!a[@]}; unset "a[0]"; declare -p a
 declare -A h=([x]=1 [y]=2); unset h[x]; declare -p h; unset h; declare -p h

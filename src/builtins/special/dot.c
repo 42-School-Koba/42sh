@@ -306,6 +306,7 @@
 		if (ready) {
 			shell.source_level++;
 			function_source_push(&frame, path);
+			frame.command = argv[0];
 			ret = run_sourced(path);
 			function_source_pop(&frame);
 			shell.source_level--;

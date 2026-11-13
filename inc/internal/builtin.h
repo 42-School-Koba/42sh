@@ -88,6 +88,11 @@
 	int			declare_names(t_parse_result *result, const char *builtin, int local);
 	int			declare_name(const char *arg, int set, int unset, int local, const char *builtin);
 	int			declare_print(t_parse_result *result, const char *builtin, int local);
+	int			declare_attribute(const char *arg, int attribute, int undo, int type, const char *builtin);
+	int			declare_is_declaration(const char *name);
+	int			attribute_type(t_parse_result *result, const char *arg);
+	int			attribute_filter(t_parse_result *result, int attribute);
+	int			declare_compound_check(const char *command, const char *text, int associative, int global);
 	int			bt_declare_help(int format, int no_print);
 	int			bt_typeset_help(int format, int no_print);
 	int			bt_dirs(int argc, char **argv);

@@ -101,6 +101,7 @@
 			struct s_call	*call;					// Innermost function call (executor/function.h)
 			int				call_depth;				// Function calls in progress
 			int				eval_depth;				// eval in progress
+			struct s_call	*eval_call;				// Call in which the innermost eval started
 			char			*stack_base;			// Address near the bottom of the C stack, for the nesting guard
 			long			started;				// Timestamp when the shell was started
 			int				seconds;				// Elapsed time since shell start (in seconds)

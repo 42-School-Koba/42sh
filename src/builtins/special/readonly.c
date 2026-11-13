@@ -91,15 +91,33 @@
 
 #pragma region "Variable"
 
-	// Como declare -r en el entorno global, con -a, -A y -n
+	// El tipo de readonly -a o -A con valor: con los dos gana -a, salvo con una lista (...), que
+	// bash declara antes de expandirla con -A
+	int attribute_type(t_parse_result *result, const char *arg) {
+		int array = has_option(result, 'a', 0);
+		int associative = has_option(result, 'A', 0);
+		const char *value = strchr(arg, '=');
+
+		if (associative && (!array || (value && value[1] == '('))) return (VAR_ASSOCIATIVE);
+		if (array) return (VAR_ARRAY);
+		return (0);
+	}
+
+	// El filtro del listado de readonly -p y export -p: con -a solo los indexados, con -A
+	// solo los asociativos
+	int attribute_filter(t_parse_result *result, int attribute) {
+		if (has_option(result, 'a', 0)) return (attribute | VAR_ARRAY);
+		if (has_option(result, 'A', 0)) return (attribute | VAR_ASSOCIATIVE);
+		return (attribute);
+	}
+
+	// Como declare -r en el entorno global. -n es deshacer, y readonly no se deshace: con -n
+	// solo se asigna
 	static int variable_readonly(t_parse_result *result, char *arg) {
 		if (!arg) return (0);
 
-		int set = VAR_READONLY;
-		if (has_option(result, 'a', 0)) set |= VAR_ARRAY;
-		if (has_option(result, 'A', 0)) set |= VAR_ASSOCIATIVE;
-		if (has_option(result, 'n', 0)) set |= VAR_REFERENCE;
-		return (declare_name(arg, set, 0, 0, "readonly"));
+		int undo = has_option(result, 'n', 0);
+		return (declare_attribute(arg, (undo) ? 0 : VAR_READONLY, undo, attribute_type(result, arg), "readonly"));
 	}
 
 #pragma endregion
@@ -149,7 +167,7 @@
 
 		if (!result->argc) {
 			if (has_option(result, 'f', 0))	functions_readonly_print();
-			else							variable_print(shell.env, VAR_READONLY, SORT_NORMAL, 0, 1);
+			else							variable_print(shell.env, attribute_filter(result, VAR_READONLY), SORT_NORMAL, 0, 1);
 			return (free_options(result), builtin_write_check("readonly", ret));
 		}
 

@@ -127,9 +127,12 @@
 
 		t_cleanup cleanup;
 		cleanup_push(&cleanup, free, command);
+		struct s_call *outer_call = shell.eval_call;
+		shell.eval_call = shell.call;
 		shell.eval_depth++;
 		int exit_code = run_string(command, SOURCE_EVAL);
 		shell.eval_depth--;
+		shell.eval_call = outer_call;
 		cleanup_pop(&cleanup);
 		free(command);
 

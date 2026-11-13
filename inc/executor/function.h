@@ -35,6 +35,7 @@
 		typedef struct s_call {
 			t_function			*function;
 			const char			*source;		// el fichero de un .
+			const char			*command;		// . o source, como se llamó
 			const void			*parser;		// parser activo al llamar: los mensajes son de la función hasta otro
 			int					line;			// línea de la llamada (BASH_LINENO)
 			int					loop_level;		// bucles de quien llama: break no los ve

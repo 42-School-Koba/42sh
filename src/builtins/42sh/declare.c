@@ -384,6 +384,33 @@
 			return (failed);
 		}
 
+		// Un nombre de readonly o export, como set_or_show_attributes de bash. Con valor y con -a
+		// o -A es declare -g de ese tipo; con valor y sin tipo, una asignación. Después el
+		// atributo se pone aunque la asignación haya fallado (readonly -a m=x sobre un asociativo
+		// lo deja -Ar). Sin valor, -a y -A no cambian el tipo. undo (-n) quita el atributo y no
+		// crea la variable
+		int declare_attribute(const char *arg, int attribute, int undo, int type, const char *builtin) {
+			int		has_value = 0;
+			char	*name = declare_name_of(arg, &has_value);
+
+			if (!name) {
+				error_print("%s: `%s': not a valid identifier", builtin, arg);
+				return (1);
+			}
+
+			int failed = 0;
+			if (has_value) failed = declare_name(arg, type, 0, 0, builtin);
+			if (!shell.discard) {
+				if (!undo && !has_value) failed = declare_create(name, builtin, 0);
+				t_var *var = variable_get(shell.env, name, 0);
+				shell.error = 0;
+				if (var && undo)	var->flags &= ~attribute;
+				else if (var)		var->flags |= attribute;
+			}
+			free(name);
+			return (failed);
+		}
+
 		// Los nombres de declare, typeset y local. local: las variables van al entorno actual
 		int declare_names(t_parse_result *result, const char *builtin, int local) {
 			int set = attributes(result, 0);
@@ -398,6 +425,53 @@
 		}
 
 	#pragma endregion
+
+#pragma endregion
+
+#pragma region "Compound"
+
+	// Las órdenes de declaración
+	int declare_is_declaration(const char *name) {
+		if (!name) return (0);
+		return (!strcmp(name, "declare") || !strcmp(name, "typeset") || !strcmp(name, "local")
+			|| !strcmp(name, "export") || !strcmp(name, "readonly"));
+	}
+
+	// nombre=(...) en una orden de declaración con -a o -A: antes de expandir la lista, bash
+	// declara la variable con ese tipo (expand_declaration_argument) y, si no puede, descarta la
+	// orden. El aviso sale sin el nombre del builtin o, si la variable no es de la función que se
+	// ejecuta, con el de la función. Con declare, typeset y local en una función el error no
+	// descarta: el builtin avisa otra vez y sigue. Devuelve 1 si hay que descartar la orden
+	int declare_compound_check(const char *command, const char *text, int associative, int global) {
+		size_t len = 0;
+		while (text[len] && text[len] != '=' && !(text[len] == '+' && text[len + 1] == '=')) len++;
+		char *name = ft_strndup(text, len);
+		if (!name) return (0);
+		if (variable_validate(name)) return (free(name), 0);
+
+		const int function = (shell.env->sourced == SRC_FUNCTION);
+		const int forcelocal = (function && strcmp(command, "export") && strcmp(command, "readonly"));
+		t_var *here = find_here(name);
+		t_var *var = here;
+		if (!forcelocal || global) var = variable_get(shell.env, name, 0);
+		shell.error = 0;
+
+		const char *message = NULL;
+		if (var && associative && (var->flags & VAR_ARRAY))			message = "cannot convert indexed to associative array";
+		else if (var && !associative && (var->flags & VAR_ASSOCIATIVE))	message = "cannot convert associative to indexed array";
+		if (!message) return (free(name), 0);
+
+		// El prefijo es la orden que ejecuta el texto, como el this_command_name de bash: eval,
+		// . o la función, salvo con la variable local de la función
+		const char *running = NULL;
+		if (shell.eval_depth && shell.eval_call == shell.call)	running = "eval";
+		else if (shell.call && !shell.call->function)			running = shell.call->command;
+		else if (shell.call && !here)							running = shell.call->function->name;
+		if (running)	error_print("%s: %s: %s", running, name, message);
+		else			error_print("%s: %s", name, message);
+		free(name);
+		return (!forcelocal);
+	}
 
 #pragma endregion
 

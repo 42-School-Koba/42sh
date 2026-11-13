@@ -231,16 +231,6 @@
 
 	#pragma endregion
 
-	#pragma region "Declaration"
-
-		// Las órdenes de declaración, que set -x escribe a su manera
-		static int is_declaration(const char *name) {
-			return (!strcmp(name, "declare") || !strcmp(name, "typeset") || !strcmp(name, "local")
-				|| !strcmp(name, "export") || !strcmp(name, "readonly"));
-		}
-
-	#pragma endregion
-
 	#pragma region "In Shell"
 
 		// Una función, un builtin o autocd se ejecutan en el shell: las redirecciones se deshacen
@@ -259,7 +249,7 @@
 			}
 
 			int failed = apply_assignments(command, node->simple.assigns, special, &exit_code);
-			if (!failed && builtin && is_declaration(command->argv[0]))	xtrace_declaration(command->argc, command->argv);
+			if (!failed && builtin && declare_is_declaration(command->argv[0]))	xtrace_declaration(command->argc, command->argv);
 			else if (!failed)											xtrace_words(command->argc, command->argv);
 			xtrace_release(&hold);
 			if (!failed) {

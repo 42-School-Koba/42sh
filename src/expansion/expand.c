@@ -707,15 +707,28 @@
 			int			count = 0;
 			t_cleanup	cleanup;
 
+			// Las opciones -a, -A y -g de una orden de declaración, para sus nombre=(...)
+			int declaration = 0, array = 0, associative = 0, global = 0;
+
 			*argc = 0;
 			expansion_hold(&cleanup, release_fields, &all);
 			for (const t_word *word = words; word; word = word->next) {
 				int flags = EXPAND_SPLIT | EXPAND_TILDE | EXPAND_BRACE;
 				if (!shell.options.posix && lex_assignment_end(word->text) > 0) flags |= EXPAND_ASSIGN;
 
+				if (declaration && word->text[0] == '-') {
+					if (strchr(word->text + 1, 'A'))		associative = 1;
+					else if (strchr(word->text + 1, 'a'))	array = 1;
+					if (strchr(word->text + 1, 'g'))		global = 1;
+				}
+
 				t_field	*fields = NULL;
 				int		failed = 0;
-				if (word->flags & TOKEN_FLAG_ARRAY)	failed = compound_field(word, &fields);
+				if ((word->flags & TOKEN_FLAG_ARRAY) && (array || associative) && declare_compound_check(all->value, word->text, associative, global)) {
+					expansion_discard();
+					failed = 1;
+				}
+				else if (word->flags & TOKEN_FLAG_ARRAY)	failed = compound_field(word, &fields);
 				else								failed = expand_word(word, flags, &fields);
 				if (!failed && !(word->flags & TOKEN_FLAG_ARRAY)) failed = glob_fields(&fields);
 				if (failed) {
@@ -729,6 +742,7 @@
 					tail = &(*tail)->next;
 					count++;
 				}
+				if (word == words) declaration = (all && declare_is_declaration(all->value));
 			}
 
 			cleanup_pop(&cleanup);

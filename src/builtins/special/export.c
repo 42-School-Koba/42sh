@@ -90,10 +90,11 @@
 
 	#pragma region "Variable"
 
-		// Como declare -x en el entorno global: con valor se asigna, y también nombre=(...)
-		static int add_export(char *arg) {
+		// Como declare -x en el entorno global: con valor se asigna, y también nombre=(...).
+		// -a y -A, como en readonly
+		static int add_export(t_parse_result *result, char *arg) {
 			if (!arg) return (0);
-			return (declare_name(arg, VAR_EXPORTED, 0, 0, "export"));
+			return (declare_attribute(arg, VAR_EXPORTED, 0, attribute_type(result, arg), "export"));
 		}
 
 	#pragma endregion
@@ -120,10 +121,10 @@
 
 	#pragma region "Variable"
 
-		// export -n: como declare +x
-		static int delete_export(char *arg) {
+		// export -n: como declare +x, pero sin crear la variable
+		static int delete_export(t_parse_result *result, char *arg) {
 			if (!arg) return (0);
-			return (declare_name(arg, 0, VAR_EXPORTED, 0, "export"));
+			return (declare_attribute(arg, VAR_EXPORTED, 1, attribute_type(result, arg), "export"));
 		}
 
 	#pragma endregion
@@ -169,7 +170,7 @@
 			{NULL, 0, 0}
 		};
 
-		t_parse_result *result = parse_options(argc, argv, "fnp", NULL, long_opts, "export [-fn] [name[=value] ...] or export -p", IGNORE_OFF);
+		t_parse_result *result = parse_options(argc, argv, "aAfnp", NULL, long_opts, "export [-fn] [name[=value] ...] or export -p", IGNORE_OFF);
 		if (!result) return (free_options(result), (shell.error == E_OPT_MAX || shell.error == E_OPT_INVALID || shell.error == E_OPT_NO_ARGUMENT) ? 2 : 1);
 
 		if (find_long_option(result, "help"))		return (free_options(result), bt_export_help(HELP_NORMAL, 0));
@@ -180,7 +181,7 @@
 
 		if (!result->argc) {
 			if (has_option(result, 'f', 0))	export_functions_print();
-			else							variable_print(shell.env, VAR_EXPORTED, SORT_NORMAL, 0, 1);
+			else							variable_print(shell.env, attribute_filter(result, VAR_EXPORTED), SORT_NORMAL, 0, 1);
 			return (free_options(result), builtin_write_check("export", 0));
 		}
 
@@ -193,9 +194,9 @@
 			int remove = has_option(result, 'n', 0);
 
 			if (remove && functions)	failed = delete_export_function(result->argv[i]);
-			else if (remove)			failed = delete_export(result->argv[i]);
+			else if (remove)			failed = delete_export(result, result->argv[i]);
 			else if (functions)			failed = add_export_function(result->argv[i]);
-			else						failed = add_export(result->argv[i]);
+			else						failed = add_export(result, result->argv[i]);
 			if (failed) ret = 1;
 		}
 
