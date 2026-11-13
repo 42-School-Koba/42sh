@@ -51,6 +51,12 @@
 		if (shell.mode == MD_ARGUMENT && !shell.is_child) g_status = 127;
 	}
 
+	// Como expansion_fatal, pero bash -c también sale con 1: ${#a[@]} de un array sin valor
+	void expansion_fatal_failure(void) {
+		expansion_fatal();
+		g_status = 1;
+	}
+
 #pragma endregion
 
 #pragma region "Fields"

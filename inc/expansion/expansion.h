@@ -100,6 +100,7 @@
 	void	expansion_discard(void);
 	void	expansion_abort(int status);
 	void	expansion_fatal(void);
+	void	expansion_fatal_failure(void);
 
 	// Parámetros (parameter.c y operator.c)
 	int		parameter_expand(t_expander *exp, const t_part *part);

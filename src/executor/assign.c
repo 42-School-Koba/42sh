@@ -99,10 +99,8 @@
 
 			if (arith_subscript(subscript, &index)) return (shell.error = E_VAR_ARITHMETIC, -1);
 			if (index < 0) {
-				t_var	**elements = NULL;
-				int		count = variable_elements(variable_get(shell.env, name, 1), &elements);
-				if (count > 0) index += atol(elements[count - 1]->key) + 1;
-				free(elements);
+				long max = variable_array_max_index(variable_get(shell.env, name, 1));
+				if (max >= 0) index += max + 1;
 			}
 			if (index < 0) return (shell.error = E_VAR_INVALID_INDEX, -1);
 			return (index);
@@ -298,12 +296,7 @@
 		static int compound_indexed(const char *name, t_element *elements, int count, int append, int local) {
 			long next = 0;
 
-			if (append) {
-				t_var	**sorted = NULL;
-				int		total = variable_elements(variable_get(shell.env, name, 1), &sorted);
-				if (total > 0) next = atol(sorted[total - 1]->key) + 1;
-				free(sorted);
-			}
+			if (append) next = variable_array_max_index(variable_get(shell.env, name, 1)) + 1;
 
 			for (int i = 0; i < count; ++i) {
 				if (elements[i].key) {

@@ -117,18 +117,19 @@
 			return (0);
 		}
 
-		t_var	**elements = NULL;
-		int		count = variable_elements(var, &elements);
-
 		if (all) {
+			t_var	**elements = NULL;
+			int		count = variable_elements(var, &elements);
 			for (int i = 0; i < count; ++i) variable_array_remove(shell.env, name, atol(elements[i]->key));
 			free(elements);
 			return (0);
 		}
 
-		if (arith_subscript(subscript, &index)) return (free(elements), 1);
-		if (index < 0 && count > 0) index += atol(elements[count - 1]->key) + 1;
-		free(elements);
+		if (arith_subscript(subscript, &index)) return (1);
+		if (index < 0) {
+			long max = variable_array_max_index(var);
+			if (max >= 0) index += max + 1;
+		}
 		if (index < 0) {
 			error_print("unset: [%s]: bad array subscript", subscript);
 			return (1);

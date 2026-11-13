@@ -120,19 +120,6 @@
 
 	#pragma endregion
 
-	#pragma region "Max Index"
-
-		static long array_max_index(const t_var *var) {
-			long max = -1;
-
-			for (int i = 0; i < HASH_SIZE; ++i)
-				for (t_var *element = var->data.array[i]; element; element = element->next)
-					if (atol(element->key) > max) max = atol(element->key);
-			return (max);
-		}
-
-	#pragma endregion
-
 	#pragma region "Element"
 
 		// a[índice]: en un indexado, el índice es aritmético y negativo cuenta desde el final; en un
@@ -177,7 +164,7 @@
 			}
 
 			if (index < 0) {
-				index += array_max_index(var) + 1;
+				index += variable_array_max_index(var) + 1;
 				// Como bash, avisa y sigue con un valor vacío, y $? queda a 1
 				if (index < 0) {
 					error_print("%s: bad array subscript", name);
@@ -571,6 +558,17 @@
 	static int nounset_error(const t_brace *brace, const t_value *value) {
 		if (!shell.options.nounset || value->set) return (0);
 		if (!strcmp(brace->name, "@") || !strcmp(brace->name, "*")) return (0);
+
+		// ${#a[...]}, como bash: solo falla si la variable entera no existe o no tiene valor, y
+		// el aviso lleva el nombre sin el índice. Un elemento que no existe mide 0
+		if (brace->length && brace->subscript) {
+			if (function_stack_count(brace->name) >= 0) return (0);
+			t_var *var = variable_get(shell.env, brace->name, 1);
+			if (var && !(var->flags & VAR_UNASSIGNED)) return (0);
+			error_print("%s: unbound variable", brace->name);
+			expansion_fatal_failure();
+			return (1);
+		}
 		if (brace->subscript && (!strcmp(brace->subscript, "@") || !strcmp(brace->subscript, "*"))) return (0);
 
 		const char *op = brace->op;
@@ -622,6 +620,22 @@
 			return (result);
 		}
 
+		// ${#a[@]} de un array con elementos: el contador del array, sin copiar los valores. Así
+		// for ((i=0; i<${#a[@]}; i++)) no recorre el array en cada vuelta. Devuelve 1 si lo ha dado
+		static int array_length(const t_brace *brace, t_value *value) {
+			if (!brace->length || brace->op[0] || brace->indirect || !brace->subscript) return (0);
+			if (strcmp(brace->subscript, "@") && strcmp(brace->subscript, "*")) return (0);
+			if (function_stack_count(brace->name) >= 0) return (0);
+
+			t_var *var = variable_get(shell.env, brace->name, 1);
+			if (!variable_array_count(var)) return (0);
+
+			char number[32];
+			snprintf(number, sizeof(number), "%d", variable_array_count(var));
+			value_add(value, number);
+			return (1);
+		}
+
 		static int expand_brace_value(t_expander *exp, const t_part *part, t_brace *brace, t_value *value) {
 			if (brace->prefix) {
 				form_prefix(brace->name, brace->prefix, value);
@@ -641,6 +655,7 @@
 				if (reference->data.scalar) value_add(value, reference->data.scalar);
 			}
 			else if (brace->indirect && form_indirect(brace)) return (-1);
+			if (!value->count && array_length(brace, value)) return (parameter_operator(exp, part, value, brace->name, brace->subscript, brace->op));
 			if (!value->count && value_get(brace->name, brace->subscript, value)) return (-1);
 			if (nounset_error(brace, value)) return (-1);
 

@@ -200,15 +200,6 @@
 
 	#pragma region "Lookup"
 
-		static long array_max_index(const t_var *var) {
-			long max = -1;
-
-			for (int i = 0; i < HASH_SIZE; ++i)
-				for (t_var *element = var->data.array[i]; element; element = element->next)
-					if (atol(element->key) > max) max = atol(element->key);
-			return (max);
-		}
-
 		// El valor de nombre[índice]. En un indexado el índice es aritmético, y uno negativo que
 		// no llega a ningún elemento avisa y vale 0, como en bash. Devuelve 1 si el índice da error
 		static int element_value(const char *name, const char *subscript, const char **value, long *index, int *exists) {
@@ -232,7 +223,7 @@
 			if (arith_subscript(subscript, index)) return (1);
 			if (*index < 0) {
 				long count = stack;
-				if (stack < 0 && var && (var->flags & VAR_ARRAY))	count = array_max_index(var) + 1;
+				if (stack < 0 && var && (var->flags & VAR_ARRAY))	count = variable_array_max_index(var) + 1;
 				else if (stack < 0)									count = (var && var->data.scalar);
 				*index += count;
 				if (*index < 0) {

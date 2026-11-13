@@ -49,10 +49,12 @@
 			char			*key;		// Name of the variable
 			union u_data {
 					char	*scalar;	// For scalars
-					t_var	**array;	// For numerics and associative arrays (hash table)
+					t_var	**array;	// Elementos de un array: tabla hash de buckets cubetas que crece
 				} data;
 			t_var_type		flags;		// Type of the variable (exported, readonly, etc.)
-			unsigned int	order;		// Llegada de un elemento de un asociativo, para recorrerlo como bash
+			unsigned int	buckets;	// Cubetas de la tabla de un array
+			unsigned int	count;		// Elementos de un array
+			long			max_index;	// Índice mayor de un indexado: -1 sin elementos, -2 sin calcular
 			t_var			*next;		// Pointer to the next variable in the slot of the hash table
 		} t_var;
 
@@ -67,6 +69,8 @@
 	t_env	*variable_global_env(t_env *env);
 	int		variable_validate(const char *key);
 	int		variable_elements(const t_var *var, t_var ***elements);
+	int		variable_array_count(const t_var *var);
+	long	variable_array_max_index(t_var *var);
 	void	specials_set(t_env *env, const char *key, const char *value);
 	void	specials_restore(t_env *popped);
 		//	---------- SCALAR -----------

@@ -301,35 +301,221 @@
 
 #pragma endregion
 
-#pragma region "Elements"
+#pragma region "Table"
 
-	// Llegada de cada elemento de un asociativo, para desempatar como bash
-	static unsigned int g_assoc_order;
+	// Los elementos de un array van en una tabla hash propia, con la clave como texto (el índice
+	// en decimal en los indexados). La de un asociativo es la de bash (hashlib.c): el hash FNV-1,
+	// 1024 cubetas que se multiplican por 4 cuando hay el doble de elementos que cubetas, y cada
+	// elemento nuevo al principio de su cubeta. Recorrida en orden, da las claves en el mismo
+	// orden que bash. La de un indexado empieza con 16 cubetas y dobla al llenarse, y sus
+	// elementos se ordenan por índice al recorrerlos. Añadir y buscar cuestan lo mismo con 10
+	// elementos que con un millón. El array guarda cuántos tiene y su índice mayor, para
+	// a+=(x), a[-1] y ${#a[@]}
 
-	#pragma region "Compare"
+	#define TABLE_INDEXED	16
+	#define TABLE_ASSOC		1024
+	#define TABLE_MAXIMUM	(1u << 30)
+
+	#pragma region "Hash"
 
 		// FNV-1 de 32 bits, el hash de bash
-		static unsigned int bash_hash(const char *key) {
+		static unsigned int table_hash(const char *key) {
 			unsigned int hash = 2166136261u;
 
-			for (size_t i = 0; key[i]; ++i) {
+			while (*key) {
 				hash *= 16777619u;
-				hash ^= (unsigned char)key[i];
+				hash ^= (unsigned char)*key++;
 			}
 			return (hash);
 		}
 
-		// Un asociativo de bash tiene 1024 cubos que se recorren en orden, y en cada uno el último
-		// en llegar va primero: así ${!h[@]} y declare -p salen en el mismo orden que en bash
-		static int compare_assoc(const void *a, const void *b) {
-			const t_var		*first = *(t_var *const *)a;
-			const t_var		*second = *(t_var *const *)b;
-			unsigned int	first_bucket = bash_hash(first->key) & 1023;
-			unsigned int	second_bucket = bash_hash(second->key) & 1023;
-
-			if (first_bucket != second_bucket) return ((first_bucket > second_bucket) - (first_bucket < second_bucket));
-			return ((second->order > first->order) - (second->order < first->order));
+		// Las cubetas son siempre una potencia de 2
+		static unsigned int table_slot(const t_var *var, const char *key) {
+			return (table_hash(key) & (var->buckets - 1));
 		}
+
+	#pragma endregion
+
+	#pragma region "Create"
+
+		// Pone en var una tabla vacía, según sea indexado o asociativo. Devuelve 1 sin memoria
+		static int table_create(t_var *var) {
+			unsigned int buckets = TABLE_INDEXED;
+			if (var->flags & VAR_ASSOCIATIVE) buckets = TABLE_ASSOC;
+
+			t_var **table = calloc(buckets, sizeof(t_var *));
+			if (!table) return (1);
+
+			var->data.array = table;
+			var->buckets = buckets;
+			var->count = 0;
+			var->max_index = -1;
+			return (0);
+		}
+
+	#pragma endregion
+
+	#pragma region "Find"
+
+		static t_var *table_find(const t_var *var, const char *key) {
+			if (!var->data.array || !var->buckets) return (NULL);
+
+			for (t_var *elem = var->data.array[table_slot(var, key)]; elem; elem = elem->next)
+				if (!strcmp(elem->key, key)) return (elem);
+			return (NULL);
+		}
+
+	#pragma endregion
+
+	#pragma region "Grow"
+
+		// Multiplica las cubetas y recoloca los elementos como bash: cada cubeta vieja se recorre
+		// desde el principio y sus elementos pasan al principio de la nueva. Sin memoria se queda
+		// como está: sigue funcionando, solo que más despacio
+		static void table_grow(t_var *var, unsigned int factor) {
+			if (var->buckets >= TABLE_MAXIMUM) return;
+
+			unsigned int	old_buckets = var->buckets;
+			t_var			**old_table = var->data.array;
+			t_var			**table = calloc((size_t)old_buckets * factor, sizeof(t_var *));
+			if (!table) return;
+
+			var->data.array = table;
+			var->buckets = old_buckets * factor;
+			for (unsigned int i = 0; i < old_buckets; ++i) {
+				t_var *elem = old_table[i];
+				while (elem) {
+					t_var			*next = elem->next;
+					unsigned int	slot = table_slot(var, elem->key);
+					elem->next = table[slot];
+					table[slot] = elem;
+					elem = next;
+				}
+			}
+			free(old_table);
+		}
+
+	#pragma endregion
+
+	#pragma region "Insert"
+
+		// Añade un elemento que no está en la tabla, al principio de su cubeta
+		static void table_insert(t_var *var, t_var *elem) {
+			if (!(var->flags & VAR_ASSOCIATIVE) && var->count >= var->buckets)	table_grow(var, 2);
+			if ((var->flags & VAR_ASSOCIATIVE) && var->count >= var->buckets * 2)	table_grow(var, 4);
+
+			unsigned int slot = table_slot(var, elem->key);
+			elem->next = var->data.array[slot];
+			var->data.array[slot] = elem;
+			var->count++;
+
+			if (!(var->flags & VAR_ARRAY) || var->max_index == -2) return;
+			long index = atol(elem->key);
+			if (index > var->max_index) var->max_index = index;
+		}
+
+	#pragma endregion
+
+	#pragma region "Lower Max"
+
+		// Se ha quitado el índice mayor: el nuevo es el primero que se encuentre bajando. En un
+		// array sin huecos está justo debajo, así que vaciarlo desde el final no lo recorre entero.
+		// Tras tantos intentos como elementos queda sin calcular, para variable_array_max_index
+		static void table_lower_max(t_var *var) {
+			char			key[32];
+			long			index = var->max_index;
+			unsigned int	tries = var->count;
+
+			var->max_index = -2;
+			while (index > 0 && tries--) {
+				snprintf(key, sizeof(key), "%ld", --index);
+				if (table_find(var, key)) {
+					var->max_index = index;
+					return;
+				}
+			}
+		}
+
+	#pragma endregion
+
+	#pragma region "Remove"
+
+		// Quita el elemento de la clave y lo libera
+		static void table_remove(t_var *var, const char *key) {
+			if (!var->data.array || !var->buckets) return;
+
+			t_var **link = &var->data.array[table_slot(var, key)];
+			while (*link && strcmp((*link)->key, key)) link = &(*link)->next;
+			if (!*link) return;
+
+			t_var *elem = *link;
+			*link = elem->next;
+			var->count--;
+			if (!var->count) var->max_index = -1;
+			else if ((var->flags & VAR_ARRAY) && atol(elem->key) == var->max_index) table_lower_max(var);
+
+			free(elem->key);
+			free(elem->data.scalar);
+			free(elem);
+		}
+
+	#pragma endregion
+
+	#pragma region "Empty"
+
+		// Libera todos los elementos y deja la tabla vacía, con las cubetas que tenga
+		static void table_empty(t_var *var) {
+			if (!var->data.array) return;
+
+			for (unsigned int i = 0; i < var->buckets; ++i) {
+				t_var *elem = var->data.array[i];
+				while (elem) {
+					t_var *next = elem->next;
+					free(elem->key);
+					free(elem->data.scalar);
+					free(elem);
+					elem = next;
+				}
+				var->data.array[i] = NULL;
+			}
+			var->count = 0;
+			var->max_index = -1;
+		}
+
+	#pragma endregion
+
+	#pragma region "Count"
+
+		int variable_array_count(const t_var *var) {
+			if (!var || !(var->flags & (VAR_ARRAY | VAR_ASSOCIATIVE)) || !var->data.array) return (0);
+			return ((int)var->count);
+		}
+
+	#pragma endregion
+
+	#pragma region "Max Index"
+
+		// El índice mayor de un indexado, o -1 si no tiene elementos. Tras quitar el mayor se
+		// vuelve a calcular la primera vez que se pide
+		long variable_array_max_index(t_var *var) {
+			if (!var || !(var->flags & VAR_ARRAY) || !var->data.array || !var->count) return (-1);
+			if (var->max_index != -2) return (var->max_index);
+
+			long max = -1;
+			for (unsigned int i = 0; i < var->buckets; ++i)
+				for (t_var *elem = var->data.array[i]; elem; elem = elem->next)
+					if (atol(elem->key) > max) max = atol(elem->key);
+			var->max_index = max;
+			return (max);
+		}
+
+	#pragma endregion
+
+#pragma endregion
+
+#pragma region "Elements"
+
+	#pragma region "Compare"
 
 		static int compare_indexes(const void *a, const void *b) {
 			long first = atol((*(t_var *const *)a)->key);
@@ -343,25 +529,24 @@
 	#pragma region "Elements"
 
 		// Los elementos de un array en el orden en que bash los recorre: los indexados por índice y
-		// los asociativos como su tabla hash. Devuelve cuántos hay, o -1 sin memoria
+		// los asociativos como su tabla hash, que es la de bash. Devuelve cuántos hay, o -1 sin memoria
 		int variable_elements(const t_var *var, t_var ***elements) {
 			int count = 0;
 
 			*elements = NULL;
 			if (!var || !(var->flags & (VAR_ARRAY | VAR_ASSOCIATIVE)) || !var->data.array) return (0);
-			for (int i = 0; i < HASH_SIZE; ++i)
-				for (t_var *elem = var->data.array[i]; elem; elem = elem->next) count++;
+			count = (int)var->count;
 
 			*elements = malloc((count + 1) * sizeof(t_var *));
 			if (!*elements) return (-1);
 
 			int index = 0;
-			for (int i = 0; i < HASH_SIZE; ++i)
-				for (t_var *elem = var->data.array[i]; elem; elem = elem->next) (*elements)[index++] = elem;
-			(*elements)[count] = NULL;
+			for (unsigned int i = 0; i < var->buckets; ++i)
+				for (t_var *elem = var->data.array[i]; elem && index < count; elem = elem->next) (*elements)[index++] = elem;
+			(*elements)[index] = NULL;
+			count = index;
 
-			if (var->flags & VAR_ASSOCIATIVE)	qsort(*elements, count, sizeof(t_var *), compare_assoc);
-			else								qsort(*elements, count, sizeof(t_var *), compare_indexes);
+			if (!(var->flags & VAR_ASSOCIATIVE)) qsort(*elements, count, sizeof(t_var *), compare_indexes);
 			return (count);
 		}
 
@@ -536,12 +721,8 @@
 				char idx_str[32];
 				snprintf(idx_str, sizeof(idx_str), "%ld", index);
 
-				t_var *elem = var->data.array[hash_index(idx_str)];
-				while (elem) {
-					if (!strcmp(elem->key, idx_str)) return (elem->data.scalar);
-					elem = elem->next;
-				}
-
+				t_var *elem = table_find(var, idx_str);
+				if (elem) return (elem->data.scalar);
 				return (NULL);
 			}
 
@@ -586,8 +767,7 @@
 					}
 					var->key = new_key;
 					var->flags = VAR_ARRAY;
-					var->data.array = calloc(HASH_SIZE, sizeof(t_var *));
-					if (!var->data.array) {
+					if (table_create(var)) {
 						free(var->key);
 						free(var);
 						return (shell.error = E_NO_MEMORY, E_NO_MEMORY);
@@ -599,59 +779,42 @@
 					env->variable[hash] = var;
 				}
 
-				// If scalar, convert to array
+				// Una escalar pasa a ser un array con su valor en el elemento 0
 				if (!(var->flags & VAR_ARRAY)) {
 					char *old_value = var->data.scalar;
-					var->data.array = calloc(HASH_SIZE, sizeof(t_var *));
-					if (!var->data.array) return (shell.error = E_NO_MEMORY, E_NO_MEMORY);
-
-					// Save old value at index 0
+					t_var *elem = NULL;
 					if (old_value) {
-						t_var *elem = calloc(1, sizeof(t_var));
-						if (!elem) {
-							free(var->data.array);
-							var->data.scalar = old_value;
+						elem = calloc(1, sizeof(t_var));
+						if (elem) elem->key = ft_strdup("0");
+						if (!elem || !elem->key) {
+							if (elem) free(elem);
 							return (shell.error = E_NO_MEMORY, E_NO_MEMORY);
 						}
-						char *new_elem_key = ft_strdup("0");
-						if (!new_elem_key) {
-							free(elem);
-							free(var->data.array);
-							var->data.scalar = old_value;
-							return (shell.error = E_NO_MEMORY, E_NO_MEMORY);
-						}
-						elem->key = new_elem_key;
 						elem->data.scalar = old_value;
-						elem->flags = 0;
-						var->data.array[hash_index("0")] = elem;
 					}
-
+					if (table_create(var)) {
+						if (elem) free(elem->key);
+						free(elem);
+						var->data.scalar = old_value;
+						return (shell.error = E_NO_MEMORY, E_NO_MEMORY);
+					}
 					var->flags |= VAR_ARRAY;
+					if (elem) table_insert(var, elem);
 				}
 
 				// Search if element already exists
 				char idx_str[32];
 				snprintf(idx_str, sizeof(idx_str), "%ld", index);
 
-				unsigned int hash = hash_index(idx_str);
-				t_var *elem = var->data.array[hash];
-
-				while (elem) {
-					if (!strcmp(elem->key, idx_str)) {
-						if (append) {
-							char *new_value = stored_value(var->flags, elem->data.scalar, value, 1);
-							if (!new_value) return (shell.error);
-							free(elem->data.scalar);
-							elem->data.scalar = new_value;
-						} else {
-							char *new_value = stored_value(var->flags, NULL, value, 0);
-							if (!new_value) return (shell.error);
-							free(elem->data.scalar);
-							elem->data.scalar = new_value;
-						}
-						return (0);
-					}
-					elem = elem->next;
+				t_var *elem = table_find(var, idx_str);
+				if (elem) {
+					char *new_value = NULL;
+					if (append)	new_value = stored_value(var->flags, elem->data.scalar, value, 1);
+					else		new_value = stored_value(var->flags, NULL, value, 0);
+					if (!new_value) return (shell.error);
+					free(elem->data.scalar);
+					elem->data.scalar = new_value;
+					return (0);
 				}
 				
 				// Create new element
@@ -672,8 +835,7 @@
 				}
 				elem->data.scalar = new_elem_value;
 				elem->flags = 0;
-				elem->next = var->data.array[hash];
-				var->data.array[hash] = elem;
+				table_insert(var, elem);
 				var->flags &= ~VAR_UNASSIGNED;
 
 				return (0);
@@ -713,24 +875,7 @@
 				char idx_str[32];
 				snprintf(idx_str, sizeof(idx_str), "%ld", index);
 
-				unsigned int hash = hash_index(idx_str);
-				t_var *elem = var->data.array[hash];
-				t_var *prev = NULL;
-
-				while (elem) {
-					if (!strcmp(elem->key, idx_str)) {
-						if (prev)	prev->next = elem->next;
-						else		var->data.array[hash] = elem->next;
-
-						free(elem->key);
-						free(elem->data.scalar);
-						free(elem);
-						return (0);
-					}
-					prev = elem;
-					elem = elem->next;
-				}
-
+				table_remove(var, idx_str);
 				return (0);
 			}
 
@@ -747,32 +892,66 @@
 				return (format_for_shell(key));
 			}
 
-			static char *format_elements(t_var *var) {
-				int count = 0;
+			// El texto crece al doble: declare -p de un array de 100 000 elementos no puede copiar
+			// todo lo anterior en cada uno. Sin memoria, libera el texto y lo deja a NULL
+			typedef struct s_growing {
+				char	*value;
+				size_t	len;
+				size_t	capacity;
+			} t_growing;
 
-				t_var **elements = NULL;
-				count = variable_elements(var, &elements);
+			static void growing_add(t_growing *text, const char *piece) {
+				if (!text->value || !piece) {
+					free(text->value);
+					text->value = NULL;
+					return;
+				}
+
+				size_t len = strlen(piece);
+				if (text->len + len + 1 > text->capacity) {
+					size_t capacity = text->capacity * 2;
+					while (text->len + len + 1 > capacity) capacity *= 2;
+					char *grown = realloc(text->value, capacity);
+					if (!grown) {
+						free(text->value);
+						text->value = NULL;
+						return;
+					}
+					text->value = grown;
+					text->capacity = capacity;
+				}
+				memcpy(text->value + text->len, piece, len + 1);
+				text->len += len;
+			}
+
+			static char *format_elements(t_var *var) {
+				t_var	**elements = NULL;
+				int		count = variable_elements(var, &elements);
 				if (count < 0) return (shell.error = E_NO_MEMORY, NULL);
 
-				char *result = ft_strdup("(");
-				for (int i = 0; i < count && result; ++i) {
+				int			associative = (var->flags & VAR_ASSOCIATIVE) != 0;
+				t_growing	text = { malloc(64), 0, 64 };
+				growing_add(&text, "(");
+				for (int i = 0; i < count && text.value; ++i) {
 					char *key = NULL;
-					if (var->flags & VAR_ASSOCIATIVE)	key = format_key(elements[i]->key);
-					else								key = ft_strdup(elements[i]->key);
+					if (associative)	key = format_key(elements[i]->key);
+					else				key = ft_strdup(elements[i]->key);
 					char *value = format_for_shell(elements[i]->data.scalar);
 
-					if (i && !(var->flags & VAR_ASSOCIATIVE)) result = ft_strjoin(result, " ", J_FREE_VAL_1);
-					if (result) result = ft_strjoin_sep(result, "[", key, J_FREE_VAL_1);
-					if (result) result = ft_strjoin_sep(result, "]=", value, J_FREE_VAL_1);
-					if (result && (var->flags & VAR_ASSOCIATIVE)) result = ft_strjoin(result, " ", J_FREE_VAL_1);
+					if (i && !associative) growing_add(&text, " ");
+					growing_add(&text, "[");
+					growing_add(&text, key);
+					growing_add(&text, "]=");
+					growing_add(&text, value);
+					if (associative) growing_add(&text, " ");
 					free(key);
 					free(value);
 				}
-				if (result) result = ft_strjoin(result, ")", J_FREE_VAL_1);
+				growing_add(&text, ")");
 				free(elements);
 
-				if (!result) shell.error = E_NO_MEMORY;
-				return (result);
+				if (!text.value) shell.error = E_NO_MEMORY;
+				return (text.value);
 			}
 
 			static char *format_array_values(t_var *var) {
@@ -810,12 +989,8 @@
 				if (!(var->flags & VAR_ASSOCIATIVE)) return (shell.error = E_VAR_INVALID_INDEX, NULL);
 
 				// Search in assoc hash
-				t_var *elem = var->data.array[hash_index(assoc_key)];
-				while (elem) {
-					if (!strcmp(elem->key, assoc_key)) return (elem->data.scalar);
-					elem = elem->next;
-				}
-
+				t_var *elem = table_find(var, assoc_key);
+				if (elem) return (elem->data.scalar);
 				return (NULL);
 			}
 
@@ -859,8 +1034,7 @@
 					}
 					var->key = new_key;
 					var->flags = VAR_ASSOCIATIVE;
-					var->data.array = calloc(HASH_SIZE, sizeof(t_var *));
-					if (!var->data.array) {
+					if (table_create(var)) {
 						free(var->key);
 						free(var);
 						return (shell.error = E_NO_MEMORY, E_NO_MEMORY);
@@ -872,25 +1046,15 @@
 					env->variable[hash] = var;
 				}
 
-				unsigned int hash = hash_index(assoc_key);
-				t_var *elem = var->data.array[hash];
-
-				while (elem) {
-					if (!strcmp(elem->key, assoc_key)) {
-						if (append) {
-							char *new_value = stored_value(var->flags, elem->data.scalar, value, 1);
-							if (!new_value) return (shell.error);
-							free(elem->data.scalar);
-							elem->data.scalar = new_value;
-						} else {
-							char *new_value = stored_value(var->flags, NULL, value, 0);
-							if (!new_value) return (shell.error);
-							free(elem->data.scalar);
-							elem->data.scalar = new_value;
-						}
-						return (0);
-					}
-					elem = elem->next;
+				t_var *elem = table_find(var, assoc_key);
+				if (elem) {
+					char *new_value = NULL;
+					if (append)	new_value = stored_value(var->flags, elem->data.scalar, value, 1);
+					else		new_value = stored_value(var->flags, NULL, value, 0);
+					if (!new_value) return (shell.error);
+					free(elem->data.scalar);
+					elem->data.scalar = new_value;
+					return (0);
 				}
 
 				// Create new element
@@ -910,9 +1074,7 @@
 					return (shell.error);
 				}
 				elem->data.scalar = new_elem_value;
-				elem->order = ++g_assoc_order;
-				elem->next = var->data.array[hash];
-				var->data.array[hash] = elem;
+				table_insert(var, elem);
 				var->flags &= ~VAR_UNASSIGNED;
 
 				return (0);
@@ -949,24 +1111,7 @@
 
 				if (!(var->flags & VAR_ASSOCIATIVE)) return (shell.error = E_VAR_INVALID_TYPE, E_VAR_INVALID_TYPE);
 
-				unsigned int hash = hash_index(assoc_key);
-				t_var *elem = var->data.array[hash];
-				t_var *prev = NULL;
-
-				while (elem) {
-					if (!strcmp(elem->key, assoc_key)) {
-						if (prev)	prev->next = elem->next;
-						else		var->data.array[hash] = elem->next;
-
-						free(elem->key);
-						free(elem->data.scalar);
-						free(elem);
-						return (0);
-					}
-					prev = elem;
-					elem = elem->next;
-				}
-
+				table_remove(var, assoc_key);
 				return (0);
 			}
 
@@ -1474,11 +1619,8 @@
 
 			free(var->key);
 			if (var->flags & (VAR_ARRAY | VAR_ASSOCIATIVE)) {
-				if (var->data.array) {
-					for (int i = 0; i < HASH_SIZE; ++i)
-						variable_free(var->data.array[i]);
-					free(var->data.array);
-				}
+				table_empty(var);
+				free(var->data.array);
 			} else {
 				free(var->data.scalar);
 			}
@@ -1498,25 +1640,15 @@
 			if (var->flags & VAR_READONLY) return (shell.error = E_VAR_READONLY, 1);
 
 			if (var->flags & (VAR_ARRAY | VAR_ASSOCIATIVE)) {
-				if (var->data.array) {
-					for (int i = 0; i < HASH_SIZE; ++i) {
-						t_var *elem = var->data.array[i];
-						while (elem) {
-							t_var *next = elem->next;
-							variable_free(elem);
-							elem = next;
-						}
-						var->data.array[i] = NULL;
-					}
-				}
-				else var->data.array = calloc(HASH_SIZE, sizeof(t_var *));
+				if (var->data.array)		table_empty(var);
+				else if (table_create(var))	return (shell.error = E_NO_MEMORY, 1);
 			} else {
-				free(var->data.scalar);
-				var->data.array = calloc(HASH_SIZE, sizeof(t_var *));
+				char *old_value = var->data.scalar;
+				if (table_create(var)) return (shell.error = E_NO_MEMORY, 1);
+				free(old_value);
 				var->flags |= VAR_ARRAY;
 			}
 
-			if (!var->data.array) return (shell.error = E_NO_MEMORY, 1);
 			var->flags &= ~VAR_UNASSIGNED;
 			return (0);
 		}
@@ -1540,28 +1672,28 @@
 			if (var->flags & wanted) return (0);
 			if (var->flags & other) return (shell.error = E_VAR_INVALID_TYPE, 1);
 
-			t_var **array = calloc(HASH_SIZE, sizeof(t_var *));
-			if (!array) return (shell.error = E_NO_MEMORY, 1);
-
-			char *old_value = var->data.scalar;
+			char	*old_value = var->data.scalar;
+			t_var	*elem = NULL;
 			if (old_value) {
-				t_var *elem = calloc(1, sizeof(t_var));
-				char *elem_key = ft_strdup("0");
-				if (!elem || !elem_key) {
+				elem = calloc(1, sizeof(t_var));
+				if (elem) elem->key = ft_strdup("0");
+				if (!elem || !elem->key) {
 					free(elem);
-					free(elem_key);
-					free(array);
 					return (shell.error = E_NO_MEMORY, 1);
 				}
-				elem->key = elem_key;
 				elem->data.scalar = old_value;
-				if (associative) elem->order = ++g_assoc_order;
-				array[hash_index("0")] = elem;
+			}
+			var->flags |= wanted;
+			if (table_create(var)) {
+				var->flags &= ~wanted;
+				if (elem) free(elem->key);
+				free(elem);
+				var->data.scalar = old_value;
+				return (shell.error = E_NO_MEMORY, 1);
 			}
 
 			// Sin valor, queda declarado pero sin asignar: declare -p lo muestra sin =(), como bash
-			var->data.array = array;
-			var->flags |= wanted;
+			if (elem) table_insert(var, elem);
 			if (!old_value) var->flags |= VAR_UNASSIGNED;
 			return (0);
 		}
