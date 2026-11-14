@@ -35,7 +35,7 @@ SH42 = os.path.abspath(os.environ.get("SH42", os.path.join(ROOT, "42sh")))
 SLOW = float(os.environ.get("SH42_SLOW", "1"))
 
 # Duraciones de sleep reservadas para estos tests
-MARKS = ("4242", "4243", "4244", "4245", "4246", "4247", "4248", "4249")
+MARKS = ("4242", "4243", "4244", "4245", "4246", "4247", "4248", "4249", "4250")
 
 #pragma region "Utilidades"
 
@@ -257,6 +257,21 @@ def test_varios_detenidos_y_fg(home):
 	term.action("jobs\r", quiet=0.5)
 	ok = stopped == 3 and recovered == 3 and alive_and_responds(term)
 	return finish(term, ok, "" if ok else f"detenidos={stopped} recuperados={recovered}; pantalla: {screen(term)}")
+
+
+def test_fg_devuelve_los_modos_del_shell(home):
+	"""Como emacs -nw &: un trabajo lee los modos del terminal mientras el shell está en el prompt,
+	se detiene y, tras fg, los restaura al salir. fg vuelve a poner los del shell, y Ctrl+C sigue
+	cortando el comando siguiente."""
+	term = start(home)
+	term.action("sh -c 'sleep 0.3; s=$(stty -g); kill -STOP $$; stty \"$s\"' &\r", quiet=1.2)
+	term.action("fg\r", quiet=0.8)
+	term.action("stty -a | grep -o -- '-\\?isig'\r", quiet=0.6)
+	isig = "isig" in screen(term)
+	term.action("sleep 4250\r", quiet=0.6)
+	term.action("\x03", quiet=0.6)
+	ok = isig and alive_and_responds(term)
+	return finish(term, ok, "" if ok else f"isig={isig}; pantalla: {screen(term)}")
 
 
 def test_kill_de_un_detenido(home):

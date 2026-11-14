@@ -629,8 +629,10 @@
 
 	// Espera a un trabajo en primer plano. Si se detiene queda en la tabla; si termina, avisa de
 	// una muerte por señal como bash, lo olvida y devuelve su código. codes, si no es NULL,
-	// recibe el código de cada proceso
-	static int wait_foreground(t_job *job, int *codes) {
+	// recibe el código de cada proceso. Al recuperar el terminal, los modos del shell vuelven si
+	// el trabajo muere por una señal o con restore_modes (fg); si no, se quedan los que deja, para
+	// que valga un stty
+	static int wait_foreground(t_job *job, int *codes, int restore_modes) {
 		while (job_is_running(job)) {
 			if (!jobs_wait_change()) continue;
 			// SIGHUP: el terminal se ha cerrado y el shell termina sin esperar más
@@ -648,7 +650,7 @@
 
 		const t_process *deciding = deciding_process(job);
 		int signaled = (deciding && WIFSIGNALED(deciding->status));
-		if (job_control_active() && job->pgid) job_control_take_terminal(signaled);
+		if (job_control_active() && job->pgid) job_control_take_terminal(signaled || restore_modes);
 
 		if (deciding && !job->internal) signal_report(job->processes, deciding, 0);
 		job_interrupted(deciding);
@@ -664,7 +666,7 @@
 
 		if (job->has_tmodes) modes = &job->tmodes;
 		if (job_control_active() && job->pgid) job_control_give_terminal(job->pgid, modes);
-		return (wait_foreground(job, codes));
+		return (wait_foreground(job, codes, 0));
 	}
 
 	// & : $! es el último proceso. En modo interactivo se escribe [n] PID, como bash. Para jobs -n
@@ -745,7 +747,10 @@
 		if (job_control_active() && job->pgid) job_control_give_terminal(job->pgid, modes);
 		job_kill(job, SIGCONT);
 		if (g_current == job) reset_current();
-		return (wait_foreground(job, NULL));
+		// Como start_job de bash: al acabar, el terminal vuelve siempre a los modos de antes de
+		// fg. Un trabajo que se detuvo en segundo plano pudo leer los modos del editor de línea
+		// (emacs -nw & los lee en el prompt) y dejarlos al salir: sin ISIG, Ctrl+C no haría nada
+		return (wait_foreground(job, NULL, 1));
 	}
 
 	// Al salir: SIGHUP a todos los trabajos (huponexit o un SIGHUP al shell), o SIGTERM a los

@@ -400,7 +400,7 @@ cd <Tab><Tab>              # solo directorios
 
 Mejor sin valgrind: con emacs bajo valgrind todo va muy lento.
 
-**`Ctrl+Z` no funciona con `valgrind --trace-children=yes`**, ni en 42sh ni en bash. Valgrind recibe el SIGTSTP de un programa que vigila y no lo detiene. Sin `--trace-children`, o sin valgrind, funciona. Si el evaluador lo prueba con valgrind, se puede enseñar que bash hace lo mismo (`valgrind --trace-children=yes bash`, `sleep 30` y `Ctrl+Z`). Un `kill -STOP PID` desde otro terminal sí detiene el programa también con valgrind, y 42sh da el aviso `Stopped`.
+**`Ctrl+Z` no funciona con `valgrind --trace-children=yes`**, ni en 42sh ni en bash. Valgrind recibe el SIGTSTP de un programa que vigila y no lo detiene. Sin `--trace-children`, o sin valgrind, funciona. Si el evaluador lo prueba con valgrind, se puede enseñar que bash hace lo mismo (`valgrind --trace-children=yes bash`, `sleep 30` y `Ctrl+Z`). Un `kill -STOP PID` desde otro terminal sí detiene el programa también con valgrind, y 42sh da el aviso `Stopped`. Por lo mismo, bajo valgrind `emacs -nw &` sale `Running` en vez de `Stopped`: valgrind tampoco lo detiene con el SIGTTOU (en bash igual), y hay que traerlo con `fg` para salir de él.
 
 Básico:
 
