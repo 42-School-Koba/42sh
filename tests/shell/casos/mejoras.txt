@@ -189,3 +189,25 @@ sigue 0
 --- stderr
 42sh: line 2: trap: maximum trap nesting level exceeded
 --- ficheros
+
+@ mejora: extglob sigue la definición de los operadores donde bash se equivoca
+shopt -s extglob
+[[ ab == *+(|) ]]; echo $?
+[[ ab == *@() ]]; echo $?
+[[ '' == *!(|) ]]; echo $?
+case b* in *+(|)) echo case;; esac
+s=b; echo "[${s#*!(b)b}] [${s##*!(b)b}]"
+s=xab; echo "[${s%a*+()}] [${s%%a*+()}]"
+s='b\*.a'; echo "${s#**!(b)b}"
+@@
+rc: 0
+--- stdout
+0
+0
+1
+case
+[] []
+[x] [x]
+\*.a
+--- stderr
+--- ficheros

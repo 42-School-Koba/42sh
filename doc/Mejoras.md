@@ -73,6 +73,18 @@ $ 42sh -c 'p=$(printf "*a%.0s" {1..50000}); x=$(printf "a%.0s" {1..50000}); [[ $
 0
 ```
 
+## Coincidencias de extglob
+
+**bash:** algunos patrones de extglob dan un resultado que contradice la propia definición de los operadores, y a veces al mismo bash. Suele pasar con un `*` delante de un patrón que coincide con la cadena vacía (`+(|)`, `@()`, `+()`) o con un `!(...)`. `[[ ab == *+(|) ]]` no coincide, aunque `*` toma `ab` y `+(|)` la cadena vacía. `[[ '' == *!(|) ]]` coincide, aunque `!(|)` exige al menos un carácter. Con `s=b`, `${s##*!(b)b}` quita la `b` y `${s#*!(b)b}` no quita nada, cuando el prefijo más corto que coincide es justo esa `b`. Lo mismo en `case`, `${s%...}` y `${s%%...}`. En una prueba diferencial de 20000 patrones al azar, bash falla en 183.
+
+**42sh:** sigue la definición en todos los casos. `tests/fuzz/extglob.py` genera patrones y cadenas al azar y compara `[[ ]]`, `case`, `#`, `##`, `%` y `%%` con un comparador de referencia escrito aparte por fuerza bruta. 42sh coincide con él en todos los casos, y bash, en unos 9 de cada 1000, no.
+
+```
+$ 42sh -O extglob -c '[[ ab == *+(|) ]]; echo $?; s=b; echo "[${s#*!(b)b}]"'
+0
+[]
+```
+
 ## Expresiones regulares con miles de paréntesis
 
 **bash:** `[[ x =~ $r ]]` compila la expresión con `regcomp`, que baja un nivel de recursión por cada paréntesis anidado: con unos 12000 agota la pila y muere con `SIGSEGV`.
