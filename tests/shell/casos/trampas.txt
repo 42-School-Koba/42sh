@@ -105,12 +105,14 @@ trap - RETURN
 . ./f.sh
 
 @ salida: wait se corta con una señal atrapada
-trap 'echo usr1' USR1
-sleep 1 &
-(sleep 0.2; kill -USR1 $$) &
+trap 'n=usr1' USR1
+sleep 30 &
+(while kill -USR1 $$; do sleep 0.1; done) &
 wait %1
-echo w$?
+echo w$? $n
+kill %1 %2
 wait
+echo fin
 
 @ salida: $? dentro de eval y de .
 false
