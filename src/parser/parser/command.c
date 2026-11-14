@@ -242,26 +242,19 @@
 
 #pragma region "Simple Command"
 
-	#pragma region "Append Word"
-
-		static void word_append(t_word **list, t_word *word) {
-			t_word **tail = list;
-			while (*tail) tail = &(*tail)->next;
-			*tail = word;
-		}
-
-	#pragma endregion
-
 	#pragma region "Simple Command"
 
 		// Asignaciones, palabras y redirecciones en cualquier orden. Las asignaciones solo cuentan
 		// antes de la primera palabra; el lexer ya las ha marcado. first es una primera palabra
-		// ya leída, como tras coproc, o NULL
+		// ya leída, como tras coproc, o NULL. Cada lista guarda dónde acaba, para que una orden
+		// con miles de palabras no recorra la lista en cada una
 		t_node *parse_simple_command_from(t_parser *parser, t_token *first) {
 			int line = 0;
 			if (first)	line = first->line;
 			else		line = parser_peek(parser)->line;
 			t_node *node = node_new(NODE_SIMPLE, line);
+			t_word **assigns_tail = &node->simple.assigns;
+			t_word **words_tail = &node->simple.words;
 
 			while (1) {
 				t_token *token = first;
@@ -282,10 +275,12 @@
 				token_free(token);
 
 				if (!node->simple.words && (word->flags & TOKEN_FLAG_ASSIGNMENT)) {
-					word_append(&node->simple.assigns, word);
+					*assigns_tail = word;
+					assigns_tail = &word->next;
 					continue;
 				}
-				word_append(&node->simple.words, word);
+				*words_tail = word;
+				words_tail = &word->next;
 
 				// Una sola palabra seguida de ( empieza la definición de una función
 				int only_name = (!node->simple.words->next && !node->simple.assigns && !node->redirs);

@@ -94,30 +94,34 @@
 
 	#pragma region "Clause"
 
-		// if o elif, su condición, then y su cuerpo. Un elif es otro if en la rama else,
-		// que comparte el fi del primero
+		// if y sus elif, con su condición, then y su cuerpo. Un elif es otro if en la rama else,
+		// que comparte el fi del primero. Se leen en un bucle, porque con miles de elif la
+		// recursión desbordaría la pila
 		static t_node *parse_if_clause(t_parser *parser) {
-			t_node *node = node_new(NODE_IF, parser_peek(parser)->line);
-			parser_skip(parser);
+			t_node	*first = NULL;
+			t_node	**tail = &first;
 
-			node->branch.condition = parse_compound_list(parser);
-			if (!node->branch.condition)	return (node_free(node), NULL);
-			if (!expect(parser, TOKEN_THEN))	return (node_free(node), NULL);
-
-			node->branch.then_body = parse_compound_list(parser);
-			if (!node->branch.then_body) return (node_free(node), NULL);
-
-			t_token_type type = parser_peek_type(parser);
-			if (type == TOKEN_ELIF) {
-				node->branch.else_body = parse_if_clause(parser);
-				if (!node->branch.else_body) return (node_free(node), NULL);
-			} else if (type == TOKEN_ELSE) {
+			do {
+				t_node *node = node_new(NODE_IF, parser_peek(parser)->line);
+				*tail = node;
 				parser_skip(parser);
-				node->branch.else_body = parse_compound_list(parser);
-				if (!node->branch.else_body) return (node_free(node), NULL);
+
+				node->branch.condition = parse_compound_list(parser);
+				if (!node->branch.condition)		return (node_free(first), NULL);
+				if (!expect(parser, TOKEN_THEN))	return (node_free(first), NULL);
+
+				node->branch.then_body = parse_compound_list(parser);
+				if (!node->branch.then_body) return (node_free(first), NULL);
+				tail = &node->branch.else_body;
+			} while (parser_peek_type(parser) == TOKEN_ELIF);
+
+			if (parser_peek_type(parser) == TOKEN_ELSE) {
+				parser_skip(parser);
+				*tail = parse_compound_list(parser);
+				if (!*tail) return (node_free(first), NULL);
 			}
 
-			return (node);
+			return (first);
 		}
 
 	#pragma endregion
@@ -462,7 +466,7 @@
 		// Un compuesto dentro de otro suma un nivel. Pasado el tope, bash también da el error en
 		// el token que abre el compuesto, aunque por llenar la pila de su gramática
 		t_node *parse_compound_command(t_parser *parser) {
-			if (parser->lexer.depth >= LEX_MAX_DEPTH) return (parser_error(parser));
+			if (lex_too_deep(&parser->lexer)) return (parser_error(parser));
 
 			parser->lexer.depth++;
 			t_node *node = parse_compound_body(parser);

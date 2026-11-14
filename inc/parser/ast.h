@@ -150,6 +150,7 @@
 	void		node_free(t_node *node);
 	t_node		*node_clone(const t_node *node);
 	void		node_dump(const t_node *node);
+	const t_node	**and_or_spine(const t_node *node, const t_node **local, size_t local_size, size_t *count);
 
 	// Palabras y redirecciones
 	t_word		*word_from_token(t_token *token);

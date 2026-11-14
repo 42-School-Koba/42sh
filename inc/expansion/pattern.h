@@ -29,6 +29,8 @@
 			size_t		len;
 			int			flags;			// PATTERN_*
 			int			extended;		// tiene algún patrón de extglob
+			size_t		plain_from;		// desde aquí no queda ningún patrón de extglob
+			int			too_deep;		// más de PATTERN_MAX_NESTING de extglob anidados
 		} t_pattern;
 
 		// Una cadena en caracteres anchos con el byte en que empieza cada uno: offsets tiene len + 1

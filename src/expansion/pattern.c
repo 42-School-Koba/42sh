@@ -2,6 +2,7 @@
 
 	#include "expansion/pattern.h"
 	#include "internal/shell.h"
+	#include "executor/function.h"
 	#include "utils/utils.h"
 
 	#include <stdlib.h>
@@ -21,7 +22,11 @@
 
 #pragma region "Variables"
 
-	#define RAW_BYTE	0x110000		// base de los bytes que no forman un carácter
+	#define RAW_BYTE			0x110000		// base de los bytes que no forman un carácter
+	// Patrones de extglob anidados como mucho. Comparar uno anidado cuesta el cubo de su
+	// profundidad, y bash se cae por falta de pila mucho antes de acabar: uno más hondo no
+	// coincide con nada
+	#define PATTERN_MAX_NESTING	128
 
 	typedef enum e_result {
 		MATCH_NO,
@@ -29,10 +34,12 @@
 		MATCH_ABORT					// la cadena se ha acabado: un * anterior no puede arreglarlo
 	} t_result;
 
-	// Una comparación en curso: el patrón compilado y el principio de la cadena, para el punto
+	// Una comparación en curso: el patrón compilado, el principio de la cadena, para el punto,
+	// y si se ha acabado la pila, que para toda la comparación sin buscar más
 	typedef struct s_matcher {
 		const t_pattern	*pattern;
 		const wchar_t	*start;
+		int				*stopped;
 	} t_matcher;
 
 #pragma endregion
@@ -304,6 +311,7 @@
 			const wchar_t	*p = start;
 			int				depth = 0;
 
+			if (*m->stopped) return (0);
 			while (1) {
 				if (p == end || (*p == L'|' && !depth)) {
 					if (match_here(m, alt, p, s, send) == MATCH_YES) return (1);
@@ -336,7 +344,7 @@
 
 			if (type == L'!') {
 				if (leading_period(m, s, send)) return (MATCH_NO);
-				for (const wchar_t *t = s; t <= send; ++t)
+				for (const wchar_t *t = s; t <= send && !*m->stopped; ++t)
 					if (!alternative_matches(m, alts, close, s, t) && match_here(m, rest, pend, t, send) == MATCH_YES) return (MATCH_YES);
 				return (MATCH_NO);
 			}
@@ -344,7 +352,7 @@
 			// ?() y *() también valen sin nada
 			if ((type == L'?' || type == L'*') && match_here(m, rest, pend, s, send) == MATCH_YES) return (MATCH_YES);
 
-			for (const wchar_t *t = s; t <= send; ++t) {
+			for (const wchar_t *t = s; t <= send && !*m->stopped; ++t) {
 				if (!alternative_matches(m, alts, close, s, t)) continue;
 
 				if (type == L'@' || type == L'?' || t == s) {
@@ -373,7 +381,7 @@
 			// Una \ suelta al final detrás de * no coincide con nada en bash
 			if (*p == L'\\' && p + 1 == pend) return (MATCH_NO);
 
-			for (const wchar_t *t = s; t <= send; ++t) {
+			for (const wchar_t *t = s; t <= send && !*m->stopped; ++t) {
 				t_result result = match_here(m, p, pend, t, send);
 				if (result == MATCH_YES) return (MATCH_YES);
 				// Sin extglob, si el resto se queda sin cadena, más adelante tampoco coincide
@@ -385,10 +393,82 @@
 
 	#pragma endregion
 
+	#pragma region "Plain"
+
+		// Un elemento que no es *: ?, [...] o un carácter, contra el carácter de s. Avanza los dos
+		// si coincide
+		static int match_element(const t_matcher *m, const wchar_t **p, const wchar_t *pend, const wchar_t **s, const wchar_t *send) {
+			wchar_t c = **p;
+
+			if (*s == send) return (0);
+			if (c == L'?') {
+				if (leading_period(m, *s, send)) return (0);
+				(*p)++;
+				(*s)++;
+				return (1);
+			}
+			if (c == L'[') {
+				const wchar_t *end = bracket_end(*p, pend);
+				if (end) {
+					if (leading_period(m, *s, send) || !bracket_has(m, *p, end, **s)) return (0);
+					*p = end;
+					(*s)++;
+					return (1);
+				}
+			}
+
+			if (c == L'\\' && *p + 1 < pend) c = *++(*p);
+			if (!char_equal(m, c, **s)) return (0);
+			(*p)++;
+			(*s)++;
+			return (1);
+		}
+
+		// Un patrón sin extglob, en bucle: cuando algo no coincide, el último * se queda con un
+		// carácter más. Cada elemento que no es * coincide con un solo carácter, así que nunca
+		// hace falta volver a un * anterior. Sin recursión, *a*a*a... con miles de * no agota
+		// la pila (bash se cae)
+		static t_result match_plain(const t_matcher *m, const wchar_t *p, const wchar_t *pend, const wchar_t *s, const wchar_t *send) {
+			const wchar_t	*star_p = NULL;
+			const wchar_t	*star_s = NULL;
+
+			while (1) {
+				if (p < pend && *p == L'*') {
+					// * no coincide con un punto al principio, ni siquiera vacío
+					if (leading_period(m, s, send)) return (MATCH_NO);
+					while (p < pend && *p == L'*') p++;
+					if (p == pend) return (MATCH_YES);
+					// Una \ suelta al final detrás de * no coincide con nada en bash
+					if (*p == L'\\' && p + 1 == pend) return (MATCH_NO);
+					star_p = p;
+					star_s = s;
+					continue;
+				}
+
+				if (p == pend && s == send) return (MATCH_YES);
+				if (p < pend && match_element(m, &p, pend, &s, send)) continue;
+
+				if (!star_p || star_s == send) return (MATCH_NO);
+				p = star_p;
+				s = ++star_s;
+			}
+		}
+
+	#pragma endregion
+
 	#pragma region "Here"
 
-		// El patrón p..pend coincide con toda la cadena s..send
+		// El patrón p..pend coincide con toda la cadena s..send. Detrás del último patrón de
+		// extglob, o en un patrón sin ellos, en bucle. Lo de antes baja por recursión, que se
+		// corta si se acaba la pila
 		static t_result match_here(const t_matcher *m, const wchar_t *p, const wchar_t *pend, const wchar_t *s, const wchar_t *send) {
+			if (p >= m->pattern->text + m->pattern->plain_from) return (match_plain(m, p, pend, s, send));
+			if (*m->stopped) return (MATCH_NO);
+			if (executor_stack_exhausted()) {
+				*m->stopped = 1;
+				return (MATCH_NO);
+			}
+
 			while (p < pend) {
 				const wchar_t *close = ext_at(m, p, pend);
 				if (close) return (ext_match(m, *p, p + 2, close, pend, s, send));
@@ -446,6 +526,37 @@
 		return (0);
 	}
 
+	// Desde dónde no queda ningún patrón de extglob (plain_from) y si se anidan demasiado
+	static void scan_extended(t_pattern *pattern) {
+		const wchar_t	*text = pattern->text;
+		const wchar_t	*end = text + pattern->len;
+		const wchar_t	*closes[PATTERN_MAX_NESTING];
+		int				depth = 0;
+		int				stopped = 0;
+		t_matcher		matcher = { pattern, text, &stopped };
+
+		pattern->plain_from = 0;
+		if (!pattern->extended) return;
+
+		for (const wchar_t *p = text; p < end; ++p) {
+			while (depth && p > closes[depth - 1]) depth--;
+			if (*p == L'\\') {
+				p++;
+				continue;
+			}
+
+			const wchar_t *close = ext_at(&matcher, p, end);
+			if (!close) continue;
+			if (!depth) pattern->plain_from = (size_t)(close + 1 - text);
+			if (depth == PATTERN_MAX_NESTING) {
+				pattern->too_deep = 1;
+				return;
+			}
+			closes[depth++] = close;
+			p++;
+		}
+	}
+
 	t_pattern *pattern_compile(const char *pattern, int flags) {
 		t_pattern *compiled = calloc(1, sizeof(t_pattern));
 		if (!compiled) return (NULL);
@@ -454,6 +565,7 @@
 		if (!compiled->text) return (free(compiled), NULL);
 		compiled->flags = flags;
 		compiled->extended = has_extended(compiled);
+		scan_extended(compiled);
 		return (compiled);
 	}
 
@@ -465,8 +577,10 @@
 
 	// Los caracteres start..end del sujeto coinciden enteros con el patrón
 	int pattern_test_range(const t_pattern *pattern, const t_subject *subject, size_t start, size_t end) {
-		t_matcher matcher = { pattern, subject->text + start };
+		int			stopped = 0;
+		t_matcher	matcher = { pattern, subject->text + start, &stopped };
 
+		if (pattern->too_deep) return (0);
 		return (match_here(&matcher, pattern->text, pattern->text + pattern->len, subject->text + start, subject->text + end) == MATCH_YES);
 	}
 

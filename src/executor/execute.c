@@ -5,8 +5,10 @@
 	#include "terminal/terminal.h"
 	#include "internal/shell.h"
 	#include "internal/trap.h"
+	#include "internal/cleanup.h"
 
 	#include <signal.h>
+	#include <stdlib.h>
 	#include <unistd.h>
 
 #pragma endregion
@@ -96,15 +98,48 @@
 
 #pragma region "And Or"
 
-	// a && b y a || b. La izquierda no cuenta como error
-	static void execute_and_or(const t_node *node) {
-		g_ignore_errors++;
-		execute(node->binary.left);
-		g_ignore_errors--;
-		if (executor_stopped()) return;
+	// Los nodos de a && b || c que caben sin reservar memoria
+	#define SPINE_LOCAL		32
 
-		int succeeded = (shell.exit_code == 0);
-		if ((node->type == NODE_AND) == succeeded) execute(node->binary.right);
+	// a && b y a || b. La izquierda no cuenta como error. a && b && c es un árbol que crece por
+	// la izquierda: se recorre en bucle desde abajo, con lo mismo que haría la recursión, porque
+	// con miles de operadores la pila se agotaría (bash se cae con SIGSEGV). Ejecuta todo salvo
+	// la derecha del nodo de arriba, y devuelve si hay que ejecutarla
+	static int and_or_chain(const t_node *node) {
+		const t_node	*local[SPINE_LOCAL];
+		size_t			count = 0;
+		const t_node	**spine = and_or_spine(node, local, SPINE_LOCAL, &count);
+
+		if (!spine) {
+			error_print("cannot allocate memory");
+			shell.exit_code = 1;
+			return (0);
+		}
+
+		// Un exit en mitad de la cadena no puede dejar el array sin liberar
+		t_cleanup cleanup;
+		if (spine != local) cleanup_push(&cleanup, free, spine);
+
+		int mark = process_mark();
+		g_ignore_errors++;
+		execute(spine[count - 1]->binary.left);
+		for (size_t i = count - 1; i > 0 && !executor_stopped(); --i) {
+			int succeeded = (shell.exit_code == 0);
+			if ((spine[i]->type == NODE_AND) == succeeded) execute(spine[i]->binary.right);
+			process_close(mark);
+		}
+		g_ignore_errors--;
+
+		if (spine != local) {
+			cleanup_pop(&cleanup);
+			free(spine);
+		}
+		if (executor_stopped()) return (0);
+		return ((node->type == NODE_AND) == (shell.exit_code == 0));
+	}
+
+	static void execute_and_or(const t_node *node) {
+		if (and_or_chain(node)) execute(node->binary.right);
 	}
 
 #pragma endregion
@@ -183,11 +218,7 @@
 				}
 				if (!item->background && !executor_stopped()) execute_last(item->node);
 			} else if ((node->type == NODE_AND || node->type == NODE_OR) && !node->redirs) {
-				g_ignore_errors++;
-				execute(node->binary.left);
-				g_ignore_errors--;
-				int succeeded = (shell.exit_code == 0);
-				if (!executor_stopped() && (node->type == NODE_AND) == succeeded) execute_last(node->binary.right);
+				if (and_or_chain(node)) execute_last(node->binary.right);
 			} else {
 				execute(node);
 			}

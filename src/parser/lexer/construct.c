@@ -1,6 +1,7 @@
 #pragma region "Includes"
 
 	#include "parser/lexer.h"
+	#include "executor/function.h"
 
 	#include <stdio.h>
 	#include <stdlib.h>
@@ -37,9 +38,15 @@
 
 	#pragma region "Depth"
 
+		// Pasado el tope de anidamiento, o con la pila de C casi agotada: con una pila pequeña
+		// (ulimit -s) los 1000 niveles del tope no caben, y menos con ASan
+		int lex_too_deep(const t_lexer *lexer) {
+			return (lexer->depth >= LEX_MAX_DEPTH || executor_stack_exhausted());
+		}
+
 		// Cada construcción anidada suma un nivel. Pasado el tope, error en vez de desbordar la pila
 		int lex_depth_enter(t_lexer *lexer) {
-			if (lexer->depth >= LEX_MAX_DEPTH) return (lex_set_error(lexer, "syntax error: nesting too deep", lexer->line));
+			if (lex_too_deep(lexer)) return (lex_set_error(lexer, "syntax error: nesting too deep", lexer->line));
 
 			lexer->depth++;
 			return (0);

@@ -131,3 +131,61 @@ r
 fin 2
 --- stderr
 --- ficheros
+
+@ mejora script gen: cadenas enormes de && y ||, en [[ ]] y de elif se ejecutan y se escriben sin agotar la pila
+printf 'true'; printf ' && true%.0s' {1..30000}; printf '\necho y $?\n'
+printf 'false'; printf ' || false%.0s' {1..30000}; printf ' || echo o\n'
+printf 'f() { [[ x'; printf ' && x%.0s' {1..30000}; printf ' ]]; }\nf; echo c $?\ndeclare -f f | wc -c\n'
+printf 'g() { true'; printf ' && true%.0s' {1..30000}; printf '; }\ng; echo g $?\ndeclare -f g | wc -c\n'
+printf 'if false; then :; '; printf 'elif false; then :; %.0s' {1..5000}; printf 'else echo elif; fi\n'
+@@
+rc: 0
+--- stdout
+y 0
+o
+c 0
+240026
+g 0
+240020
+elif
+--- stderr
+--- ficheros
+
+@ mejora: patrones con miles de * o muy anidados y regex con miles de paréntesis no agotan la pila
+p=$(printf '*a%.0s' {1..50000}); x=$(printf 'a%.0s' {1..50000})
+[[ $x == $p ]]; echo $?
+[[ ${x}b == $p ]]; echo $?
+case $x in $p) echo case;; esac
+echo ${#x} ${x##$p}.
+shopt -s extglob
+p=$(printf '@(%.0s' {1..128})x$(printf ')%.0s' {1..128}); [[ x == $p ]]; echo $?
+p=$(printf '@(%.0s' {1..129})x$(printf ')%.0s' {1..129}); [[ x == $p ]]; echo $?
+p=$(printf '@(%.0s' {1..100000})x$(printf ')%.0s' {1..100000}); case x in $p) echo si;; *) echo no;; esac
+r=$(printf '(%.0s' {1..1000})x$(printf ')%.0s' {1..1000}); [[ x =~ $r ]]; echo $? ${#BASH_REMATCH[@]}
+r=$(printf '(%.0s' {1..100000})x$(printf ')%.0s' {1..100000}); [[ x =~ $r ]]; echo $?
+@@
+rc: 0
+--- stdout
+0
+1
+case
+50000 .
+0
+1
+no
+0 1001
+2
+--- stderr
+--- ficheros
+
+@ mejora: una trampa que vuelve a mandar su señal da un error en vez de agotar la pila
+trap 'kill -USR1 $$' USR1
+kill -USR1 $$
+echo sigue $?
+@@
+rc: 0
+--- stdout
+sigue 0
+--- stderr
+42sh: line 2: trap: maximum trap nesting level exceeded
+--- ficheros

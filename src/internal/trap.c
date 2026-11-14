@@ -3,6 +3,7 @@
 	#include "internal/trap.h"
 	#include "internal/cleanup.h"
 	#include "internal/shell.h"
+	#include "executor/function.h"
 	#include "terminal/terminal.h"
 	#include "terminal/input.h"
 	#include "utils/utils.h"
@@ -155,8 +156,14 @@
 
 		// Ejecuta la orden de una trampa. $? se conserva, salvo que la trampa llame a exit o a
 		// return, que dejan el suyo, como en bash
+		// Una trampa que vuelve a mandar su señal se ejecuta dentro de sí misma: sin pila, como
+		// las funciones, avisa y no se ejecuta (bash se cae con SIGSEGV)
 		static void run_trap(int index) {
 			if (!g_traps[index] || !*g_traps[index]) return;
+			if (executor_stack_exhausted()) {
+				error_print("trap: maximum trap nesting level exceeded");
+				return;
+			}
 
 			char *command = ft_strdup(g_traps[index]);
 			if (!command) return;

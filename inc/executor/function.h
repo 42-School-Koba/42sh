@@ -69,6 +69,7 @@
 	int			function_call(t_function *function, int argc, char **argv);
 	int			function_nest_limit(void);
 	int			executor_stack_exhausted(void);
+	size_t		executor_stack_left(void);
 	const void	*function_call_parser(void);
 	const char	*function_call_source(void);
 	int			function_save_options(void);

@@ -8,7 +8,7 @@ Cada mejora tiene sus casos en `tests/shell/casos/mejoras.txt`. Son de tipo `mej
 
 **bash:** analiza las construcciones anidadas de forma recursiva y sin tope. Con unos miles de `$(`, `"$(`, `[[ (` o de `&&` dentro de `[[ ]]` agota la pila y muere con `SIGSEGV`. Un script malicioso o generado basta para tirar el shell.
 
-**42sh:** el parser y el lexer comparten un contador de anidamiento con tope 1000. Más allá da `syntax error: nesting too deep` y el shell sigue vivo. El tope está medido: el peor caso, `"$(echo "` anidado, gasta la pila hacia los 6700 niveles sin ASan y los 2200 con ASan, así que 1000 deja margen. Además, las cadenas largas de `&&` y `||` no recursan al construirse ni al liberarse.
+**42sh:** el parser y el lexer comparten un contador de anidamiento con tope 1000. Más allá da `syntax error: nesting too deep` y el shell sigue vivo. El tope está medido: el peor caso, `"$(echo "` anidado, gasta la pila hacia los 6700 niveles sin ASan y los 2200 con ASan, así que 1000 deja margen. Con una pila pequeña (`ulimit -s`) esos 1000 niveles no caben, así que el mismo punto mira también la guarda de pila de las funciones y da el mismo error antes de agotarla.
 
 ```
 $ 42sh -c "$(printf '$(%.0s' {1..1200})"
@@ -49,6 +49,51 @@ profundo.sh: line 1: ((((…1…)))) : expression recursion level exceeded (erro
 $ 42sh -c 'set -- $(yes "(" | head -200000); test "$@" a; echo $?'
 42sh: line 1: test: expression recursion level exceeded
 2
+```
+
+## Cadenas enormes de `&&`, `||` y `elif`
+
+**bash:** `a && b && c ...` es un árbol que crece por un lado, y bash lo ejecuta de forma recursiva: con unos 200000 `&&` o `||`, fuera o dentro de `[[ ]]`, agota la pila y muere con `SIGSEGV`. Una cadena de `elif` la lee su gramática con una pila de tamaño fijo: pasados unos 2500 `elif` da un error de sintaxis.
+
+**42sh:** las cadenas de `&&` y `||`, las de `[[ ]]` y las de `elif` se leen, se ejecutan, se copian, se liberan y se escriben (`declare -f`, el texto de los trabajos) en un bucle, sin recursión, con el mismo resultado y el mismo texto que bash. No tienen tope.
+
+```
+$ 42sh -c 'eval "true$(printf " && true%.0s" {1..200000})"; echo $?'
+0
+```
+
+## Patrones con miles de `*` o muy anidados
+
+**bash:** el motor de patrones baja un nivel de recursión por cada `*` y por cada patrón de extglob anidado: `[[ $x == *a*a*a... ]]` con decenas de miles de `*`, o `@(@(@(...)))` muy anidado, agotan la pila y muere con `SIGSEGV`. Lo mismo en `case`, `${x#patrón}` y la expansión de rutas.
+
+**42sh:** un patrón sin extglob, o lo que va detrás del último patrón de extglob, se compara en un bucle: cuando algo no coincide, el último `*` toma un carácter más, sin recursión. Lo de antes baja por recursión con la guarda de pila, y si se agota, la comparación entera da que no coincide sin seguir buscando. Comparar patrones de extglob anidados cuesta el cubo de la profundidad, así que uno con más de 128 niveles no coincide con nada; ningún patrón real se acerca.
+
+```
+$ 42sh -c 'p=$(printf "*a%.0s" {1..50000}); x=$(printf "a%.0s" {1..50000}); [[ $x == $p ]]; echo $?'
+0
+```
+
+## Expresiones regulares con miles de paréntesis
+
+**bash:** `[[ x =~ $r ]]` compila la expresión con `regcomp`, que baja un nivel de recursión por cada paréntesis anidado: con unos 12000 agota la pila y muere con `SIGSEGV`.
+
+**42sh:** antes de `regcomp` cuenta cuánto se anidan los paréntesis y lo compara con la pila que queda (unos 700 bytes por nivel en glibc, medidos; se cuentan 1024). Si no cabe, `[[ ]]` da 2, como con una expresión que no compila, y el shell sigue vivo.
+
+```
+$ 42sh -c 'r=$(printf "(%.0s" {1..100000})x$(printf ")%.0s" {1..100000}); [[ x =~ $r ]]; echo $?'
+2
+```
+
+## Trampas que se disparan a sí mismas
+
+**bash:** una trampa que vuelve a mandar su señal, como `trap 'kill -USR1 $$' USR1`, se ejecuta dentro de sí misma sin fin, agota la pila y muere con `SIGSEGV`.
+
+**42sh:** cada trampa pasa por la guarda de pila de las funciones. Si se agota, avisa con `trap: maximum trap nesting level exceeded`, no la ejecuta y el script sigue.
+
+```
+$ 42sh -c 'trap "kill -USR1 \$\$" USR1; kill -USR1 $$; echo sigue'
+42sh: line 1: trap: maximum trap nesting level exceeded
+sigue
 ```
 
 ## Expansión de llaves enorme

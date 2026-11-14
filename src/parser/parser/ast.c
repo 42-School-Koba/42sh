@@ -8,6 +8,33 @@
 
 #pragma endregion
 
+#pragma region "And Or Spine"
+
+	static int is_inner_and_or(const t_node *node) {
+		return (node && (node->type == NODE_AND || node->type == NODE_OR) && !node->redirs);
+	}
+
+	// Los nodos && y || de a && b || c ..., de arriba abajo: el primero es node y el último el
+	// que tiene a la izquierda el primer pipeline. Bajan por la izquierda mientras no lleven
+	// redirecciones. Quien ejecuta o escribe la orden los recorre en bucle, porque con miles de
+	// operadores la recursión desbordaría la pila. Si caben, van en local; si no, en un array
+	// nuevo que libera quien llama. NULL si no hay memoria
+	const t_node **and_or_spine(const t_node *node, const t_node **local, size_t local_size, size_t *count) {
+		size_t total = 1;
+		for (const t_node *current = node->binary.left; is_inner_and_or(current); current = current->binary.left) total++;
+
+		const t_node **spine = local;
+		if (total > local_size) spine = malloc(total * sizeof(*spine));
+		if (!spine) return (NULL);
+
+		spine[0] = node;
+		for (size_t i = 1; i < total; ++i) spine[i] = spine[i - 1]->binary.left;
+		*count = total;
+		return (spine);
+	}
+
+#pragma endregion
+
 #pragma region "Create"
 
 	t_node *node_new(t_node_type type, int line) {
@@ -114,6 +141,20 @@
 			}
 		}
 
+		// Los elif son ifs en la rama else, uno dentro de otro: en bucle, como && y ||
+		static void if_free(t_node *node) {
+			while (node && node->type == NODE_IF) {
+				t_node *next = node->branch.else_body;
+
+				node_free(node->branch.condition);
+				node_free(node->branch.then_body);
+				redir_free(node->redirs);
+				free(node);
+				node = next;
+			}
+			node_free(node);
+		}
+
 		// a && b && c es un árbol que crece por la izquierda. Se recorre en bucle, porque
 		// con miles de operadores la recursión desbordaría la pila
 		static void and_or_free(t_node *node) {
@@ -153,11 +194,7 @@
 				case NODE_SIMPLE:		word_free(node->simple.assigns); word_free(node->simple.words);			break;
 				case NODE_SUBSHELL:
 				case NODE_GROUP:		node_free(node->compound.body);											break;
-				case NODE_IF:
-					node_free(node->branch.condition);
-					node_free(node->branch.then_body);
-					node_free(node->branch.else_body);
-					break;
+				case NODE_IF:			if_free(node);															return;
 				case NODE_WHILE:
 				case NODE_UNTIL:		node_free(node->loop.condition); node_free(node->loop.body);			break;
 				case NODE_FOR:
@@ -380,6 +417,26 @@
 			return (result);
 		}
 
+		// Los elif, en bucle por la rama else
+		static t_node *if_clone(const t_node *node) {
+			t_node	*result = NULL;
+			t_node	**tail = &result;
+
+			for (; node && node->type == NODE_IF; node = node->branch.else_body) {
+				t_node *copy = node_new(NODE_IF, node->line);
+
+				*copy = *node;
+				copy->redirs = redir_clone(node->redirs);
+				copy->branch.condition = node_clone(node->branch.condition);
+				copy->branch.then_body = node_clone(node->branch.then_body);
+				copy->branch.else_body = NULL;
+				*tail = copy;
+				tail = &copy->branch.else_body;
+			}
+			*tail = node_clone(node);
+			return (result);
+		}
+
 	#pragma endregion
 
 	#pragma region "Node"
@@ -387,6 +444,7 @@
 		t_node *node_clone(const t_node *node) {
 			if (!node) return (NULL);
 			if (node->type == NODE_AND || node->type == NODE_OR) return (and_or_clone(node));
+			if (node->type == NODE_IF) return (if_clone(node));
 
 			t_node *copy = node_new(node->type, node->line);
 			*copy = *node;
@@ -403,11 +461,7 @@
 					break;
 				case NODE_SUBSHELL:
 				case NODE_GROUP:		copy->compound.body = node_clone(node->compound.body);					break;
-				case NODE_IF:
-					copy->branch.condition = node_clone(node->branch.condition);
-					copy->branch.then_body = node_clone(node->branch.then_body);
-					copy->branch.else_body = node_clone(node->branch.else_body);
-					break;
+				case NODE_IF:																					break;
 				case NODE_WHILE:
 				case NODE_UNTIL:
 					copy->loop.condition = node_clone(node->loop.condition);

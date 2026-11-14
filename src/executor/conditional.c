@@ -3,6 +3,7 @@
 	#include "executor/xtrace.h"
 	#include "utils/utils.h"
 	#include "executor/executor.h"
+	#include "executor/function.h"
 	#include "expansion/expansion.h"
 	#include "internal/shell.h"
 	#include "internal/trap.h"
@@ -51,6 +52,49 @@
 
 	#pragma endregion
 
+	#pragma region "Nesting"
+
+		// La pila que gasta regcomp de glibc por cada paréntesis anidado, con margen: unos 700
+		// bytes medidos
+		#define REGEX_STACK_PER_LEVEL	1024
+
+		// Lo más hondo que se anidan los paréntesis de la regex, sin contar los escapados ni los
+		// de dentro de una expresión entre corchetes
+		static size_t regex_nesting(const char *pattern) {
+			size_t depth = 0, deepest = 0;
+
+			for (const char *p = pattern; *p; ++p) {
+				if (*p == '\\' && p[1]) {
+					p++;
+				} else if (*p == '[') {
+					const char *q = p + 1;
+					if (*q == '^') q++;
+					if (*q == ']') q++;
+					while (*q && *q != ']') {
+						// [:clase:], [.elemento.] y [=equivalencia=] pueden llevar un ]
+						if (*q == '[' && (q[1] == ':' || q[1] == '.' || q[1] == '=')) {
+							const char	end[3] = { q[1], ']', '\0' };
+							const char	*close = strstr(q + 2, end);
+							if (close) {
+								q = close + 2;
+								continue;
+							}
+						}
+						q++;
+					}
+					if (!*q) break;
+					p = q;
+				} else if (*p == '(') {
+					if (++depth > deepest) deepest = depth;
+				} else if (*p == ')' && depth) {
+					depth--;
+				}
+			}
+			return (deepest);
+		}
+
+	#pragma endregion
+
 	#pragma region "Match"
 
 		// string =~ pattern con una regex extendida, sin distinguir mayúsculas con nocasematch
@@ -59,6 +103,9 @@
 			int		flags = REG_EXTENDED;
 
 			if (shell.options.nocasematch) flags |= REG_ICASE;
+			// regcomp baja por recursión en cada paréntesis, y bash se cae sin pila: una regex
+			// que no cabe en la que queda es como una que no compila
+			if (regex_nesting(pattern) > executor_stack_left() / REGEX_STACK_PER_LEVEL) return (2);
 			if (regcomp(&regex, pattern, flags)) return (2);
 
 			size_t		count = regex.re_nsub + 1;

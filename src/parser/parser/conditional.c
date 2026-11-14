@@ -103,7 +103,7 @@
 
 		// ( expresión ). Si dentro falla, bash avisa además de que falta el )
 		static t_cond *cond_group(t_parser *parser, int line) {
-			if (parser->lexer.depth >= LEX_MAX_DEPTH) return (parser_error(parser));
+			if (lex_too_deep(&parser->lexer)) return (parser_error(parser));
 			parser_skip(parser);
 
 			parser->lexer.depth++;
@@ -204,7 +204,7 @@
 			if (token->type == TOKEN_LPAREN)	return (cond_group(parser, line));
 
 			if (token->type == TOKEN_BANG || (token->type == TOKEN_WORD && !strcmp(token->text, "!"))) {
-				if (parser->lexer.depth >= LEX_MAX_DEPTH) return (parser_error(parser));
+				if (lex_too_deep(&parser->lexer)) return (parser_error(parser));
 				parser_skip(parser);
 
 				parser->lexer.depth++;

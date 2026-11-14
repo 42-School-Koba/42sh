@@ -228,9 +228,12 @@
 			free(elements);
 		}
 
-		// Los elementos de una lista (...) sin los paréntesis, separados por blancos
+		// Los elementos de una lista (...) sin los paréntesis, separados por blancos. El array
+		// dobla su tamaño al llenarse: crecer de uno en uno copia la lista entera en cada
+		// elemento cuando realloc no puede ampliar en el sitio
 		static t_element *compound_parse(const char *list, int *count) {
 			t_element	*elements = NULL;
+			int			capacity = 0;
 			size_t		i = 0;
 
 			*count = 0;
@@ -240,9 +243,14 @@
 					continue;
 				}
 
-				t_element *grown = realloc(elements, (*count + 1) * sizeof(t_element));
-				if (!grown) return (elements_free(elements, *count), NULL);
-				elements = grown;
+				if (*count == capacity) {
+					int			grown_capacity = 16;
+					if (capacity) grown_capacity = capacity * 2;
+					t_element	*grown = realloc(elements, (size_t)grown_capacity * sizeof(t_element));
+					if (!grown) return (elements_free(elements, *count), NULL);
+					elements = grown;
+					capacity = grown_capacity;
+				}
 				t_element *element = &elements[(*count)++];
 				memset(element, 0, sizeof(t_element));
 

@@ -116,16 +116,29 @@
 #pragma region "If"
 
 	// La condición no cuenta como error. Sin rama que ejecutar, el código es 0. elif es un if
-	// dentro del else
+	// dentro del else, y se sigue en bucle: con miles de elif la recursión agotaría la pila
 	void execute_if(const t_node *node) {
-		executor_ignore_errors(1);
-		execute(node->branch.condition);
-		executor_ignore_errors(-1);
-		if (executor_stopped()) return;
+		while (1) {
+			executor_ignore_errors(1);
+			execute(node->branch.condition);
+			executor_ignore_errors(-1);
+			if (executor_stopped()) return;
 
-		if (!shell.exit_code)				execute(node->branch.then_body);
-		else if (node->branch.else_body)	execute(node->branch.else_body);
-		else								shell.exit_code = 0;
+			const t_node *else_body = node->branch.else_body;
+			if (!shell.exit_code) {
+				execute(node->branch.then_body);
+				return;
+			}
+			if (!else_body) {
+				shell.exit_code = 0;
+				return;
+			}
+			if (else_body->type != NODE_IF || else_body->redirs) {
+				execute(else_body);
+				return;
+			}
+			node = else_body;
+		}
 	}
 
 #pragma endregion

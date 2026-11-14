@@ -343,6 +343,7 @@
 	// Construct
 	int			lex_set_error(t_lexer *lexer, const char *message, int line);
 	int			lex_eof_line(t_lexer *lexer);
+	int			lex_too_deep(const t_lexer *lexer);
 	int			lex_depth_enter(t_lexer *lexer);
 	void		lex_depth_leave(t_lexer *lexer);
 	int			scan_command_body(t_lexer *lexer, t_text *out, int start_line);

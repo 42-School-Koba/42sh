@@ -4,6 +4,7 @@
 	#include "utils/utils.h"
 
 	#include <stdio.h>
+	#include <stdlib.h>
 	#include <string.h>
 
 #pragma endregion
@@ -16,6 +17,8 @@
 
 	#define PRINT_INDENT		4
 	#define PRINT_DEFERRED_MAX	64
+	// Los nodos de a && b || c que caben sin reservar memoria
+	#define SPINE_LOCAL			32
 
 	typedef struct s_printer {
 		t_text			out;
@@ -30,6 +33,7 @@
 	} t_printer;
 
 	static void print_node(t_printer *p, const t_node *node);
+	static const t_node *unwrap(const t_node *node);
 
 	#pragma region "Output"
 
@@ -272,15 +276,29 @@
 			p->connection--;
 		}
 
-		static void print_and_or(t_printer *p, const t_node *node) {
-			p->connection++;
-			p->skip_indent++;
-			print_node(p, node->binary.left);
+		static void print_and_or_level(t_printer *p, const t_node *node) {
 			deferred_heredocs(p, (node->type == NODE_AND) ? " && " : " || ");
 			if (node->binary.right) p->skip_indent++;
 			print_node(p, node->binary.right);
 			flush_deferred(p, "");
 			p->connection--;
+		}
+
+		// a && b && c es un árbol que crece por la izquierda: se escribe en bucle, con lo mismo
+		// que haría la recursión (cada nodo de dentro gasta el skip_indent que pone el de fuera),
+		// porque con miles de operadores la pila se agotaría
+		static void print_and_or(t_printer *p, const t_node *node) {
+			const t_node	*local[SPINE_LOCAL];
+			size_t			count = 0;
+			const t_node	**spine = and_or_spine(node, local, SPINE_LOCAL, &count);
+			if (!spine) return;
+
+			p->connection += (int)count;
+			p->skip_indent++;
+			print_node(p, spine[count - 1]->binary.left);
+			for (size_t i = count; i > 0; --i) print_and_or_level(p, spine[i - 1]);
+
+			if (spine != local) free(spine);
 		}
 
 		// |& es | con 2>&1 detrás de las redirecciones del comando, como lo guarda bash
@@ -335,26 +353,51 @@
 			out(p, " )");
 		}
 
+		// elif se escribe como bash: un if dentro del else, con su fi. Los ifs de los elif se
+		// escriben en bucle, con lo mismo que haría la recursión, y al final se cierran todos
 		static void print_if(t_printer *p, const t_node *node) {
-			out(p, "if ");
-			p->skip_indent++;
-			print_node(p, node->branch.condition);
-			semicolon(p);
-			out(p, " then\n");
-			p->indentation += p->amount;
-			print_node(p, node->branch.then_body);
-			flush_deferred(p, "");
-			p->indentation -= p->amount;
-			if (node->branch.else_body) {
+			size_t nested = 0;
+
+			while (1) {
+				out(p, "if ");
+				p->skip_indent++;
+				print_node(p, node->branch.condition);
+				semicolon(p);
+				out(p, " then\n");
+				p->indentation += p->amount;
+				print_node(p, node->branch.then_body);
+				flush_deferred(p, "");
+				p->indentation -= p->amount;
+
+				const t_node *else_body = node->branch.else_body;
+				if (!else_body) break;
 				semicolon(p);
 				newline(p, "else\n");
 				p->indentation += p->amount;
-				print_node(p, node->branch.else_body);
-				flush_deferred(p, "");
-				p->indentation -= p->amount;
+
+				const t_node *inner = unwrap(else_body);
+				if (!inner || inner->type != NODE_IF || inner->redirs) {
+					print_node(p, else_body);
+					flush_deferred(p, "");
+					p->indentation -= p->amount;
+					break;
+				}
+
+				// Lo que haría print_node con el if de dentro
+				if (p->skip_indent)	p->skip_indent--;
+				else				indent(p, p->indentation);
+				node = inner;
+				nested++;
 			}
+
 			semicolon(p);
 			newline(p, "fi");
+			for (; nested > 0; --nested) {
+				flush_deferred(p, "");
+				p->indentation -= p->amount;
+				semicolon(p);
+				newline(p, "fi");
+			}
 		}
 
 		static void print_while(t_printer *p, const t_node *node) {
@@ -436,22 +479,11 @@
 
 		#pragma region "Conditional"
 
-			// El árbol de [[ ]] no guarda los paréntesis: se ponen donde hacen falta
-			static void print_cond(t_printer *p, const t_cond *cond, int parenthesize) {
-				if (!cond) return;
-				if (parenthesize) out(p, "( ");
+			static void print_cond(t_printer *p, const t_cond *cond, int parenthesize);
 
+			// !, un operador unario o uno binario
+			static void print_cond_term(t_printer *p, const t_cond *cond) {
 				switch (cond->type) {
-					case COND_AND:
-						print_cond(p, cond->first, cond->first && cond->first->type == COND_OR);
-						out(p, " && ");
-						print_cond(p, cond->second, cond->second && cond->second->type == COND_OR);
-						break;
-					case COND_OR:
-						print_cond(p, cond->first, 0);
-						out(p, " || ");
-						print_cond(p, cond->second, 0);
-						break;
 					case COND_NOT:
 						out(p, "! ");
 						print_cond(p, cond->first, cond->first && (cond->first->type == COND_AND || cond->first->type == COND_OR));
@@ -468,7 +500,34 @@
 						out(p, " ");
 						out(p, cond->right->text);
 						break;
+					default:
+						break;
 				}
+			}
+
+			// El árbol de [[ ]] no guarda los paréntesis: se ponen donde hacen falta. a && b && c
+			// crece por second, como lo construye el parser, y se escribe en bucle: con miles de
+			// operadores la recursión agotaría la pila. Solo se baja por recursión en lo que va
+			// entre paréntesis, que el parser limita
+			static void print_cond(t_printer *p, const t_cond *cond, int parenthesize) {
+				if (!cond) return;
+				if (parenthesize) out(p, "( ");
+
+				while (cond && (cond->type == COND_AND || cond->type == COND_OR)) {
+					const int		is_and = (cond->type == COND_AND);
+					const t_cond	*second = cond->second;
+
+					print_cond(p, cond->first, is_and && cond->first && cond->first->type == COND_OR);
+					if (is_and)	out(p, " && ");
+					else		out(p, " || ");
+
+					if (is_and && second && second->type == COND_OR) {
+						print_cond(p, second, 1);
+						second = NULL;
+					}
+					cond = second;
+				}
+				if (cond) print_cond_term(p, cond);
 
 				if (parenthesize) out(p, " )");
 			}

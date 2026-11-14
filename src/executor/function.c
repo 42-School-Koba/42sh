@@ -324,9 +324,8 @@
 		// gastan pila de C distinta según su cuerpo (un . con su parser gasta unas diez veces
 		// más que una llamada simple), y bash se cae con SIGSEGV. Si ya se han gastado tres
 		// cuartos del límite de la pila (8 MiB si no tiene), no se anida más
-		int executor_stack_exhausted(void) {
-			static size_t	budget;
-			char			*here = __builtin_frame_address(0);
+		static size_t stack_budget(void) {
+			static size_t budget;
 
 			if (!budget) {
 				struct rlimit	limit;
@@ -335,8 +334,23 @@
 				if (!getrlimit(RLIMIT_STACK, &limit) && limit.rlim_cur != RLIM_INFINITY && limit.rlim_cur < size) size = limit.rlim_cur;
 				budget = size / 4 * 3;
 			}
-			if (!shell.stack_base || here > shell.stack_base) return (0);
-			return ((size_t)(shell.stack_base - here) > budget);
+			return (budget);
+		}
+
+		// La pila que queda hasta el límite de la guarda, para lo que recorre por recursión
+		// código que no es del shell, como regcomp
+		size_t executor_stack_left(void) {
+			const char	*here = __builtin_frame_address(0);
+			size_t		budget = stack_budget();
+
+			if (!shell.stack_base || here > shell.stack_base) return (budget);
+			size_t used = (size_t)(shell.stack_base - here);
+			if (used >= budget) return (0);
+			return (budget - used);
+		}
+
+		int executor_stack_exhausted(void) {
+			return (executor_stack_left() == 0);
 		}
 
 	#pragma endregion
