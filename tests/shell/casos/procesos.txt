@@ -178,3 +178,9 @@ time cat
 { sh -c 'kill -s RTMIN $$'; echo $?; sh -c 'kill -s 40 $$'; echo $?; } 2>&1 | sed -E 's/^bash:/42sh:/; s/(line [0-9]+: )[0-9]+/\1PID/'
 exec 3>&2 2>/dev/null; sh -c 'kill -s RTMIN $$'; exec 2>&3 3>&-; ./no-existe; echo $?
 { sh -c 'kill -s RTMIN $$' 2> /dev/null; } 2>&1 | sed -E 's/^bash:/42sh:/; s/(line [0-9]+: )[0-9]+/\1PID/'
+
+@ salida: sin descriptores, un pipe que falla corta la orden con 129 y una sustitución queda vacía
+(ulimit -n 4; echo a | cat; echo no); echo sigue $?
+(ulimit -n 4; x=$(echo hola); echo "[$x]" $?)
+(ulimit -n 4; trap "echo salida \$?" EXIT; f() { echo a | cat; }; f; echo no)
+(ulimit -n 4; echo a | cat & wait; echo no); echo $?

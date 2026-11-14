@@ -63,7 +63,6 @@
 		pid_t pid = job_spawn(job);
 		if (pid < 0) {
 			job_abandon(job);
-			shell.exit_code = 1;
 			return;
 		}
 		if (pid == 0) execute_in_child(node, 0);
@@ -103,7 +102,6 @@
 		pid_t pid = job_spawn(job);
 		if (pid < 0) {
 			job_abandon(job);
-			shell.exit_code = 1;
 			return;
 		}
 		if (pid == 0) {
@@ -124,11 +122,17 @@
 
 		// Una tubería con los dos extremos por encima de stderr: si stdin o stdout están cerrados,
 		// pipe devolvería justo ese número y el hijo lo cerraría al moverlo
+		// Como bash, sin pipe la orden no sigue: un script termina y el modo interactivo vuelve
+		// al prompt, con 1 + 128
+		static int pipe_error(void) {
+			error_print_system("pipe error: %s", strerror(errno));
+			shell.exit_code = 1;
+			executor_throw_to_top();
+			return (1);
+		}
+
 		static int pipe_open(int fds[2]) {
-			if (pipe(fds)) {
-				error_print("pipe error: %s", strerror(errno));
-				return (1);
-			}
+			if (pipe(fds)) return (pipe_error());
 
 			for (int i = 0; i < 2; ++i) {
 				if (fds[i] > STDERR_FILENO) {
@@ -141,10 +145,11 @@
 			}
 			if (fds[0] >= 0 && fds[1] >= 0) return (0);
 
-			error_print("pipe error: %s", strerror(errno));
+			int error = errno;
 			if (fds[0] >= 0) close(fds[0]);
 			if (fds[1] >= 0) close(fds[1]);
-			return (1);
+			errno = error;
+			return (pipe_error());
 		}
 
 	#pragma endregion
@@ -234,10 +239,13 @@
 		t_job *job = job_start(!async);
 		if (!job) return (1);
 
+		// Si falla un pipe o un fork, el error ya ha cortado la orden: los que han empezado se
+		// terminan, como terminate_current_pipeline de bash, y el código es el del error
 		int started = pipeline_start(node, job, async);
-		if (!started) {
+		if (started < count) {
+			if (started) job_kill(job, SIGTERM);
 			job_abandon(job);
-			return (1);
+			return (shell.exit_code);
 		}
 		if (async) {
 			job_background(job);
@@ -248,8 +256,6 @@
 		int exit_code = job_wait(job, codes);
 		if (!codes) return (exit_code);
 
-		for (int i = started; i < count; ++i) codes[i] = 1;
-		if (started < count) exit_code = 1;
 		pipestatus_set(codes, count);
 		free(codes);
 		return (exit_code);

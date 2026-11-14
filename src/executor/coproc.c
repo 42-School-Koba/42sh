@@ -34,7 +34,7 @@
 
 	static int coproc_pipe(int fds[2]) {
 		if (pipe(fds)) {
-			error_print("pipe error: %s", strerror(errno));
+			error_print_system("pipe error: %s", strerror(errno));
 			return (1);
 		}
 		fds[0] = fd_move_below(fds[0], COPROC_FD_LIMIT);
@@ -144,13 +144,15 @@
 			return;
 		}
 
-		t_job *job = job_start(0);
-		pid_t pid = (job) ? job_spawn(job) : -1;
+		// Si falla el fork, el error ya deja el código
+		t_job	*job = job_start(0);
+		pid_t	pid = -1;
+		if (job) pid = job_spawn(job);
 		if (pid < 0) {
-			if (job) job_abandon(job);
+			if (!job) shell.exit_code = 1;
+			job_abandon(job);
 			close_pair(from_child);
 			close_pair(to_child);
-			shell.exit_code = 1;
 			return;
 		}
 		if (pid == 0) coproc_child(node, to_child, from_child);

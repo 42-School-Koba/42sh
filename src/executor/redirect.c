@@ -107,16 +107,19 @@
 
 			t_saved_fd *entry = calloc(1, sizeof(t_saved_fd));
 			if (!entry) {
-				error_print("redirection error: cannot duplicate fd: %s", strerror(ENOMEM));
+				error_print_system("redirection error: cannot duplicate fd: %s", strerror(ENOMEM));
 				return (1);
 			}
 
 			entry->fd = fd;
 			entry->saved = -1;
+			// Como bash, si no hay descriptores desde FD_INTERNAL_MIN (ulimit -n bajo), el primero
+			// libre: el registro de internos lo aparta si el usuario redirige a su número
 			if (!closed && fcntl(fd, F_GETFD) != -1) {
 				entry->saved = fcntl(fd, F_DUPFD_CLOEXEC, FD_INTERNAL_MIN);
+				if (entry->saved < 0) entry->saved = fcntl(fd, F_DUPFD_CLOEXEC, 0);
 				if (entry->saved < 0) {
-					error_print("redirection error: cannot duplicate fd: %s", strerror(errno));
+					error_print_system("redirection error: cannot duplicate fd: %s", strerror(errno));
 					free(entry);
 					return (1);
 				}
@@ -155,7 +158,7 @@
 	// parezca que ya estaba abierto
 	static int prepare_fd(t_redirections *undo, int fd) {
 		if (fd_make_room(fd)) {
-			error_print("redirection error: cannot duplicate fd: %s", strerror(errno));
+			error_print_system("redirection error: cannot duplicate fd: %s", strerror(errno));
 			return (1);
 		}
 		if (!undo) fd_mark_user(fd);
@@ -444,7 +447,7 @@
 
 			if (close_source) close(source);
 			if (fd < 0) {
-				error_print("redirection error: cannot duplicate fd: %s", strerror(error));
+				error_print_system("redirection error: cannot duplicate fd: %s", strerror(error));
 				return (1);
 			}
 

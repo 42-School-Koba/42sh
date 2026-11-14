@@ -307,6 +307,7 @@
 	void		lex_echo_line(const t_lexer *lexer, const char *line);
 	void		text_append_char(t_text *text, char c);
 	void		text_append(t_text *text, const char *value, size_t len);
+	void		text_append_repeat(t_text *text, char c, size_t count);
 	char		*text_take(t_text *text);
 	void		text_free(t_text *text);
 

@@ -179,7 +179,13 @@
 
 			if (!content->value) return (ft_strdup(""));
 			content->value[kept] = '\0';
-			return (text_take(content));
+
+			// Lo que sobra de la última vez que creció el texto se devuelve: con una salida de
+			// cientos de megas puede ser casi la mitad
+			char *output = text_take(content);
+			char *trimmed = realloc(output, kept + 1);
+			if (trimmed) output = trimmed;
+			return (output);
 		}
 
 	#pragma endregion
@@ -199,10 +205,10 @@
 				return (ft_strdup(""));
 			#endif
 
+			// Sin pipe, como bash: avisa y la sustitución queda vacía, sin cambiar $?
 			if (pipe(fds)) {
-				error_print("cannot make pipe for command substitution: %s", strerror(errno));
-				expansion_discard();
-				return (NULL);
+				error_print_system("cannot make pipe for command substitution: %s", strerror(errno));
+				return (ft_strdup(""));
 			}
 
 			// El extremo del padre queda apartado, lejos de los del usuario y sin pasar a nadie
@@ -219,12 +225,14 @@
 				command_child(text, job_control);
 			}
 
+			// Si falla el fork, el error ya ha cortado la orden con su código
 			close(fds[1]);
 			if (pid < 0) {
 				job_abandon(job);
 				close(fds[0]);
 				fd_guard_pop(&guard);
-				expansion_discard();
+				if (job)	expansion_abort(shell.exit_code);
+				else		expansion_discard();
 				return (NULL);
 			}
 			job_add_process(job, pid, ft_strdup(text));
@@ -274,10 +282,10 @@
 				return (ft_strdup("/dev/null"));
 			#endif
 
+			// Sin pipe, como bash: avisa y la sustitución queda vacía
 			if (pipe(fds)) {
-				error_print("cannot make pipe for process substitution: %s", strerror(errno));
-				expansion_discard();
-				return (NULL);
+				error_print_system("cannot make pipe for process substitution: %s", strerror(errno));
+				return (ft_strdup(""));
 			}
 
 			int		mine = fds[0];
@@ -310,7 +318,8 @@
 				job_abandon(job);
 				free(procsub);
 				close(mine);
-				expansion_discard();
+				if (job)	expansion_abort(shell.exit_code);
+				else		expansion_discard();
 				return (NULL);
 			}
 			job_add_process(job, pid, ft_strdup(text));

@@ -31,6 +31,10 @@ CC					= clang
 # FLAGS				= -Wall -Wextra -Werror -O2			# (for production)
 FLAGS				= -Wall -Wextra -Werror -g -O0		# (for debugging)
 
+# Toda la memoria del shell pasa por src/internal/memory.c, que termina como el xmalloc de bash
+# si no hay
+MEMORY_WRAP			= -Wl,--wrap=malloc,--wrap=calloc,--wrap=realloc,--wrap=strdup,--wrap=strndup
+
 # ───────────────── #
 # ── DIRECTORIES ── #
 # ───────────────── #
@@ -54,6 +58,7 @@ SRCS	=	main.c											\
 			internal/dynamic.c								\
 			internal/error.c								\
 			internal/hash.c									\
+			internal/memory.c								\
 			internal/options.c								\
 			internal/sandbox.c								\
 			internal/positional.c							\
@@ -217,7 +222,7 @@ _compile: $(OBJS)
 
 #	Compile
 	@printf "\r%50s\r\t$(CYAN)Compiling... $(YELLOW)$(NAME)$(NC)"
-	@$(CC) $(FLAGS) $(LDFLAGS) $(INC_DIR) $(OBJS) -o $(NAME)
+	@$(CC) $(FLAGS) $(LDFLAGS) $(MEMORY_WRAP) $(INC_DIR) $(OBJS) -o $(NAME)
 	@printf "\r%50s\r\t$(CYAN)Compiled    $(GREEN)✓ $(YELLOW)$(NAME)$(NC)\n"
 
 	@$(MAKE) -s _progress; printf "\n"
@@ -361,8 +366,8 @@ FUZZ_OBJS			= $(filter-out $(FUZZ_BLD_DIR)obj/main.o, $(SRCS:%.c=$(FUZZ_BLD_DIR)
 
 fuzz:
 	@$(MAKE) -s BLD_DIR=$(FUZZ_BLD_DIR) FLAGS="$(FUZZ_FLAGS)" $(FUZZ_OBJS)
-	@$(CC) $(subst fuzzer-no-link,fuzzer,$(FUZZ_FLAGS)) $(INC_DIR) tests/fuzz/parser.c $(FUZZ_OBJS) -o $(FUZZ_NAME)
-	@$(CC) $(subst fuzzer-no-link,fuzzer,$(FUZZ_FLAGS)) $(INC_DIR) tests/fuzz/expand.c $(FUZZ_OBJS) -o $(FUZZ_EXPAND_NAME)
+	@$(CC) $(subst fuzzer-no-link,fuzzer,$(FUZZ_FLAGS)) $(MEMORY_WRAP) $(INC_DIR) tests/fuzz/parser.c $(FUZZ_OBJS) -o $(FUZZ_NAME)
+	@$(CC) $(subst fuzzer-no-link,fuzzer,$(FUZZ_FLAGS)) $(MEMORY_WRAP) $(INC_DIR) tests/fuzz/expand.c $(FUZZ_OBJS) -o $(FUZZ_EXPAND_NAME)
 	@printf "\r%50s\r\t$(CYAN)Compiled    $(GREEN)✓ $(YELLOW)$(FUZZ_NAME) $(FUZZ_EXPAND_NAME)$(NC)\n"
 
 # Fuzzing del ejecutor con AFL++, ASan y UBSan: el shell entero, con un proceso nuevo por

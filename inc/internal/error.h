@@ -151,5 +151,6 @@
 	int			exit_error(int error_type, int exit_code, char *value1, char *value2, int free_mode, int exit_mode);
 	const char	*error_prefix(void);
 	void		error_print(const char *format, ...) __attribute__((format(printf, 1, 2)));
+	void		error_print_system(const char *format, ...) __attribute__((format(printf, 1, 2)));
 
 #pragma endregion

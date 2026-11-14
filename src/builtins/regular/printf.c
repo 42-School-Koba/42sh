@@ -570,8 +570,19 @@
 				else if ((spec)->has_precision)					needed = snprintf(NULL, 0, format, (spec)->precision, value);					\
 				else											needed = snprintf(NULL, 0, format, value);										\
 				if (needed < 0) break;																			\
+				/* Uno enorme hacia stdout va directo, por trozos, como en bash: sin reservarlo entero */	\
+				if (!(p)->to_variable && needed > FLUSH_SIZE) {													\
+					output_flush(p);																			\
+					int written = 0;																			\
+					if ((spec)->has_width && (spec)->has_precision)	written = dprintf(STDOUT_FILENO, format, (spec)->width, (spec)->precision, value);	\
+					else if ((spec)->has_width)						written = dprintf(STDOUT_FILENO, format, (spec)->width, value);						\
+					else if ((spec)->has_precision)					written = dprintf(STDOUT_FILENO, format, (spec)->precision, value);					\
+					else											written = dprintf(STDOUT_FILENO, format, value);									\
+					if (written < 0 && !(p)->write_failed) (p)->write_failed = errno;							\
+					if (written > 0) (p)->total += written;														\
+					break;																						\
+				}																								\
 				char *number = malloc((size_t)needed + 1);														\
-				if (!number) break;																				\
 				if ((spec)->has_width && (spec)->has_precision)	snprintf(number, (size_t)needed + 1, format, (spec)->width, (spec)->precision, value);	\
 				else if ((spec)->has_width)						snprintf(number, (size_t)needed + 1, format, (spec)->width, value);					\
 				else if ((spec)->has_precision)					snprintf(number, (size_t)needed + 1, format, (spec)->precision, value);				\

@@ -56,6 +56,7 @@
 	void			parser_free_all(void);
 	int				parser_dump_tokens(t_parser *parser);
 	void			parser_runtime_prefix(char *out, size_t size);
+	void			parser_runtime_name(char *out, size_t size);
 	const t_parser	*parser_active(void);
 	const char		*parser_source_name(void);
 

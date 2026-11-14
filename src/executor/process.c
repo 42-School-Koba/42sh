@@ -19,6 +19,10 @@
 	#define LONGEST_SIGNAL_DESC	24
 	// Lo que bash lee del principio de un fichero para decidir si es un script
 	#define SAMPLE_SIZE			128
+	// Lo que bash espera como mucho entre dos intentos de fork (FORKSLEEP_MAX)
+	#define FORK_SLEEP_MAX		16
+	// El código de un fork que ha fallado, antes de sumarle 128 (EX_NOEXEC de bash)
+	#define SPAWN_FAILED		126
 
 #pragma endregion
 
@@ -39,16 +43,44 @@
 		variable_scalar_set(shell.env, "42_SUBSHELL", level, 0, VAR_NONE, 0);
 	}
 
+	// Como bash: sin procesos libres (EAGAIN), recoge los hijos que ya han terminado, avisa y
+	// vuelve a probar al cabo de 1, 2, 4 y 8 segundos. Una señal corta la espera. En el
+	// fuzzing del ejecutor no se espera
+	static pid_t fork_with_retries(void) {
+		unsigned int delay = 1;
+
+		while (1) {
+			pid_t pid = -1;
+			if (sandbox_fork_allowed()) pid = fork();
+			#ifdef SH42_SANDBOX
+				return (pid);
+			#endif
+			if (pid >= 0 || errno != EAGAIN || delay >= FORK_SLEEP_MAX) return (pid);
+
+			jobs_reap();
+			error_print_system("fork: retry: %s", strerror(EAGAIN));
+			if (sleep(delay)) {
+				errno = EAGAIN;
+				return (-1);
+			}
+			delay <<= 1;
+		}
+	}
+
 	// El fork de todos los hijos. Lo usa job_spawn, que pone el grupo de procesos, vacía la
-	// tabla de trabajos y devuelve las señales a su acción por defecto en el hijo
+	// tabla de trabajos y devuelve las señales a su acción por defecto en el hijo. Si no hay
+	// forma de crear el hijo, como bash (throw_to_top_level), la orden no sigue: un script
+	// termina y el modo interactivo vuelve al prompt, con 126 + 128. Quien llama no cambia el
+	// código
 	pid_t spawn(void) {
 		fflush(stdout);
 		fflush(stderr);
 
-		pid_t pid = -1;
-		if (sandbox_fork_allowed()) pid = fork();
+		pid_t pid = fork_with_retries();
 		if (pid < 0) {
-			error_print("fork: %s", strerror(errno));
+			error_print_system("fork: %s", strerror(errno));
+			shell.exit_code = SPAWN_FAILED;
+			executor_throw_to_top();
 			return (-1);
 		}
 		if (pid == 0) {

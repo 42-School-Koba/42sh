@@ -191,9 +191,13 @@
 
 	#pragma region "Append Byte"
 
-		static void append_byte(t_expander *exp, char c, t_mask mask) {
-			text_append_char(&exp->value, c);
-			text_append_char(&exp->mask, (char)mask);
+		// Un tramo con la misma máscara, de una vez: un valor de cientos de megas no da dos
+		// llamadas por byte
+		static void append_run(t_expander *exp, const char *value, size_t len, t_mask mask) {
+			if (!len) return;
+
+			text_append(&exp->value, value, len);
+			text_append_repeat(&exp->mask, (char)mask, len);
 			exp->have = 1;
 			exp->after_white = 0;
 		}
@@ -220,7 +224,10 @@
 				char c = value[i];
 
 				if (!c || !strchr(ifs, c)) {
-					append_byte(exp, c, MASK_EXPANDED);
+					size_t end = i + 1;
+					while (end < len && (!value[end] || !strchr(ifs, value[end]))) end++;
+					append_run(exp, value + i, end - i, MASK_EXPANDED);
+					i = end - 1;
 					continue;
 				}
 
@@ -252,7 +259,7 @@
 				exp->have = 1;
 				exp->after_white = 0;
 			}
-			for (size_t i = 0; i < len; ++i) append_byte(exp, value[i], mask);
+			append_run(exp, value, len, mask);
 		}
 
 	#pragma endregion
@@ -308,7 +315,7 @@
 					}
 				}
 				if (exp->literal == MASK_EXPANDED)	expander_append(exp, &c, 1, MASK_EXPANDED);
-				else								append_byte(exp, c, MASK_LITERAL);
+				else								append_run(exp, &c, 1, MASK_LITERAL);
 			}
 			if (assign && memchr(part->value, '=', part->len)) *equal_seen = 1;
 		}

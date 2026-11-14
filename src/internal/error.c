@@ -225,22 +225,39 @@
 	}
 
 	// Escribe "prefijo: mensaje\n" de una vez en stderr
-	void error_print(const char *format, ...) {
-		va_list	args;
+	static void print_with_prefix(const char *prefix, const char *format, va_list args) {
+		va_list	copy;
 
-		va_start(args, format);
-		int len = vsnprintf(NULL, 0, format, args);
-		va_end(args);
+		va_copy(copy, args);
+		int len = vsnprintf(NULL, 0, format, copy);
+		va_end(copy);
 		if (len < 0) return;
 
 		char *message = malloc(len + 1);
 		if (!message) return;
-		va_start(args, format);
 		vsnprintf(message, len + 1, format, args);
-		va_end(args);
 
-		dprintf(STDERR_FILENO, "%s: %s\n", error_prefix(), message);
+		dprintf(STDERR_FILENO, "%s: %s\n", prefix, message);
 		free(message);
+	}
+
+	void error_print(const char *format, ...) {
+		va_list args;
+
+		va_start(args, format);
+		print_with_prefix(error_prefix(), format, args);
+		va_end(args);
+	}
+
+	// Un error del sistema, como sys_error de bash: el prefijo sin el número de línea
+	void error_print_system(const char *format, ...) {
+		static char	prefix[4096];
+		va_list		args;
+
+		parser_runtime_name(prefix, sizeof(prefix));
+		va_start(args, format);
+		print_with_prefix(prefix, format, args);
+		va_end(args);
 	}
 
 #pragma endregion

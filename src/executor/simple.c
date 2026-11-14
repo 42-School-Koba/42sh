@@ -145,7 +145,7 @@
 		pid_t pid = job_spawn(job);
 		if (pid < 0) {
 			job_abandon(job);
-			return (1);
+			return (shell.exit_code);
 		}
 		if (pid == 0) run_child(command, argv, redirs);
 

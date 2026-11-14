@@ -339,6 +339,18 @@
 			else												snprintf(out, size, "%s: line %d", shell.message_name, shell.lineno);
 		}
 
+		// El mismo prefijo sin el número de línea, como el de sys_error de bash: los errores del
+		// sistema (fork, pipe, dup) dicen solo "42sh", el script o el fichero de la función
+		void parser_runtime_name(char *out, size_t size) {
+			int				in_function = 0;
+			const t_parser	*parser = message_parser(&in_function);
+
+			if (!parser || parser->source == SOURCE_INTERACTIVE)	snprintf(out, size, "%s", shell.name);
+			else if (in_function)								snprintf(out, size, "%s", function_call_source());
+			else if (parser->source == SOURCE_FILE)				snprintf(out, size, "%s", parser->filename);
+			else												snprintf(out, size, "%s", shell.message_name);
+		}
+
 	#pragma endregion
 
 #pragma endregion
