@@ -178,7 +178,12 @@
 				return (1);
 			}
 
-			job_kill(job, sig);
+			// Uno terminado que sigue en la tabla (en un script, hasta que lo lista jobs) ya no
+			// tiene grupo: ESRCH, como bash
+			if (job_kill(job, sig)) {
+				error_print("kill: (%ld) - %s", (long)job->pgid, strerror(errno));
+				return (1);
+			}
 			if (job_is_stopped(job) && (sig == SIGTERM || sig == SIGHUP)) job_kill(job, SIGCONT);
 			return (0);
 		}

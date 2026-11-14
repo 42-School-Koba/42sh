@@ -250,6 +250,7 @@
 				if (job && !pid) {
 					exit_code = wait_job(job);
 					set_pid_variable(variable, job_last_pid(job));
+					job_collected(job);
 					continue;
 				}
 				if (!pid) continue;
@@ -261,6 +262,8 @@
 					continue;
 				}
 				set_pid_variable(variable, pid);
+				t_job *owner = job_of_pid(pid);
+				if (owner) job_collected(owner);
 			}
 
 			return (exit_code);
@@ -279,6 +282,21 @@
 				if (job) job->pending = 1;
 				// Un PID que ya no es un trabajo (terminado y avisado), como en bash
 				else if (pid) error_print("wait: %ld: no such job", (long)pid);
+			}
+			// Como wait_for_any_job de bash: antes de esperar, uno que ya ha terminado y del que no
+			// se ha avisado (en un script, los que se quedan en la tabla hasta jobs). Se avisa si
+			// lo ha matado una señal y se olvida, guardando su estado para un wait PID
+			for (t_job *job = jobs_list(); job; job = job->next) {
+				if (job->foreground || job->inherited || job->internal || job->notified) continue;
+				if ((argc && !job->pending) || !job_is_done(job)) continue;
+
+				int code = job_exit_code(job);
+				set_pid_variable(variable, job_last_pid(job));
+				jobs_notify_signaled();
+				for (t_process *process = job->processes; process; process = process->next)
+					saved_status_add(process->pid, process->status);
+				job_delete(job);
+				return (code);
 			}
 			for (t_job *job = jobs_list(); job; job = job->next) {
 				if (!argc && !job->foreground && !job->inherited) job->pending = 1;
@@ -313,6 +331,7 @@
 					if (code < 0) break;
 				}
 				job->waited = 1;
+				job_collected(job);
 			}
 			saved_status_clear();
 			return (0);

@@ -350,6 +350,7 @@
 				if (!WIFCONTINUED(status)) process->status = status;
 				if (process->state == PROCESS_DONE) coproc_reaped(pid);
 				job->notified = 0;
+				job->kept = 0;
 				// Uno que se detiene en segundo plano pasa a ser el actual, y el que lo era el anterior,
 				// como en bash: con varios emacs & detenidos, el último es %+ y el penúltimo %-
 				if (WIFSTOPPED(status) && !job->foreground && job_is_stopped(job)) jobs_set_current(job);
@@ -548,6 +549,24 @@
 		return (0);
 	}
 
+	// En un script o por la entrada estándar (startup_state 0 en bash), los que terminan sin
+	// señal y los detenidos no se avisan: se quedan en la tabla sin avisar hasta que los
+	// muestra jobs o los recoge wait, y los números siguen subiendo. POSIX pide guardar sus
+	// estados para un wait posterior
+	static int kept_for_jobs(t_job *job) {
+		if (shell.mode != MD_FILE && shell.mode != MD_STDIN) return (0);
+		if (job_is_stopped(job)) return (1);
+
+		const t_process *deciding = deciding_process(job);
+		return (!deciding || !WIFSIGNALED(deciding->status));
+	}
+
+	// Lo que recoge wait en un script se olvida sin avisar, como bash: jobs ya no lo lista. Los
+	// que ha matado una señal se avisan en wait (jobs_notify_signaled)
+	void job_collected(t_job *job) {
+		if (job_is_done(job) && kept_for_jobs(job)) job->notified = 1;
+	}
+
 	// Avisa de los trabajos en segundo plano que han cambiado y olvida los que han terminado.
 	// Con control de trabajos, con la lista de bash; sin él, solo los que ha matado una señal.
 	// En modo interactivo se llama antes de cada prompt, y si no, después de cada orden
@@ -555,7 +574,13 @@
 		for (t_job *job = g_jobs; job; job = job->next) {
 			// Como bash, solo se avisa de los terminados y los detenidos
 			if (job->internal) job->notified = 1;
-			if (job->foreground || job->notified || job->inherited || job_is_running(job)) continue;
+			// Uno que ya se queda en la tabla no se vuelve a mirar hasta que cambie: un script con
+			// miles de & no repasa todos los terminados detrás de cada orden
+			if (job->kept || job->foreground || job->notified || job->inherited || job_is_running(job)) continue;
+			if (kept_for_jobs(job)) {
+				job->kept = 1;
+				continue;
+			}
 
 			job->notified = 1;
 			if (job_is_done(job)) {
@@ -690,15 +715,14 @@
 
 #pragma region "Continue"
 
-	// A todo el grupo con control de trabajos, y si no a cada proceso que siga vivo
-	void job_kill(const t_job *job, int sig) {
-		if (job->pgid > 0) {
-			killpg(job->pgid, sig);
-			return;
-		}
+	// A todo el grupo con control de trabajos, y si no a cada proceso que siga vivo. Devuelve
+	// el resultado de killpg, como kill_pid de bash: un grupo que ya no existe da ESRCH
+	int job_kill(const t_job *job, int sig) {
+		if (job->pgid > 0) return (killpg(job->pgid, sig));
 		for (const t_process *process = job->processes; process; process = process->next) {
 			if (process->state != PROCESS_DONE) kill(process->pid, sig);
 		}
+		return (0);
 	}
 
 	// fg y bg: lo que estaba detenido sigue. fg escribe la orden, le devuelve sus modos del

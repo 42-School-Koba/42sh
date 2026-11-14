@@ -111,6 +111,12 @@
 			return (free_options(result), 1);
 		}
 
+		// Uno terminado que sigue en la tabla (en un script, hasta que lo lista jobs), como bash
+		if (job_is_done(job)) {
+			error_print("fg: job has terminated");
+			return (free_options(result), 1);
+		}
+
 		free_options(result);
 		return (job_continue(job, 1));
 	}

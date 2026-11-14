@@ -114,6 +114,12 @@
 				exit_code = job_spec_error("bg", spec, ambiguous);
 				continue;
 			}
+			// Uno terminado que sigue en la tabla (en un script, hasta que lo lista jobs), como bash
+			if (job_is_done(job)) {
+				error_print("bg: job has terminated");
+				exit_code = 1;
+				continue;
+			}
 			// Como bash: uno que ya está en marcha solo avisa
 			if (job_is_running(job)) {
 				error_print("bg: job %d already in background", job->number);

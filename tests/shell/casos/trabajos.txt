@@ -81,6 +81,8 @@ fg; echo $?
 bg %1; echo $?
 sleep 1 &
 bg; echo $?
+# El aviso de Terminated de la limpieza sale o no según cuándo muere: no cuenta
+exec 2>/dev/null
 kill %1
 
 @ salida: avisos con set -m
@@ -213,3 +215,88 @@ jobs
 # Los avisos de Killed salen o no según cuándo mueren: no cuentan
 exec 2>/dev/null
 kill -9 %1 %2 %3
+
+@ salida script: en un script, los que terminan sin señal no se avisan y se quedan hasta jobs
+# El primero sigue vivo al lanzar el segundo, para que sea el anterior (-) también con carga
+sleep 0.3 &
+(sleep 0.3; exit 3) &
+sleep 1
+echo antes
+jobs
+jobs
+true &
+jobs %3 | sed 's/Running/Done/'
+
+@ salida stdin: por la entrada estándar, igual que en un script
+true &
+sleep 0.5
+echo antes
+jobs
+
+@ salida script: en un script con set -m, los detenidos no se avisan hasta jobs
+exec 2>errores
+set -m
+sleep 5 &
+kill -STOP %1
+sleep 0.5
+echo antes
+jobs
+kill -9 %1
+sleep 0.5
+jobs
+sed -E 's/[0-9]{3,}/PID/' errores
+rm errores
+
+@ salida script: en un script, lo que mata una señal sí se avisa
+exec 2>errores
+set -m
+sleep 5 &
+kill -9 $!
+sleep 0.5
+echo antes
+jobs
+# La línea del aviso depende de cuándo muere: detrás de kill o de sleep
+sed -E 's/line [0-9]+: [0-9]+/line N: PID/' errores
+rm errores
+
+@ salida script: en un script, lo que recoge wait se olvida sin avisar
+set -m
+sleep 0.1 &
+wait
+sleep 0.1 &
+wait %2
+true &
+sleep 0.5
+wait $!
+echo $?
+jobs
+echo fin
+
+@ salida script: en un script, wait -n devuelve uno ya terminado del que no se ha avisado
+true | false &
+sleep 0.5
+wait -n
+echo $?
+jobs
+echo fin
+
+@ salida script: fg, bg y kill de un trabajo terminado que sigue en la tabla
+set -m
+true &
+sleep 0.5
+fg %1
+echo $?
+bg %1
+echo $?
+kill %1 2>errores
+echo $?
+sed -E 's/[0-9]{3,}/PID/' errores
+rm errores
+jobs
+
+@ salida script: en un script, los números siguen subiendo mientras no se listan
+for i in 1 2 3 4 5; do true & done
+sleep 0.5
+true &
+jobs %6 | sed 's/Running/Done/'
+jobs | wc -l

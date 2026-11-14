@@ -46,6 +46,7 @@
 			t_process			*processes;
 			int					foreground;
 			int					notified;		// su último cambio de estado ya se ha avisado
+			int					kept;			// en un script, se queda en la tabla sin avisar hasta su próximo cambio
 			int					no_hangup;		// disown -h
 			int					waited;			// recogido por wait sin argumentos: no guarda su estado
 			int					pending;		// en marcha al empezar un wait -n
@@ -89,6 +90,7 @@
 	void	jobs_reap(void);
 	int		jobs_wait_change(void);
 	void	jobs_notify(void);
+	void	job_collected(t_job *job);
 	void	jobs_notify_signaled(void);
 	int		jobs_need_notify(void);
 	void	job_print(t_job *job, t_job_format format, int fd);
@@ -101,7 +103,7 @@
 	t_job	*job_find(const char *spec, const char *builtin, int *ambiguous);
 	t_job	*job_of_pid(pid_t pid);
 	int		job_spec_error(const char *builtin, const char *spec, int ambiguous);
-	void	job_kill(const t_job *job, int sig);
+	int		job_kill(const t_job *job, int sig);
 
 	// fg y bg
 	int		job_continue(t_job *job, int foreground);
