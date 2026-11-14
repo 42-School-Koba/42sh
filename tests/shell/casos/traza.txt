@@ -111,7 +111,7 @@ set -x; if [ -n x ]; then echo si; fi
 set -x; read v <<< hola; echo $v
 
 @ salida: set -x, caso 19
-set -x; printf '%s\n' a b | while read l; do echo $l; done
+set -x; { printf '%s\n' a b; } 2>izquierda | while read l; do echo $l; done; cat izquierda
 
 @ salida: set -x, caso 20
 set -x; exec 3>&1; echo x >&3

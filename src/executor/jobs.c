@@ -117,13 +117,18 @@
 		return (' ');
 	}
 
+	// El trabajo que se acaba de lanzar con &, mientras se elige el actual
+	static const t_job *g_starting;
+
 	// El más nuevo que cumple la condición, sin contar el que se está esperando en primer plano
-	// ni los que ya han terminado, como job_last_running de bash
+	// ni los que ya han terminado, como job_last_running de bash. El que se acaba de lanzar cuenta
+	// como en marcha aunque ya haya terminado: bash lo da por vivo, porque aún no lo ha recogido
 	static t_job *newest(int stopped_only, const t_job *except) {
 		t_job *found = NULL;
 
 		for (t_job *job = g_jobs; job; job = job->next) {
-			if (job == except || job->foreground || job->internal || job_is_done(job)) continue;
+			if (job == except || job->foreground || job->internal) continue;
+			if (job_is_done(job) && job != g_starting) continue;
 			if (stopped_only && !job_is_stopped(job)) continue;
 			found = job;
 		}
@@ -668,9 +673,12 @@
 		job->foreground = 0;
 		job->notified = 0;
 		shell.last_background = job_last_pid(job);
-		// Los que ya han terminado no pueden ser el anterior
+		// Los que ya han terminado no pueden ser el anterior, pero el nuevo es el actual aunque ya
+		// haya terminado: si no, con la máquina cargada, true & daría [1] en vez de [1]+
 		jobs_reap();
+		g_starting = job;
 		reset_current();
+		g_starting = NULL;
 
 		if (shell.mode == MD_INTERACTIVE && !shell.is_child)
 			dprintf(STDERR_FILENO, "[%d] %ld\n", job->number, (long)shell.last_background);
