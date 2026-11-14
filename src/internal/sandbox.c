@@ -7,9 +7,11 @@
 //		  con EAGAIN, como con ulimit -u, y así se prueba también ese camino
 //		- kill solo llega a los procesos de la tabla de trabajos y sin las señales de un fallo
 //		  (SIGSEGV, SIGABRT...) ni las que detienen, que dejarían la entrada colgada
-//		- ulimit solo cambia los descriptores y los procesos: un límite de memoria o de pila
-//		  bajo rompería ASan, y uno de tiempo o de tamaño de fichero mataría al shell con una
-//		  señal que AFL contaría como fallo
+//		- ulimit solo cambia los descriptores: un límite de memoria o de pila bajo rompería
+//		  ASan, uno de tiempo o de tamaño de fichero mataría al shell con una señal que AFL
+//		  contaría como fallo, y uno de procesos (que cuenta todos los del usuario, también los
+//		  de los otros fuzzers) no deja a LeakSanitizer crear su hilo al salir y aborta. El
+//		  camino de un fork que falla ya lo prueba el tope de SANDBOX_FORKS
 //		- un hijo muerto por una señal de fallo es un fallo del shell: el padre aborta, para
 //		  que AFL lo vea aunque haya sido un subshell
 //		- todo hijo muere con su padre, para que no queden procesos sueltos entre entradas
@@ -111,7 +113,7 @@
 #pragma region "Limits"
 
 	int sandbox_rlimit_allowed(int resource) {
-		if (resource == RLIMIT_NOFILE || resource == RLIMIT_NPROC) return (1);
+		if (resource == RLIMIT_NOFILE) return (1);
 		errno = EPERM;
 		return (0);
 	}
