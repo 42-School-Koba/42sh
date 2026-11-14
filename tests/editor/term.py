@@ -268,10 +268,43 @@ class Term:
 		os.kill(self.pid, sig)
 		self.pump(quiet=quiet)
 
+	def shell_pid(self):
+		"""El PID del shell: con strace, su hijo."""
+		if not self.strace_log:
+			return self.pid
+		try:
+			with open(f"/proc/{self.pid}/task/{self.pid}/children") as children:
+				pids = children.read().split()
+		except OSError:
+			return None
+		return int(pids[0]) if pids else None
+
+	def wait_reading(self, limit=10.0):
+		"""Espera a que el shell esté bloqueado esperando una tecla (pselect6 o read sobre el
+		descriptor 0): todo lo que tenía que escribir ya está escrito. Con la máquina cargada,
+		un rato de silencio no basta para saberlo."""
+		deadline = time.monotonic() + limit
+		while time.monotonic() < deadline:
+			self.pump(quiet=0.01, limit=0.05)
+			pid = self.shell_pid()
+			try:
+				with open(f"/proc/{pid}/syscall") as syscall:
+					fields = syscall.read().split()
+			except (OSError, TypeError):
+				return False
+			# 270 es pselect6 con nfds 1 (solo el 0) y 0 es read del descriptor 0
+			if len(fields) > 1 and (fields[0], fields[1]) in (("270", "0x1"), ("0", "0x0")):
+				return True
+		return False
+
 	def measured(self, name, data, quiet=0.25):
-		"""Como action, pero apunta el intervalo para contar después sus write() con strace."""
+		"""Como action, pero apunta el intervalo para contar después sus write() con strace. El
+		intervalo va de un momento en que el shell espera una tecla al siguiente, así no entran
+		escrituras de la tecla anterior ni se escapan las de esta."""
+		self.wait_reading()
 		start = time.time()
 		result = self.action(data, quiet=quiet)
+		self.wait_reading()
 		self.marks.append((name, start, time.time()))
 		return result
 

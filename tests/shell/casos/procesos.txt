@@ -122,18 +122,18 @@ wait -n; echo $?
 wait -p w; echo "$? [$w]"
 
 @ salida: avisos de una muerte por señal en un pipeline
-{ sh -c 'kill -SEGV $$' | cat; echo $?; } 2>&1 | sed -E 's/^bash:/42sh:/; s/(line [0-9]+: )[0-9]+/\1PID/; s/^( +)[0-9]+/\1PID/'
-{ true | sh -c 'kill -KILL $$'; } 2>&1 | sed -E 's/^bash:/42sh:/; s/(line [0-9]+: )[0-9]+/\1PID/; s/^( +)[0-9]+/\1PID/'
-{ sh -c 'kill -KILL $$' | sh -c 'kill -KILL $$'; } 2>&1 | sed -E 's/^bash:/42sh:/; s/(line [0-9]+: )[0-9]+/\1PID/; s/^( +)[0-9]+/\1PID/'
-{ sh -c 'kill -KILL $$' | sh -c 'kill -SEGV $$'; } 2>&1 | sed -E 's/^bash:/42sh:/; s/(line [0-9]+: )[0-9]+/\1PID/; s/^( +)[0-9]+/\1PID/'
+{ sh -c 'kill -SEGV $$' | cat; echo $?; } 2>&1 | sed -E 's/^bash:/42sh:/; s/(line [0-9]+: ) *[0-9]+/\1PID/; s/^ +[0-9]+/     PID/'
+{ true | sh -c 'kill -KILL $$'; } 2>&1 | sed -E 's/^bash:/42sh:/; s/(line [0-9]+: ) *[0-9]+/\1PID/; s/^ +[0-9]+/     PID/'
+{ sh -c 'kill -KILL $$' | sh -c 'kill -KILL $$'; } 2>&1 | sed -E 's/^bash:/42sh:/; s/(line [0-9]+: ) *[0-9]+/\1PID/; s/^ +[0-9]+/     PID/'
+{ sh -c 'kill -KILL $$' | sh -c 'kill -SEGV $$'; } 2>&1 | sed -E 's/^bash:/42sh:/; s/(line [0-9]+: ) *[0-9]+/\1PID/; s/^ +[0-9]+/     PID/'
 { cat </dev/null | sh -c 'kill -TERM $$'; } 2>&1
-{ set -o pipefail; sh -c 'kill -KILL $$' | true; } 2>&1 | sed -E 's/^bash:/42sh:/; s/(line [0-9]+: )[0-9]+/\1PID/; s/^( +)[0-9]+/\1PID/'
+{ set -o pipefail; sh -c 'kill -KILL $$' | true; } 2>&1 | sed -E 's/^bash:/42sh:/; s/(line [0-9]+: ) *[0-9]+/\1PID/; s/^ +[0-9]+/     PID/'
 
 @ salida: avisos de una muerte por señal en un subshell y en segundo plano
-{ (sh -c 'kill -KILL $$'); } 2>&1 | sed -E 's/^bash:/42sh:/; s/(line [0-9]+: )[0-9]+/\1PID/; s/^( +)[0-9]+/\1PID/'
-{ (true; sh -c 'kill -KILL $$'); } 2>&1 | sed -E 's/^bash:/42sh:/; s/(line [0-9]+: )[0-9]+/\1PID/; s/^( +)[0-9]+/\1PID/'
-{ (false || sh -c 'kill -KILL $$'; echo no); } 2>&1 | sed -E 's/^bash:/42sh:/; s/(line [0-9]+: )[0-9]+/\1PID/; s/^( +)[0-9]+/\1PID/'
-{ sh -c 'kill -KILL $$' & wait $!; echo $?; } 2>&1 | sed -E 's/^bash:/42sh:/; s/(line [0-9]+: )[0-9]+/\1PID/; s/^( +)[0-9]+/\1PID/'
+{ (sh -c 'kill -KILL $$'); } 2>&1 | sed -E 's/^bash:/42sh:/; s/(line [0-9]+: ) *[0-9]+/\1PID/; s/^ +[0-9]+/     PID/'
+{ (true; sh -c 'kill -KILL $$'); } 2>&1 | sed -E 's/^bash:/42sh:/; s/(line [0-9]+: ) *[0-9]+/\1PID/; s/^ +[0-9]+/     PID/'
+{ (false || sh -c 'kill -KILL $$'; echo no); } 2>&1 | sed -E 's/^bash:/42sh:/; s/(line [0-9]+: ) *[0-9]+/\1PID/; s/^ +[0-9]+/     PID/'
+{ sh -c 'kill -KILL $$' & wait $!; echo $?; } 2>&1 | sed -E 's/^bash:/42sh:/; s/(line [0-9]+: ) *[0-9]+/\1PID/; s/^ +[0-9]+/     PID/'
 { sh -c 'kill -TERM $$' & wait $!; echo $?; } 2>&1
 
 @ salida: time escribe en el stderr del shell
@@ -175,9 +175,9 @@ echo x |
 time cat
 
 @ salida: señales de tiempo real
-{ sh -c 'kill -s RTMIN $$'; echo $?; sh -c 'kill -s 40 $$'; echo $?; } 2>&1 | sed -E 's/^bash:/42sh:/; s/(line [0-9]+: )[0-9]+/\1PID/'
+{ sh -c 'kill -s RTMIN $$'; echo $?; sh -c 'kill -s 40 $$'; echo $?; } 2>&1 | sed -E 's/^bash:/42sh:/; s/(line [0-9]+: ) *[0-9]+/\1PID/'
 exec 3>&2 2>/dev/null; sh -c 'kill -s RTMIN $$'; exec 2>&3 3>&-; ./no-existe; echo $?
-{ sh -c 'kill -s RTMIN $$' 2> /dev/null; } 2>&1 | sed -E 's/^bash:/42sh:/; s/(line [0-9]+: )[0-9]+/\1PID/'
+{ sh -c 'kill -s RTMIN $$' 2> /dev/null; } 2>&1 | sed -E 's/^bash:/42sh:/; s/(line [0-9]+: ) *[0-9]+/\1PID/'
 
 @ salida: sin descriptores, un pipe que falla corta la orden con 129 y una sustitución queda vacía
 (ulimit -n 4; echo a | cat; echo no); echo sigue $?

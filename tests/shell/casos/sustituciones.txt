@@ -130,11 +130,14 @@ sleep 0.1 & jobs; wait
 cat <(true) > /dev/null; sleep 0.1 & jobs; wait
 
 @ salida: los descriptores se cierran al terminar la orden
-antes=$(ls /proc/$$/fd | wc -l)
+# Se cuentan en el propio shell, con un glob: un ls dentro de $(...) puede ver todavía el extremo
+# de escritura de su tubería, que el padre cierra justo después del fork
+antes=(/proc/$$/fd/*)
 echo <(true) <(true) > /dev/null
 f() { cat $1; }; f <(echo dentro)
 wait; sleep 0.2; true
-[ "$antes" = "$(ls /proc/$$/fd | wc -l)" ] && echo iguales
+despues=(/proc/$$/fd/*)
+[ "${#antes[@]}" = "${#despues[@]}" ] && echo iguales
 
 @ salida: $(( que no es aritmética dentro de ${x:-...}, de un patrón y de un heredoc
 echo ${x:-$((echo a) )} "${x:-$((echo a) ) b}"; x=abc; echo ${x#$((echo a) )}
