@@ -1,0 +1,141 @@
+Semillas del ejecutor para AFL++ (tests/fuzz/run.sh exec), además de los casos enteros de
+tests/shell/casos: lo que ha resultado frágil. Trampas DEBUG, ERR, RETURN y de señales que
+ejecutan jobs, wait, kill o disown; trabajos en segundo plano y pipelines con &; $(...) y
+<(...); y asignaciones delante de comandos con redirecciones. En el fuzzing no hay execve
+ni PATH: solo builtins. La caída de 365ff27 era trap "..." DEBUG con true | true &.
+
+@ sem-01
+trap "jobs; wait" DEBUG; true | true &
+wait; echo $?
+
+@ sem-02
+trap "jobs -l >/dev/null; disown -a" DEBUG; true | true & true | false &
+wait
+
+@ sem-03
+trap "kill %1 2>/dev/null; wait" DEBUG; { : ; } | : & : &
+jobs; wait %1; echo $?
+
+@ sem-04
+trap "wait -n; echo n=$?" DEBUG; : & : | : &
+wait
+
+@ sem-05
+trap "jobs" ERR; false & false | false & wait %1; false; wait -n; false
+
+@ sem-06
+trap "disown %1; jobs" ERR; set -E; f() { false | true & false; }; f; wait
+
+@ sem-07
+f() { trap "jobs; wait; kill \$! 2>/dev/null" RETURN; : & : | : & return 3; }; f; echo $?; f & wait
+
+@ sem-08
+set -T; trap "disown -h %%; jobs -p >/dev/null" RETURN; g() { : | : & }; g; g; wait; jobs
+
+@ sem-09
+trap "jobs; wait" USR1; : & kill -USR1 $$; : | : & kill -USR1 $$; wait; echo $?
+
+@ sem-10
+trap "kill %1 %2 2>/dev/null; disown -a" CHLD; : & : | : & : & wait; jobs; echo end
+
+@ sem-11
+trap "wait; echo chld" SIGCHLD; for i in 1 2 3; do : | : & done; wait; trap - CHLD
+
+@ sem-12
+trap "trap - DEBUG; true | true & wait \$!" DEBUG; echo a | { read x; echo $x; } &
+wait
+
+@ sem-13
+trap "echo \$(jobs) <(jobs)" DEBUG; true | true &
+x=$(true | true & wait); wait
+
+@ sem-14
+set -m; trap "jobs -l; kill -TERM %1 2>/dev/null" DEBUG; : & : | : &
+wait; echo $?
+
+@ sem-15
+set -m; trap "wait" EXIT; : | : & : & disown %2; jobs
+
+@ sem-16
+trap "jobs; trap" EXIT; trap "wait" DEBUG; (true | true &); { : & } ; wait
+
+@ sem-17
+for i in 1 2 3 4 5 6 7 8; do true | true & done; wait -n; jobs; disown -r; wait; jobs
+
+@ sem-18
+: & : & : & kill %1 %2; wait %1 %2 %3; echo $?; jobs; wait %3; echo $?
+
+@ sem-19
+{ : | : | : ; } & ( : & ) & wait; wait $!; echo $?; jobs -n; jobs -s; jobs -r
+
+@ sem-20
+x=$( : & : | : & jobs; wait ); echo "[$x]"; y=$(trap "jobs" DEBUG; : &); echo "$y"
+
+@ sem-21
+cat_() { read -r l; echo "$l"; }; cat_ < <(echo uno; : & wait) ; cat_ < <(trap "jobs" DEBUG; echo dos &)
+
+@ sem-22
+echo $(echo $(echo $( : & echo z ))) <(: & :) >(: | :) 2>/dev/null; wait
+
+@ sem-23
+while read -r l; do echo "$l"; done < <(for i in 1 2 3; do echo $i & done; wait); wait $!; echo $?
+
+@ sem-24
+exec 3< <(echo a; : &); read -r x <&3; exec 3<&-; echo $x; read y < <(trap "echo t" EXIT; :); echo $y
+
+@ sem-25
+x=a; x=b read y <<<$x; echo $x $y; x=$(echo c) y=$x : >/dev/null 2>&1; echo $x $y
+
+@ sem-26
+x=1 y=$((x+1)) z=$(echo $y) eval "echo \$x \$y \$z" 2>/dev/null >&2 <<<"$x"; echo ${x-u} ${y-u}
+
+@ sem-27
+IFS=, read a b <<<"1,2" 2>/dev/null; echo $a $b; old=$IFS; IFS=: ; IFS=$old; set -- a b; echo "$*"
+
+@ sem-28
+set -o posix; x=1 export y=2 >/dev/null; echo $x $y; a=(1 2) readonly r=3 2>/dev/null; declare -p a r
+
+@ sem-29
+x=$(echo uno >&2) : 2>/dev/null; f() { echo $x; }; x=2 f > >(read l; echo f:$l); wait
+
+@ sem-30
+trap "x=\$(jobs)" DEBUG; x=a y=$(: & echo b) : <<<$x 2>&1 >/dev/null; echo $y
+
+@ sem-31
+trap "echo err \$LINENO; jobs" ERR; x=$(false) 2>/dev/null; y=1 false </dev/null; false | false &
+wait
+
+@ sem-32
+trap "wait; jobs" DEBUG; f() { : & return; }; trap "kill \$! 2>/dev/null; disown" RETURN; f; f | f & wait
+
+@ sem-33
+trap "set -- \$(jobs -p)" DEBUG; true | true & true & disown -a; jobs; wait; echo $#
+
+@ sem-34
+trap "jobs %1 %+ %- %% 2>/dev/null" DEBUG; : & : & : & wait %+; wait %-; jobs
+
+@ sem-35
+trap "true | true &" DEBUG; true | true &
+true; wait
+
+@ sem-36
+trap "eval \"true | true &\"; wait" DEBUG; source /dev/null; eval ": | : &"; wait
+
+@ sem-37
+coproc { read l; echo "<$l>"; }; trap "jobs" DEBUG; echo hi >&${COPROC[1]}; read r <&${COPROC[0]}; echo $r; wait
+
+@ sem-38
+time { : | : & wait; } 2>/dev/null; trap "jobs" DEBUG; time true | true & wait
+
+@ sem-39
+ulimit -u 4 2>/dev/null; trap "jobs; wait" DEBUG; for i in 1 2 3 4 5 6; do true | true & done; wait; echo $?
+
+@ sem-40
+ulimit -n 12; exec 9< <(:); trap "jobs" DEBUG; true | true & x=$(true) 2>/dev/null; wait; exec 9<&-
+
+@ sem-41
+trap "wait %1; disown %1; kill %1" DEBUG; true | true & jobs; true | true & jobs %1 %2
+
+@ sem-42
+trap "jobs" DEBUG; trap "wait" RETURN; trap "disown -a" ERR; f() { true | true & false; return; }; f & f; wait
+

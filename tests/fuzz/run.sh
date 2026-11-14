@@ -19,7 +19,7 @@
 # no se suben. La primera vez se llenan con los casos de tests/parser/casos (el del parser,
 # cada uno en los modos del arnés y con extglob y alias activos o no), con las líneas de
 # tests/shell/casos (el de las expansiones, en cada contexto de expand.c) y con los casos
-# enteros de tests/shell/casos (el del ejecutor). Los fallos, cuelgues y fugas quedan en
+# enteros de tests/shell/casos y las semillas de tests/fuzz/semillas-exec.txt (el del ejecutor). Los fallos, cuelgues y fugas quedan en
 # tests/fuzz/fallos.
 #
 # El ejecutor: cada entrada es un script que 42sh-afl ejecuta en un proceso nuevo, sin
@@ -118,13 +118,14 @@
 		rm -f "$lines"
 	}
 
-	# Cada caso de tests/shell/casos entero, como un script
+	# Cada caso de tests/shell/casos entero, como un script, y las semillas de
+	# tests/fuzz/semillas-exec.txt, con el mismo formato
 	seed_exec() {
 		awk -v out="$CORPUS" '
 			/^@@/	{ body = 0; next }
 			/^@ /	{ count++; body = 1; next }
 			body	{ print > (out "/" count) }
-		' "$ROOT"/tests/shell/casos/*.txt
+		' "$ROOT"/tests/shell/casos/*.txt "$ROOT"/tests/fuzz/semillas-exec.txt
 	}
 
 #pragma endregion
