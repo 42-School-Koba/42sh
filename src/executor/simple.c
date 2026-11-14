@@ -90,7 +90,10 @@
 
 	// En el hijo: las redirecciones van antes que el aviso de un comando que no existe, como en
 	// bash, así que nope 2>/dev/null no escribe nada y nope > f crea f
-	static void run_child(const t_command *command, char **argv, const t_redir *redirs) {
+	// Las redirecciones ven las variables de antes de las asignaciones temporales, como en
+	// bash: el entorno del comando ya está en envp, y el hijo no vuelve a necesitarlas
+	static void run_child(t_command *command, char **argv, const t_redir *redirs) {
+		restore_temporary(&command->saved);
 		if (redirect_apply(redirs, NULL)) child_exit(1);
 		if (!command->path) {
 			error_print("%s: command not found", argv[0]);
@@ -200,7 +203,7 @@
 		if (!assigns) return (0);
 
 		int failed = 0;
-		if (special && shell.options.posix)	failed = assign_permanent(assigns);
+		if (special && shell.options.posix)	failed = assign_special(assigns, &command->saved);
 		else								failed = assign_temporary(assigns, &command->saved);
 
 		// Una expansión que falla nunca ejecuta el comando
@@ -233,6 +236,17 @@
 
 	#pragma region "In Shell"
 
+		// Las asignaciones temporales vuelven a como estaban; las de un builtin especial en modo
+		// POSIX se quedan en el shell
+		static void assignments_finish(t_command *command, int special) {
+			if (!special || !shell.options.posix) {
+				restore_temporary(&command->saved);
+				return;
+			}
+			saved_free(command->saved);
+			command->saved = NULL;
+		}
+
 		// Una función, un builtin o autocd se ejecutan en el shell: las redirecciones se deshacen
 		// al terminar, salvo con exec sin comando, que las deja
 		static int run_in_shell(t_command *command, const t_node *node, t_function *function, const t_builtin *builtin, int special) {
@@ -240,15 +254,22 @@
 			t_xtrace_hold	hold;
 			int				exit_code = 1;
 
+			// Como bash, las asignaciones se expanden antes que las redirecciones (sus
+			// sustituciones corren antes), pero las redirecciones ven los valores de antes de las
+			// temporales; las de un builtin especial en modo POSIX ya se quedan
 			xtrace_hold(&hold);
+			int failed = apply_assignments(command, node->simple.assigns, special, &exit_code);
+			temporary_hide(command->saved);
 			redirect_begin(&undo, REDIRECT_DEFAULT);
-			if (redirect_apply(node->redirs, &undo)) {
+			if (!failed && redirect_apply(node->redirs, &undo)) {
 				xtrace_release(&hold);
 				redirect_restore(&undo);
+				temporary_show(command->saved);
+				assignments_finish(command, special);
 				return (redirection_failed(special));
 			}
+			temporary_show(command->saved);
 
-			int failed = apply_assignments(command, node->simple.assigns, special, &exit_code);
 			if (!failed && builtin && declare_is_declaration(command->argv[0]))	xtrace_declaration(command->argc, command->argv);
 			else if (!failed)											xtrace_words(command->argc, command->argv);
 			xtrace_release(&hold);
@@ -258,7 +279,7 @@
 				else if (builtin)	exit_code = run_builtin(builtin, command->argc, command->argv, special);
 				else				exit_code = run_autocd(command->argv[0]);
 			}
-			restore_temporary(&command->saved);
+			assignments_finish(command, special);
 
 			if (shell.keep_redirections)	redirect_keep(&undo);
 			else							redirect_restore(&undo);
@@ -303,15 +324,17 @@
 			t_xtrace_hold hold;
 			xtrace_hold(&hold);
 			redirect_begin(&undo, REDIRECT_NULL_COMMAND);
-			int failed = 0;
+			// Como bash, primero las asignaciones y después las redirecciones, que ya ven los
+			// valores nuevos: una redirección que falla deja las variables asignadas
 			int substitutions = command_substitutions();
-			if (redirect_apply(node->redirs, &undo))	exit_code = 1;
-			else failed = assign_permanent(node->simple.assigns);
+			int failed = assign_permanent(node->simple.assigns);
+			int redirect_failed = (!failed && redirect_apply(node->redirs, &undo));
 			xtrace_release(&hold);
 
 			// Como bash, sin comando el código es el de la última sustitución de comandos
 			if (failed == ASSIGN_EXPANSION)						exit_code = expansion_status();
 			else if (failed)									exit_code = assignment_fatal();
+			else if (redirect_failed)							exit_code = 1;
 			else if (substitutions != command_substitutions())	exit_code = shell.exit_code;
 			redirect_restore(&undo);
 			return (exit_code);

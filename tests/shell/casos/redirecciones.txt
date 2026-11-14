@@ -130,3 +130,118 @@ cat <<-FIN
 	uno
 		dos
 	FIN
+
+@ salida: sin orden
+x=$(echo uno >&2) 2>/dev/null; echo "[$x]"
+
+@ salida: sin orden, modo posix
+set -o posix; x=$(echo uno >&2) 2>/dev/null; echo "[$x]"
+
+@ salida: con un builtin normal
+x=$(echo dos >&2) : 2>/dev/null
+
+@ salida: con un builtin normal, modo posix
+set -o posix; x=$(echo dos >&2) : 2>/dev/null
+
+@ salida: con un builtin especial
+x=$(echo tres >&2) export y 2>/dev/null
+
+@ salida: con un builtin especial, modo posix
+set -o posix; x=$(echo tres >&2) export y 2>/dev/null
+
+@ salida: con una función
+f() { :; }; x=$(echo cuatro >&2) f 2>/dev/null
+
+@ salida: con un externo
+x=$(echo cinco >&2) /bin/true 2>/dev/null
+
+@ salida: redirección que falla y asignación
+x=$(echo seis >&2) < /noexiste; echo "[$x] $?"
+
+@ salida: redirección que falla, builtin
+x=$(echo siete >&2) : < /noexiste; echo "$?"
+
+@ salida: la redirección ve la asignación
+x=fich.txt; x=otro.txt : > $x; ls fich.txt otro.txt 2>&1; rm -f fich.txt otro.txt
+
+@ salida: la asignación ve el resultado de la expansión de la redirección
+y=$(echo a) > $(echo b.txt); ls b.txt; rm -f b.txt; echo "[$y]"
+
+@ salida: orden de las sustituciones en la asignación y la redirección
+x=$(echo 1 >&2) : 2>$(echo 2 >&2; echo /dev/null)
+
+@ salida: exec con redirección
+x=$(echo ocho >&2) exec 2>/dev/null; echo fin
+
+@ salida: xtrace
+set -x; x=$(echo nueve) 2>/dev/null; set +x
+
+@ salida: varias asignaciones y redirecciones
+a=$(echo A >&2) b=$(echo B >&2) 2>/dev/null 3>/dev/null
+
+@ salida: encadenadas
+a=1 b=$a printenv b; a=1 b=$a sh -c 'echo $b' > /dev/null; x=0; x=1 y=$x : > $x.f; ls *.f; rm -f *.f
+
+@ salida: la misma dos veces y +=
+a=o; a=1 a=2 printenv a; echo $a; a=1 a=2 : > $a.g; ls *.g; rm -f *.g; s=ab; s+=cd printenv s; echo $s
+
+@ salida: PATH temporal para la búsqueda y la redirección con el de antes
+d=$(mktemp -d); printf '#!/bin/sh\necho propio\n' > $d/propio; chmod +x $d/propio; PATH=$d:$PATH propio > out.$PATH 2>&1; ls out.* | wc -l; rm -rf $d out.*
+
+@ salida: IFS temporal y read
+IFS=: read a b <<< "1:2"; echo "$a $b"; x=b IFS=: read -r l <<< "$x:y"; echo "[$l] [$IFS]" | od -c | head -1
+
+@ salida: un builtin especial en modo posix se queda con la asignación, y la redirección la ve
+set -o posix; x=a; x=b export z > $x.h; ls *.h; echo $x; rm -f *.h
+
+@ salida: set -x con asignaciones y redirecciones
+set -x; x=1 : 2>/dev/null; y=$(echo 2) > /dev/null; z=3 true 2>&1; set +x
+
+@ salida: un fallo de expansión en la asignación no aplica la redirección
+x=${noexiste?vacía} : > creado.txt; ls creado.txt 2>&1; echo fin
+
+@ salida: readonly delante de un builtin y de un externo
+readonly r=1; r=2 : > $r.i; echo $?; r=2 true > $r.j; echo $?; ls *.i *.j 2>&1; rm -f *.i *.j
+
+@ salida: las variables con atributos vuelven tal cual
+declare -i n=5; n=7+1 printenv n; n=2 : > $n.k; ls *.k; declare -p n; rm -f *.k
+
+@ salida: una función ve el valor temporal y su redirección el de antes
+f() { echo "en f: $v"; }; v=antes; v=durante f > $v.l; cat antes.l; echo $v; rm -f *.l
+
+@ salida: exec con asignación y redirección
+x=a; x=b exec 3> $x.m; ls *.m; exec 3>&-; rm -f *.m
+
+@ salida: sustituciones de las asignaciones y de las redirecciones, en orden
+# Una sola redirección con $(...): el hijo de otra detrás heredaría el descriptor, como en bash,
+# y valgrind lo contaría
+x=$(echo 1 >&2) y=$(echo 2 >&2) : 3>$(echo 3 >&2; echo /dev/null)
+
+@ salida: las redirecciones, también los heredocs, ven los valores de antes de las asignaciones temporales
+x=a
+x=b cat <<FIN
+externo: $x
+FIN
+x=b cat <<< "externo: $x"
+f() { cat; }
+x=b f <<FIN
+función: $x
+FIN
+x=b read -r l <<< "builtin: $x"; echo "$l"
+y=a; y=b > $y.2; ls *.2; rm -f *.2; echo "y=$y"
+
+@ salida script: delante de un builtin especial en modo posix, las asignaciones se quedan exportadas
+set -o posix
+x=1 :; declare -p x
+declare -i n=3; n=1+1 :; declare -p n
+declare -l l=A; l=BBB export q; declare -p l
+a=(1 2); a=9 :; declare -p a
+readonly r=1; (r=2 :; echo "no llega") ; echo "rc=$?"
+u=1 u=2 :; declare -p u
+s=ab; s+=cd :; declare -p s
+f() { echo "f:$w"; }; w=1 f; declare -p w 2>&1
+
+@ salida: IFS existe siempre con el valor por defecto
+declare -p IFS
+old=$IFS; IFS=,; IFS=$old; x="a b c"; set -- $x; echo $#
+printf '[%s]' "$IFS" | od -c | head -1

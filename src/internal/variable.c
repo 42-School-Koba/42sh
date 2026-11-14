@@ -1831,12 +1831,15 @@
 		}
 
 		// Lo que bash crea al arrancar si no viene en el entorno: PATH por defecto sin exportar,
-		// OLDPWD exportada y sin valor, y PWD y SHLVL
+		// OLDPWD exportada y sin valor, PWD, SHLVL e IFS
 		static void shell_defaults(t_env *env) {
 			default_pwd(env);
 			default_shlvl(env);
 			if (!variable_get(env, "PATH", 1))		variable_scalar_set(env, "PATH", "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin", 0, VAR_NONE, 0);
 			if (!variable_get(env, "OLDPWD", 1))	variable_scalar_set(env, "OLDPWD", NULL, 0, VAR_EXPORTED, 0);
+			// IFS existe siempre con el valor por defecto, como en bash: el del entorno no cuenta,
+			// pero sí que venga exportada. Sin ella, old=$IFS; IFS=,; IFS=$old la dejaba vacía
+			variable_scalar_set(env, "IFS", " \t\n", 0, VAR_NONE, 0);
 		}
 
 	#pragma endregion

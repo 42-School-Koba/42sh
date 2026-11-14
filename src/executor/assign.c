@@ -460,9 +460,11 @@
 
 #pragma region "Permanent"
 
+	static t_saved_var *saved_new(const char *name, const t_var *var);
+
 	#pragma region "Word"
 
-		static int assign_word(const t_word *word) {
+		static int assign_word(const t_word *word, int extra_flags) {
 			int compound = (word->flags & TOKEN_FLAG_ARRAY) != 0;
 			char *text = NULL;
 
@@ -471,8 +473,8 @@
 			if (!text) return (ASSIGN_EXPANSION);
 			xtrace_assignment((compound) ? word->text : text, compound);
 
-			int flags = 0;
-			if (shell.options.allexport) flags = VAR_EXPORTED;
+			int flags = extra_flags;
+			if (shell.options.allexport) flags |= VAR_EXPORTED;
 
 			// Una expresión de declare -i que falla es un error de expansión, como en bash
 			int failed = assign_text(text, NULL, flags, 0, compound);
@@ -489,8 +491,53 @@
 		// el shell. Se para en la primera que falla. Devuelve 1 si alguna ha fallado
 		int assign_permanent(const t_word *assigns) {
 			for (const t_word *word = assigns; word; word = word->next) {
-				int failed = assign_word(word);
+				int failed = assign_word(word, 0);
 				if (failed) return (failed);
+			}
+			return (0);
+		}
+
+		// Delante de un builtin especial en modo POSIX: se quedan en el shell, como siempre, y
+		// además exportadas, como en bash. saved_list guarda lo que había antes, porque las
+		// redirecciones del builtin lo ven a ellas (temporary_hide)
+		int assign_special(const t_word *assigns, t_saved_var **saved_list) {
+			for (const t_word *word = assigns; word; word = word->next) {
+				// El nombre, que va tal cual delante del =. No se queda en el heap mientras se expande
+				// el valor: un $(...) crea un hijo que saldría sin liberarlo
+				char			*name = ft_strdup(word->text);
+				t_assignment	assignment;
+				t_saved_var		*saved = NULL;
+				size_t			name_len = 0;
+
+				if (name && !assignment_parse(name, &assignment)) {
+					name_len = strlen(assignment.name);
+					if (!(word->flags & TOKEN_FLAG_ARRAY) && !assignment.subscript) {
+						t_var *var = variable_get(shell.env, assignment.name, 0);
+						if (!var || !(var->flags & (VAR_ARRAY | VAR_ASSOCIATIVE | VAR_REFERENCE))) saved = saved_new(assignment.name, var);
+					}
+				}
+				free(name);
+				if (saved) {
+					saved->next = *saved_list;
+					*saved_list = saved;
+				}
+
+				int failed = assign_word(word, VAR_EXPORTED);
+				if (failed) return (failed);
+
+				// También un array, que assign_text no exporta: bash da declare -ax
+				t_var *bound = NULL;
+				if (name_len) {
+					name = ft_strndup(word->text, name_len);
+					if (name) bound = variable_get(shell.env, name, 0);
+					free(name);
+				}
+				if (bound) bound->flags |= VAR_EXPORTED;
+				if (!saved) bound = NULL;
+				if (bound && bound->data.scalar) {
+					saved->temporary = ft_strdup(bound->data.scalar);
+					saved->temporary_flags = bound->flags;
+				}
 			}
 			return (0);
 		}
@@ -508,6 +555,7 @@
 				t_saved_var *next = saved->next;
 				free(saved->name);
 				free(saved->value);
+				free(saved->temporary);
 				free(saved);
 				saved = next;
 			}
@@ -570,6 +618,12 @@
 			if (var) var->flags &= ~(VAR_INTEGER | VAR_LOWER | VAR_UPPER | VAR_CAPITAL);
 			int failed = variable_scalar_set(shell.env, assignment.name, assignment.value, assignment.append, VAR_EXPORTED, 0);
 			if (failed) assignment_error(NULL, assignment.name, NULL);
+			// El valor que ha quedado, ya con +=, para volver a ponerlo tras las redirecciones
+			t_var *bound = variable_get(shell.env, assignment.name, 0);
+			if (!failed && bound && bound->data.scalar) {
+				saved->temporary = ft_strdup(bound->data.scalar);
+				saved->temporary_flags = bound->flags;
+			}
 			free(text);
 			return (failed);
 		}
@@ -594,34 +648,72 @@
 
 	#pragma endregion
 
+	#pragma region "Hide"
+
+		// Una variable vuelve a lo que tenía antes de su asignación temporal. Con take, el valor
+		// guardado pasa a la variable; si no, se copia, para poder poner otra vez el temporal
+		static void saved_restore(t_saved_var *saved, int take) {
+			t_var *var = variable_get(shell.env, saved->name, 0);
+
+			if (!saved->existed) {
+				if (var) {
+					var->flags &= ~VAR_READONLY;
+					variable_unset(shell.env, saved->name, 0);
+				}
+				return;
+			}
+
+			if (!var) {
+				variable_scalar_set(shell.env, saved->name, "", 0, 0, 0);
+				var = variable_get(shell.env, saved->name, 0);
+				if (!var) return;
+			}
+			if (var->flags & (VAR_ARRAY | VAR_ASSOCIATIVE)) return;
+
+			char *value = saved->value;
+			if (!take && value) value = ft_strdup(value);
+			free(var->data.scalar);
+			var->data.scalar = value;
+			var->flags = saved->flags;
+			if (take) saved->value = NULL;
+			if (var->data.scalar) specials_set(shell.env, saved->name, var->data.scalar);
+		}
+
+		// Las redirecciones de un comando ven las variables de antes de sus asignaciones
+		// temporales, como en bash (expanding_redir): x=b cmd > $x escribe en el $x de antes.
+		// La lista va de la última asignación a la primera, así con a=1 a=2 queda el original
+		void temporary_hide(t_saved_var *saved_list) {
+			for (t_saved_var *saved = saved_list; saved; saved = saved->next) saved_restore(saved, 0);
+		}
+
+		// Después de las redirecciones, otra vez los valores de las asignaciones, con sus
+		// atributos, de la primera a la última
+		void temporary_show(t_saved_var *saved_list) {
+			if (!saved_list) return;
+			temporary_show(saved_list->next);
+			if (!saved_list->temporary) return;
+
+			t_var *var = variable_get(shell.env, saved_list->name, 0);
+			if (!var) {
+				variable_scalar_set(shell.env, saved_list->name, "", 0, 0, 0);
+				var = variable_get(shell.env, saved_list->name, 0);
+				if (!var) return;
+			}
+			char *value = ft_strdup(saved_list->temporary);
+			if (!value) return;
+			free(var->data.scalar);
+			var->data.scalar = value;
+			var->flags = saved_list->temporary_flags;
+			specials_set(shell.env, saved_list->name, var->data.scalar);
+		}
+
+	#pragma endregion
+
 	#pragma region "Restore"
 
 		// En orden inverso, así con a=1 a=2 la última restauración deja el valor original
 		void restore_temporary(t_saved_var **saved_list) {
-			for (t_saved_var *saved = *saved_list; saved; saved = saved->next) {
-				t_var *var = variable_get(shell.env, saved->name, 0);
-
-				if (!saved->existed) {
-					if (var) {
-						var->flags &= ~VAR_READONLY;
-						variable_unset(shell.env, saved->name, 0);
-					}
-					continue;
-				}
-
-				if (!var) {
-					variable_scalar_set(shell.env, saved->name, "", 0, 0, 0);
-					var = variable_get(shell.env, saved->name, 0);
-					if (!var) continue;
-				}
-				if (var->flags & (VAR_ARRAY | VAR_ASSOCIATIVE)) continue;
-
-				free(var->data.scalar);
-				var->data.scalar = saved->value;
-				var->flags = saved->flags;
-				saved->value = NULL;
-				if (var->data.scalar) specials_set(shell.env, saved->name, var->data.scalar);
-			}
+			for (t_saved_var *saved = *saved_list; saved; saved = saved->next) saved_restore(saved, 1);
 
 			saved_free(*saved_list);
 			*saved_list = NULL;
