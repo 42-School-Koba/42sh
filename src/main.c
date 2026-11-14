@@ -5,6 +5,7 @@
 	#include "executor/jobs.h"
 	#include "terminal/readinput/history.h"
 	#include "internal/shell.h"
+	#include "internal/sandbox.h"
 	#include "utils/utils.h"
 
 	#include <locale.h>
@@ -28,6 +29,8 @@
 	int main(int argc, const char **argv, const char **envp) {
 		// La base de la pila, para la guarda de anidamiento de las funciones, eval y .
 		shell.stack_base = __builtin_frame_address(0);
+		// En el fuzzing del ejecutor, cada entrada empieza aquí en un proceso nuevo
+		sandbox_initialize();
 		// Los anchos de los caracteres del editor salen de wcwidth, que depende del locale
 		setlocale(LC_ALL, "");
 		initialize(argv, envp);

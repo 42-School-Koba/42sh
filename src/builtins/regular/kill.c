@@ -7,6 +7,7 @@
 	#include "internal/shell.h"
 	#include "utils/utils.h"
 	#include "executor/executor.h"
+	#include "internal/sandbox.h"
 
 	#include <errno.h>
 	#include <signal.h>
@@ -172,6 +173,10 @@
 			t_job	*job = job_find(spec, "kill", &ambiguous);
 
 			if (!job) return (job_spec_error("kill", spec, ambiguous));
+			if (!sandbox_kill_allowed(job_last_pid(job), sig)) {
+				error_print("kill: %s: %s", spec, strerror(errno));
+				return (1);
+			}
 
 			job_kill(job, sig);
 			if (job_is_stopped(job) && (sig == SIGTERM || sig == SIGHUP)) job_kill(job, SIGCONT);
@@ -193,7 +198,7 @@
 			}
 
 			long pid = atol(arg);
-			if (kill((pid_t)pid, sig)) {
+			if (!sandbox_kill_allowed((pid_t)pid, sig) || kill((pid_t)pid, sig)) {
 				error_print("kill: (%ld) - %s", pid, strerror(errno));
 				return (1);
 			}

@@ -5,6 +5,7 @@
 	#include "terminal/terminal.h"
 	#include "internal/shell.h"
 	#include "internal/trap.h"
+	#include "internal/sandbox.h"
 	#include "utils/utils.h"
 
 	#include <errno.h>
@@ -333,6 +334,7 @@
 
 	// Un cambio de estado que ha devuelto waitpid. Uno que no es de la tabla se ignora
 	static void process_update(pid_t pid, int status) {
+		sandbox_child_status(pid, status);
 		for (t_job *job = g_jobs; job; job = job->next) {
 			for (t_process *process = job->processes; process; process = process->next) {
 				if (process->pid != pid) continue;

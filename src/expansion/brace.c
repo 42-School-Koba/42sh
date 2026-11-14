@@ -25,9 +25,9 @@
 
 #pragma region "Variables"
 
-	// Resultados de una palabra. En el fuzzing (SH42_FUZZ), menos: con ASan, llegar a dos
-	// millones de palabras largas tarda más que el plazo de libFuzzer y cuenta como cuelgue
-	#ifdef SH42_FUZZ
+	// Resultados de una palabra. En el fuzzing (SH42_FUZZ y SH42_SANDBOX), menos: con ASan,
+	// llegar a dos millones de palabras largas tarda más que el plazo y cuenta como cuelgue
+	#if defined(SH42_FUZZ) || defined(SH42_SANDBOX)
 		#define BRACE_MAX	2000
 	#else
 		#define BRACE_MAX	2000000

@@ -19,6 +19,8 @@
 tests/parser/fallos/
 tests/fuzz/corpus/
 tests/fuzz/corpus-expand/
+tests/fuzz/corpus-exec/
+tests/fuzz/afl/
 tests/fuzz/fallos/
 tests/editor/fallos/
 tests/valgrind/fallos/

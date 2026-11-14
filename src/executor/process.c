@@ -3,6 +3,7 @@
 	#include "executor/executor.h"
 	#include "terminal/terminal.h"
 	#include "internal/shell.h"
+	#include "internal/sandbox.h"
 	#include "utils/utils.h"
 
 	#include <errno.h>
@@ -44,12 +45,16 @@
 		fflush(stdout);
 		fflush(stderr);
 
-		pid_t pid = fork();
+		pid_t pid = -1;
+		if (sandbox_fork_allowed()) pid = fork();
 		if (pid < 0) {
 			error_print("fork: %s", strerror(errno));
 			return (-1);
 		}
-		if (pid == 0) shell.is_child = 1;
+		if (pid == 0) {
+			shell.is_child = 1;
+			sandbox_child();
+		}
 		return (pid);
 	}
 
@@ -264,7 +269,13 @@
 		// Sustituye el proceso por el fichero. Si no puede, avisa y devuelve el código de bash,
 		// con errno el error de execve. Lo usan el hijo de un comando externo y exec
 		int exec_replace(const char *path, char **argv, char **envp) {
-			execve(path, argv, envp);
+			#ifdef SH42_SANDBOX
+				// En el fuzzing del ejecutor no se ejecuta ningún fichero
+				(void)argv; (void)envp;
+				errno = EACCES;
+			#else
+				execve(path, argv, envp);
+			#endif
 
 			int error = errno;
 			if (error == ENOEXEC) {

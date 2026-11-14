@@ -55,6 +55,7 @@ SRCS	=	main.c											\
 			internal/error.c								\
 			internal/hash.c									\
 			internal/options.c								\
+			internal/sandbox.c								\
 			internal/positional.c							\
 			internal/shell.c								\
 			internal/startup.c							\
@@ -325,7 +326,7 @@ fclean:
 	@printf "\r%50s\r\t$(CYAN)Deleted     $(GREEN)✓ $(YELLOW)$(NAME)$(NC)\n"
 	@find $(BLD_DIR) -type d -empty -delete >/dev/null 2>&1 || true
 	@find  -type d -empty -delete >/dev/null 2>&1 || true
-	@rm -rf $(ASAN_BLD_DIR) $(ASAN_NAME) $(FUZZ_BLD_DIR) $(FUZZ_NAME) $(FUZZ_EXPAND_NAME)
+	@rm -rf $(ASAN_BLD_DIR) $(ASAN_NAME) $(FUZZ_BLD_DIR) $(FUZZ_NAME) $(FUZZ_EXPAND_NAME) $(AFL_BLD_DIR) $(AFL_NAME)
 
 	@$(MAKE) -s _progress; printf "\n"
 	@$(MAKE) -s _show_cursor
@@ -363,6 +364,17 @@ fuzz:
 	@$(CC) $(subst fuzzer-no-link,fuzzer,$(FUZZ_FLAGS)) $(INC_DIR) tests/fuzz/parser.c $(FUZZ_OBJS) -o $(FUZZ_NAME)
 	@$(CC) $(subst fuzzer-no-link,fuzzer,$(FUZZ_FLAGS)) $(INC_DIR) tests/fuzz/expand.c $(FUZZ_OBJS) -o $(FUZZ_EXPAND_NAME)
 	@printf "\r%50s\r\t$(CYAN)Compiled    $(GREEN)✓ $(YELLOW)$(FUZZ_NAME) $(FUZZ_EXPAND_NAME)$(NC)\n"
+
+# Fuzzing del ejecutor con AFL++, ASan y UBSan: el shell entero, con un proceso nuevo por
+# entrada. Con SH42_SANDBOX no hay execve, y fork, kill y ulimit están acotados
+# (src/internal/sandbox.c). Se lanza con tests/fuzz/run.sh exec
+
+AFL_NAME			= 42sh-afl
+AFL_BLD_DIR			= build/afl/
+AFL_FLAGS			= -Wall -Wextra -Werror -g -O1 -DSH42_SANDBOX -fsanitize=address,undefined -fno-omit-frame-pointer
+
+afl:
+	@AFL_QUIET=1 $(MAKE) -s NAME=$(AFL_NAME) BLD_DIR=$(AFL_BLD_DIR) FLAGS="$(AFL_FLAGS)" CC=afl-clang-fast
 
 # ─────────── #
 # ── TESTS ── #
@@ -435,7 +447,7 @@ _delete_objects:
 
 wipe:
 	@rm -rf $(BLD_DIR)
-	@rm -rf $(NAME) $(ASAN_NAME) $(FUZZ_NAME) $(FUZZ_EXPAND_NAME)
+	@rm -rf $(NAME) $(ASAN_NAME) $(FUZZ_NAME) $(FUZZ_EXPAND_NAME) $(AFL_NAME)
 
 # ─────────────────── #
 # ── PROGRESS LINE ── #
@@ -449,4 +461,4 @@ _progress:
 # ── PHONY ── #
 # ─────────── #
 
-.PHONY: all clean fclean re wipe asan fuzz test test_asan test_editor test_jobs test_valgrind _show_title _title _hide_cursor _show_cursor _delete_objects _progress
+.PHONY: all clean fclean re wipe asan fuzz afl test test_asan test_editor test_jobs test_valgrind _show_title _title _hide_cursor _show_cursor _delete_objects _progress
