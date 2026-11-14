@@ -92,6 +92,13 @@
 			return;
 		}
 
+		// La trampa DEBUG de un comando simple va en el shell, antes del fork, como en bash: el
+		// hijo lo ejecuta en su sitio, sin volver a pasar por ella
+		if (node->type == NODE_SIMPLE) {
+			bash_command_set(node_text(node));
+			trap_run_debug();
+		}
+
 		int		job_control = job_control_active();
 		t_job	*job = job_start(0);
 		if (!job) {

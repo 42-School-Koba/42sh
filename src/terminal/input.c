@@ -60,6 +60,9 @@
 		static char *read_string_line(void *context) {
 			t_string_source *source = context;
 			if (!source->string[source->offset]) return (NULL);
+			// Antes de cada línea se avisa de los trabajos, como shell_getc de bash. En modo
+			// interactivo, solo antes del prompt
+			if (shell.mode != MD_INTERACTIVE) jobs_notify_point();
 
 			const char	*start = source->string + source->offset;
 			const char	*newline = strchr(start, '\n');
@@ -85,6 +88,10 @@
 		static char *read_file_line(void *context) {
 			t_file_source	*source = context;
 			t_text			line = {0};
+
+			// Antes de cada línea se avisa de los trabajos, como shell_getc de bash. En modo
+			// interactivo, solo antes del prompt
+			if (shell.mode != MD_INTERACTIVE) jobs_notify_point();
 
 			while (1) {
 				if (source->start == source->end) {

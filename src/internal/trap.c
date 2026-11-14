@@ -4,6 +4,7 @@
 	#include "internal/cleanup.h"
 	#include "internal/shell.h"
 	#include "executor/function.h"
+	#include "executor/jobs.h"
 	#include "terminal/terminal.h"
 	#include "terminal/input.h"
 	#include "utils/utils.h"
@@ -217,8 +218,12 @@
 		if (!g_active[TRAP_ERR]) run_trap(TRAP_ERR);
 	}
 
+	// Detrás de la trampa DEBUG se avisa de los trabajos, como bash
 	void trap_run_debug(void) {
-		if (!g_active[TRAP_DEBUG]) run_trap(TRAP_DEBUG);
+		if (g_active[TRAP_DEBUG]) return;
+		int has_trap = (g_traps[TRAP_DEBUG] && *g_traps[TRAP_DEBUG]);
+		run_trap(TRAP_DEBUG);
+		if (has_trap) jobs_notify_point();
 	}
 
 	// Un return en la trampa RETURN la termina, y no a quien vuelve: bash la dispararía otra vez

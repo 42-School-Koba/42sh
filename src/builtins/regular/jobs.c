@@ -145,7 +145,7 @@
 
 			while (job) {
 				t_job *next = job->next;
-				if (!job->foreground && job->notified && job_is_done(job)) {
+				if (!job->foreground && !job->launching && job->notified && job_is_done(job)) {
 					for (t_process *process = job->processes; process; process = process->next)
 						saved_status_add(process->pid, process->status);
 					job_delete(job);
@@ -189,7 +189,7 @@
 		int exit_code = 0;
 		if (!result->argc) {
 			for (t_job *job = jobs_list(); job; job = job->next) {
-				if (!job->foreground && !job->internal) list_job(job, format, running, stopped, changed);
+				if (!job->foreground && !job->internal && !job->launching) list_job(job, format, running, stopped, changed);
 			}
 		}
 		for (int i = 0; i < result->argc; ++i) {

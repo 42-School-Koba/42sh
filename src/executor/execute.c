@@ -43,12 +43,12 @@
 
 #pragma region "Checkpoint"
 
-	// Entre orden y orden: se recogen los hijos que han cambiado, se avisa de los trabajos en
-	// segundo plano (en modo interactivo, antes del prompt) y se atienden las señales. Un
-	// SIGINT corta la línea en modo interactivo y termina un shell no interactivo, como bash
+	// Entre orden y orden: se recogen los hijos que han cambiado y se atienden las señales. Los
+	// avisos de los trabajos van antes del prompt en modo interactivo, y si no en los puntos de
+	// bash (jobs_notify_point). Un SIGINT corta la línea en modo interactivo y termina un shell
+	// no interactivo, como bash
 	void executor_checkpoint(void) {
 		jobs_reap();
-		if (shell.mode != MD_INTERACTIVE) jobs_notify();
 		if (terminal.pending_hangup) shell_hangup();
 
 		if (terminal.pending_interrupt) {

@@ -24,6 +24,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import time
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 sys.path.insert(0, os.path.join(ROOT, "tests", "editor"))
@@ -200,6 +201,12 @@ def test_sighup_al_shell(home):
 	term.action("sleep 4249\r", quiet=0.6)
 	term.action("\x1a", quiet=0.6)
 	term.kill(signal.SIGHUP, quiet=0.8)
+	# Con la máquina cargada, el shell puede tardar en guardar el historial, mandar SIGHUP a los
+	# trabajos y morir, y los trabajos en morir: se espera hasta un plazo en vez de mirar una vez
+	deadline = time.monotonic() + 5.0 * SLOW
+	while time.monotonic() < deadline and (term.poll() is None or leftover_processes(home)):
+		term.pump(quiet=0.05, limit=0.1)
+		if term.exited: time.sleep(0.05)
 	status = term.poll()
 	ok = status == -signal.SIGHUP and not leftover_processes(home)
 	return finish(term, ok, "" if ok else f"estado={status} quedan={leftover_processes(home)}")
@@ -272,6 +279,23 @@ def test_fg_devuelve_los_modos_del_shell(home):
 	term.action("\x03", quiet=0.6)
 	ok = isig and alive_and_responds(term)
 	return finish(term, ok, "" if ok else f"isig={isig}; pantalla: {screen(term)}")
+
+
+def test_avisos_en_los_puntos_de_bash(home):
+	"""Como bash, el fin de un trabajo en segundo plano se avisa al acabar el trabajo en primer
+	plano siguiente, no solo antes del prompt, y wait lo avisa con sus redirecciones."""
+	term = start(home)
+	term.action("true &\r", quiet=0.5)
+	term.action("sleep 0.5; echo despues\r", quiet=1.0)
+	rows = screen(term)
+	done = [i for i, row in enumerate(rows) if re.search(r"Done +true", row)]
+	after = [i for i, row in enumerate(rows) if row == "despues"]
+	before = bool(done and after and done[0] < after[0])
+	term.action("sleep 4250 &\r", quiet=0.5)
+	term.action("kill -9 %1; wait %1 2>/dev/null; echo callado\r", quiet=1.0)
+	silent = "callado" in screen(term) and not has_line(term, r"Killed +sleep 4250")
+	ok = before and silent and alive_and_responds(term)
+	return finish(term, ok, "" if ok else f"antes={before} callado={silent}; pantalla: {screen(term)}")
 
 
 def test_kill_de_un_detenido(home):

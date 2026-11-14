@@ -128,7 +128,7 @@
 			t_job *job = jobs_list();
 			while (job) {
 				t_job *next = job->next;
-				if (!job->foreground && !job->internal && (!running || job_is_running(job))) disown_job(job, keep);
+				if (!job->foreground && !job->internal && !job->launching && (!running || job_is_running(job))) disown_job(job, keep);
 				job = next;
 			}
 			return (free_options(result), 0);

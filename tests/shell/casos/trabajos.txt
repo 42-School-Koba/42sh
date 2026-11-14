@@ -28,7 +28,7 @@ sleep 1 | cat &
 sleep 1 &
 kill -STOP %2
 sleep 0.1
-jobs -l | sed -E 's/[0-9]{3,}/PID/g'
+jobs -l | sed -E 's/ +[0-9]{3,}/ PID/g'
 jobs -p | wc -l
 jobs -r
 jobs -s
@@ -106,7 +106,7 @@ wait
 sh -c 'kill -KILL $$' &
 wait
 echo fin
-} 2>&1 | sed -E 's/^bash:/42sh:/; s/(line [0-9]+: )[0-9]+/\1PID/'
+} 2>&1 | sed -E 's/^bash:/42sh:/; s/(line [0-9]+: ) *[0-9]+/\1PID/'
 
 @ salida: sin set -m no se avisa de los que terminan
 true &
@@ -228,10 +228,11 @@ true &
 jobs %3 | sed 's/Running/Done/'
 
 @ salida stdin: por la entrada estándar, igual que en un script
+# La marca + de uno que ya ha terminado depende de cuándo lo recoge bash: no cuenta
 true &
 sleep 0.5
 echo antes
-jobs
+jobs | sed -E 's/^(\[[0-9]+\])[+ -]/\1 /'
 
 @ salida script: en un script con set -m, los detenidos no se avisan hasta jobs
 exec 2>errores
@@ -244,7 +245,8 @@ jobs
 kill -9 %1
 sleep 0.5
 jobs
-sed -E 's/[0-9]{3,}/PID/' errores
+# La línea del aviso depende de cuándo se recoge: al leer la línea siguiente o detrás de sleep
+sed -E 's/line [0-9]+: +[0-9]+/line N: PID/' errores
 rm errores
 
 @ salida script: en un script, lo que mata una señal sí se avisa
@@ -256,7 +258,7 @@ sleep 0.5
 echo antes
 jobs
 # La línea del aviso depende de cuándo muere: detrás de kill o de sleep
-sed -E 's/line [0-9]+: [0-9]+/line N: PID/' errores
+sed -E 's/line [0-9]+: +[0-9]+/line N: PID/' errores
 rm errores
 
 @ salida script: en un script, lo que recoge wait se olvida sin avisar
@@ -298,5 +300,48 @@ jobs
 for i in 1 2 3 4 5; do true & done
 sleep 0.5
 true &
-jobs %6 | sed 's/Running/Done/'
+# Que existe el 6, sin listarlo en este shell: si no, quedaría avisado y se olvidaría
+jobs %6 | wc -l
 jobs | wc -l
+
+@ salida: aviso detrás de un trabajo en primer plano, antes de la orden siguiente
+set -m; true & sleep .3 && echo a
+
+@ salida: lo mismo en la condición de un if
+set -m; true & if sleep .3; then echo a; fi
+
+@ salida: lo mismo en un while
+set -m; true & n=0; while sleep .3 && [ $n -lt 1 ]; do n=1; echo a; done
+
+@ salida: $(...) avisa antes de su fork, como bash (vuelve a analizar el texto), y `...` no
+# true termina antes, durante read (un builtin, que no avisa)
+set -m; true & read -t 0.3 x < /dev/zero; x=`:`; echo a; x=$(:); echo b
+set -m; true & read -t 0.3 x < /dev/zero; x=`:`; echo c; cat <(:); echo d
+
+@ salida: el aviso de detrás de un grupo va con sus redirecciones
+set -m; true & { sleep .3; } 2>/dev/null; echo a
+
+@ salida: kill y wait con 2>/dev/null no avisan de Killed: entre los dos no hay ningún punto de aviso
+sleep 5 & kill -9 $!; wait $! 2>/dev/null; echo $?
+sleep 5 & kill -9 $!; true; echo; wait $! 2>/dev/null; echo $?
+
+@ salida: un builtin no es un punto de aviso
+set -m; true & sleep .3; echo a; echo b
+
+@ salida: una línea nueva sí lo es
+set -m; true &
+read -t .3 x < /dev/zero
+echo a
+
+@ salida: detrás de la trampa DEBUG
+set -m; trap 'echo debug' DEBUG; true & read -t 0.5 x < /dev/zero; echo a
+
+@ salida: wait avisa dentro, con sus redirecciones
+set -m; sleep .1 & wait 2>/dev/null; echo a
+
+@ salida: en una función
+f() { sleep .3; echo f; }; set -m; true & f
+
+@ salida: en un eval
+set -m; true & eval 'sleep .3
+echo a'

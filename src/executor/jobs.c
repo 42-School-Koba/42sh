@@ -127,7 +127,7 @@
 		t_job *found = NULL;
 
 		for (t_job *job = g_jobs; job; job = job->next) {
-			if (job == except || job->foreground || job->internal) continue;
+			if (job == except || job->foreground || job->internal || job->launching) continue;
 			if (job_is_done(job) && job != g_starting) continue;
 			if (stopped_only && !job_is_stopped(job)) continue;
 			found = job;
@@ -239,6 +239,10 @@
 			job->number = number + 1;
 			job->foreground = foreground;
 			job->notified = 1;
+			// Hasta job_background, uno en segundo plano está a medio lanzar: como the_pipeline en
+			// bash, no es un trabajo para jobs, wait, %n ni los avisos. Una trampa DEBUG entre sus
+			// procesos podría si no olvidarlo con el primero ya terminado y dejarlo liberado
+			job->launching = !foreground;
 			if (shell.dirs.cwd) job->wd = ft_strdup(shell.dirs.cwd);
 			*link = job;
 			return (job);
@@ -534,7 +538,7 @@
 	// solo los olvida
 	void jobs_notify_signaled(void) {
 		for (t_job *job = g_jobs; job; job = job->next) {
-			if (job->foreground || job->internal || job->notified || job->inherited || !job_is_done(job)) continue;
+			if (job->foreground || job->internal || job->launching || job->notified || job->inherited || !job_is_done(job)) continue;
 			if (signaled_report(job)) job->notified = 1;
 		}
 	}
@@ -543,7 +547,7 @@
 	int jobs_need_notify(void) {
 		jobs_reap();
 		for (t_job *job = g_jobs; job; job = job->next) {
-			if (job->foreground || job->internal || job->notified || job->inherited || job_is_running(job)) continue;
+			if (job->foreground || job->internal || job->launching || job->notified || job->inherited || job_is_running(job)) continue;
 			if (job_control_active() || job_is_done(job)) return (1);
 		}
 		return (0);
@@ -561,6 +565,15 @@
 		return (!deciding || !WIFSIGNALED(deciding->status));
 	}
 
+	// Los puntos en los que bash avisa: al acabar de esperar un trabajo en primer plano
+	// (wait_for), en wait y detrás de la trampa DEBUG, y al leer una línea nueva (shell_getc),
+	// que en modo interactivo es antes del prompt. No detrás de cada orden: kill -9 $!; wait $!
+	// 2>/dev/null no avisa hasta wait, con su redirección
+	void jobs_notify_point(void) {
+		jobs_reap();
+		jobs_notify();
+	}
+
 	// Lo que recoge wait en un script se olvida sin avisar, como bash: jobs ya no lo lista. Los
 	// que ha matado una señal se avisan en wait (jobs_notify_signaled)
 	void job_collected(t_job *job) {
@@ -576,7 +589,7 @@
 			if (job->internal) job->notified = 1;
 			// Uno que ya se queda en la tabla no se vuelve a mirar hasta que cambie: un script con
 			// miles de & no repasa todos los terminados detrás de cada orden
-			if (job->kept || job->foreground || job->notified || job->inherited || job_is_running(job)) continue;
+			if (job->kept || job->launching || job->foreground || job->notified || job->inherited || job_is_running(job)) continue;
 			if (kept_for_jobs(job)) {
 				job->kept = 1;
 				continue;
@@ -596,7 +609,7 @@
 		t_job *job = g_jobs;
 		while (job) {
 			t_job *next = job->next;
-			if (!job->foreground && !job->inherited && job->notified && job_is_done(job)) job_forget(job);
+			if (!job->foreground && !job->inherited && !job->launching && job->notified && job_is_done(job)) job_forget(job);
 			job = next;
 		}
 	}
@@ -681,7 +694,10 @@
 		job_interrupted(deciding);
 
 		int exit_code = job_exit_code(job);
+		int internal = job->internal;
 		job_delete(job);
+		// Como el final de wait_for de bash: un trabajo, no una sustitución
+		if (!internal) jobs_notify_point();
 		return (exit_code);
 	}
 
@@ -697,6 +713,7 @@
 	// & : $! es el último proceso. En modo interactivo se escribe [n] PID, como bash. Para jobs -n
 	// cuenta como cambiado hasta que se lista
 	void job_background(t_job *job) {
+		job->launching = 0;
 		job->foreground = 0;
 		job->notified = 0;
 		shell.last_background = job_last_pid(job);
@@ -847,16 +864,21 @@
 
 	// Como get_job_spec de bash: con o sin %, %%, %+, %-, un número o un texto. Los trabajos
 	// en primer plano no cuentan. ambiguous queda a 1 si varios trabajos encajan
+	static t_job *job_found(t_job *job) {
+		if (job && job->launching) return (NULL);
+		return (job);
+	}
+
 	t_job *job_find(const char *spec, const char *builtin, int *ambiguous) {
 		(void) builtin;
 		*ambiguous = 0;
-		if (!spec) return (g_current);
+		if (!spec) return (job_found(g_current));
 		if (*spec == '%') spec++;
 
-		if (!*spec || !strcmp(spec, "%") || !strcmp(spec, "+")) return (g_current);
+		if (!*spec || !strcmp(spec, "%") || !strcmp(spec, "+")) return (job_found(g_current));
 		// Sin anterior, %- es el actual, como en bash
-		if (!strcmp(spec, "-") && g_previous) return (g_previous);
-		if (!strcmp(spec, "-")) return (g_current);
+		if (!strcmp(spec, "-") && g_previous) return (job_found(g_previous));
+		if (!strcmp(spec, "-")) return (job_found(g_current));
 
 		int digits = 1;
 		for (const char *c = spec; *c; ++c) digits &= (*c >= '0' && *c <= '9');
@@ -865,11 +887,11 @@
 			if (number <= 0 || number > 1000000) return (NULL);
 			t_job *job = job_by_number((int)number);
 			if (job && job->foreground) return (NULL);
-			return (job);
+			return (job_found(job));
 		}
 
-		if (*spec == '?') return (find_by_text(spec + 1, 1, ambiguous));
-		return (find_by_text(spec, 0, ambiguous));
+		if (*spec == '?') return (job_found(find_by_text(spec + 1, 1, ambiguous)));
+		return (job_found(find_by_text(spec, 0, ambiguous)));
 	}
 
 #pragma endregion

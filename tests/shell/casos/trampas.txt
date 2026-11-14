@@ -124,6 +124,22 @@ echo 'echo $?' > g.sh
 false
 . ./g.sh
 
+@ salida: DEBUG antes de un comando simple en segundo plano, en el shell
+trap 'echo "debug $BASH_COMMAND"' DEBUG
+true & wait
+x=1 & wait
+# Los hijos no escriben: su salida y la de la trampa en el padre irían en cualquier orden
+{ : grupo; } & wait
+f() { : f; }; f & wait
+true | true & wait
+
+@ salida: un pipeline en segundo plano a medio lanzar no es un trabajo para la trampa DEBUG
+# Los trabajos duran lo bastante para seguir en marcha cuando la trampa corre antes de wait
+trap 'jobs; disown -a; wait; jobs %1' DEBUG; true | sleep .3 & wait; echo fin
+trap 'kill %1 %+ %-' DEBUG; true | sleep .3 & wait; echo $?
+trap - DEBUG
+set -m; trap 'jobs' DEBUG; true | sleep .3 & wait
+
 @ salida script: BASH_COMMAND en las trampas DEBUG y ERR
 trap 'echo "[$BASH_COMMAND]"' DEBUG
 x=1

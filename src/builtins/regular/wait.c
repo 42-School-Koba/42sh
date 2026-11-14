@@ -287,7 +287,7 @@
 			// se ha avisado (en un script, los que se quedan en la tabla hasta jobs). Se avisa si
 			// lo ha matado una señal y se olvida, guardando su estado para un wait PID
 			for (t_job *job = jobs_list(); job; job = job->next) {
-				if (job->foreground || job->inherited || job->internal || job->notified) continue;
+				if (job->foreground || job->inherited || job->internal || job->launching || job->notified) continue;
 				if ((argc && !job->pending) || !job_is_done(job)) continue;
 
 				int code = job_exit_code(job);
@@ -299,7 +299,7 @@
 				return (code);
 			}
 			for (t_job *job = jobs_list(); job; job = job->next) {
-				if (!argc && !job->foreground && !job->inherited) job->pending = 1;
+				if (!argc && !job->foreground && !job->inherited && !job->launching) job->pending = 1;
 				if (!job_is_running(job)) job->pending = 0;
 				pending += job->pending;
 			}
@@ -321,7 +321,7 @@
 		// wait sin argumentos: todos los que estén en marcha, y después se olvidan sus estados
 		static int wait_all(void) {
 			for (t_job *job = jobs_list(); job; job = job->next) {
-				if (job->foreground || job->inherited) continue;
+				if (job->foreground || job->inherited || job->launching) continue;
 				// Uno detenido no terminaría nunca: se avisa y no se espera, como bash
 				if (job_is_stopped(job) && job->processes)
 					error_print("wait: warning: job %d[%ld] stopped", job->number, (long)job->processes->pid);
@@ -368,7 +368,9 @@
 		if (has_option(result, 'n', 0))	exit_code = wait_next(result->argc, result->argv, variable);
 		else if (result->argc)			exit_code = wait_ids(result->argc, result->argv, variable);
 		else							exit_code = wait_all();
-		jobs_notify_signaled();
+		// Lo recogido se avisa aquí, con las redirecciones de wait, como bash: wait $! 2>/dev/null
+		// no escribe nada
+		jobs_notify_point();
 
 		return (free_options(result), exit_code);
 	}

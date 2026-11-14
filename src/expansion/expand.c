@@ -3,6 +3,7 @@
 	#include "expansion/expansion.h"
 	#include "expansion/pattern.h"
 	#include "internal/shell.h"
+	#include "executor/jobs.h"
 	#include "utils/utils.h"
 
 	#include <stdio.h>
@@ -338,6 +339,11 @@
 				if (!text) return (expansion_discard(), -1);
 			}
 
+			// bash vuelve a analizar el texto de $(...) al expandirlo (xparse_dolparen), y su
+			// shell_getc avisa de los trabajos antes del fork; con `...` no. En modo interactivo,
+			// shell_getc solo avisa antes del prompt
+			if (part->type == PART_COMMAND && shell.mode != MD_INTERACTIVE) jobs_notify_point();
+
 			t_cleanup	cleanup;
 			char		*joined = NULL;
 			if (text != part->value) joined = text;
@@ -356,6 +362,8 @@
 
 		// <(...) y >(...): la ruta del descriptor, /dev/fd/N
 		static int append_process(t_expander *exp, const t_part *part) {
+			// Como $(...): bash analiza el texto otra vez y avisa de los trabajos antes del fork
+			if (shell.mode != MD_INTERACTIVE) jobs_notify_point();
 			char *path = process_substitute(part->value, part->type == PART_PROCESS_OUT);
 			if (!path) return (-1);
 
