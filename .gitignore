@@ -18,6 +18,7 @@
 !tests/**
 tests/parser/fallos/
 tests/fuzz/corpus/
+tests/fuzz/corpus-expand/
 tests/fuzz/fallos/
 tests/editor/fallos/
 tests/valgrind/fallos/

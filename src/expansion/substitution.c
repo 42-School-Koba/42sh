@@ -192,6 +192,13 @@
 		char *command_substitute(const char *text) {
 			int fds[2];
 
+			// El fuzzing de las expansiones (tests/fuzz/expand.c) no ejecuta nada
+			#ifdef SH42_FUZZ
+				(void)text;
+				(void)fds;
+				return (ft_strdup(""));
+			#endif
+
 			if (pipe(fds)) {
 				error_print("cannot make pipe for command substitution: %s", strerror(errno));
 				expansion_discard();
@@ -259,6 +266,13 @@
 		// si no se ha podido crear. $! es el PID del hijo, como en bash
 		char *process_substitute(const char *text, int output) {
 			int fds[2];
+
+			#ifdef SH42_FUZZ
+				(void)text;
+				(void)output;
+				(void)fds;
+				return (ft_strdup("/dev/null"));
+			#endif
 
 			if (pipe(fds)) {
 				error_print("cannot make pipe for process substitution: %s", strerror(errno));

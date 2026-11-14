@@ -25,7 +25,13 @@
 
 #pragma region "Variables"
 
-	#define BRACE_MAX		2000000		// resultados de una palabra
+	// Resultados de una palabra. En el fuzzing (SH42_FUZZ), menos: con ASan, llegar a dos
+	// millones de palabras largas tarda más que el plazo de libFuzzer y cuenta como cuelgue
+	#ifdef SH42_FUZZ
+		#define BRACE_MAX	2000
+	#else
+		#define BRACE_MAX	2000000
+	#endif
 	#define NUMBER_SIZE		32
 
 	// Un elemento de la palabra: un carácter sin comillas, o un segmento entero (part)

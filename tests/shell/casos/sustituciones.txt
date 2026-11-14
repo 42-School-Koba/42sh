@@ -135,3 +135,11 @@ echo <(true) <(true) > /dev/null
 f() { cat $1; }; f <(echo dentro)
 wait; sleep 0.2; true
 [ "$antes" = "$(ls /proc/$$/fd | wc -l)" ] && echo iguales
+
+@ salida: $(( que no es aritmética dentro de ${x:-...}, de un patrón y de un heredoc
+echo ${x:-$((echo a) )} "${x:-$((echo a) ) b}"; x=abc; echo ${x#$((echo a) )}
+cat <<E
+$((echo 1) )
+$((1) + 2) z
+E
+echo ${y:-$(( (1+2) * 3 ))} sigue

@@ -325,7 +325,7 @@ fclean:
 	@printf "\r%50s\r\t$(CYAN)Deleted     $(GREEN)✓ $(YELLOW)$(NAME)$(NC)\n"
 	@find $(BLD_DIR) -type d -empty -delete >/dev/null 2>&1 || true
 	@find  -type d -empty -delete >/dev/null 2>&1 || true
-	@rm -rf $(ASAN_BLD_DIR) $(ASAN_NAME) $(FUZZ_BLD_DIR) $(FUZZ_NAME)
+	@rm -rf $(ASAN_BLD_DIR) $(ASAN_NAME) $(FUZZ_BLD_DIR) $(FUZZ_NAME) $(FUZZ_EXPAND_NAME)
 
 	@$(MAKE) -s _progress; printf "\n"
 	@$(MAKE) -s _show_cursor
@@ -348,18 +348,21 @@ asan:
 # ── FUZZ ── #
 # ────────── #
 
-# Fuzzing del parser con libFuzzer, ASan y UBSan. tests/fuzz/parser.c sustituye a main.c.
-# Se lanza con tests/fuzz/run.sh
+# Fuzzing con libFuzzer, ASan y UBSan: el parser (tests/fuzz/parser.c) y las expansiones
+# (tests/fuzz/expand.c), que sustituyen a main.c. Con SH42_FUZZ, las sustituciones de comandos
+# y de procesos no ejecutan nada. Se lanzan con tests/fuzz/run.sh
 
 FUZZ_NAME			= 42sh-fuzz
+FUZZ_EXPAND_NAME	= 42sh-fuzz-expand
 FUZZ_BLD_DIR		= build/fuzz/
-FUZZ_FLAGS			= -Wall -Wextra -Werror -g -O1 -fsanitize=fuzzer-no-link,address,undefined -fno-omit-frame-pointer
+FUZZ_FLAGS			= -Wall -Wextra -Werror -g -O1 -DSH42_FUZZ -fsanitize=fuzzer-no-link,address,undefined -fno-omit-frame-pointer
 FUZZ_OBJS			= $(filter-out $(FUZZ_BLD_DIR)obj/main.o, $(SRCS:%.c=$(FUZZ_BLD_DIR)obj/%.o))
 
 fuzz:
 	@$(MAKE) -s BLD_DIR=$(FUZZ_BLD_DIR) FLAGS="$(FUZZ_FLAGS)" $(FUZZ_OBJS)
 	@$(CC) $(subst fuzzer-no-link,fuzzer,$(FUZZ_FLAGS)) $(INC_DIR) tests/fuzz/parser.c $(FUZZ_OBJS) -o $(FUZZ_NAME)
-	@printf "\r%50s\r\t$(CYAN)Compiled    $(GREEN)✓ $(YELLOW)$(FUZZ_NAME)$(NC)\n"
+	@$(CC) $(subst fuzzer-no-link,fuzzer,$(FUZZ_FLAGS)) $(INC_DIR) tests/fuzz/expand.c $(FUZZ_OBJS) -o $(FUZZ_EXPAND_NAME)
+	@printf "\r%50s\r\t$(CYAN)Compiled    $(GREEN)✓ $(YELLOW)$(FUZZ_NAME) $(FUZZ_EXPAND_NAME)$(NC)\n"
 
 # ─────────── #
 # ── TESTS ── #
@@ -432,7 +435,7 @@ _delete_objects:
 
 wipe:
 	@rm -rf $(BLD_DIR)
-	@rm -rf $(NAME) $(ASAN_NAME) $(FUZZ_NAME)
+	@rm -rf $(NAME) $(ASAN_NAME) $(FUZZ_NAME) $(FUZZ_EXPAND_NAME)
 
 # ─────────────────── #
 # ── PROGRESS LINE ── #

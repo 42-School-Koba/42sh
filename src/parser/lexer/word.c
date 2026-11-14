@@ -641,6 +641,9 @@
 			// Con un parser, para que $(case x in x) ...) se lea entero, como en la palabra original
 			parser_init(&parser, strndup(text, len), NULL, NULL, SOURCE_EVAL, NULL);
 			t_lexer *lexer = &parser.lexer;
+			// Lo leído se guarda, para que lex_unread pueda devolverlo cuando $(( resulta ser
+			// $( ( y no aritmética, como en el heredoc de $((echo a) )
+			lexer->recording = 1;
 
 			int failed = 0;
 			while (!failed) {
