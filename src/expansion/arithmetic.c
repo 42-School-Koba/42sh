@@ -699,176 +699,87 @@
 
 	#pragma endregion
 
-	#pragma region "Multiplicative"
-
-		// * / %. La división por 0 señala lo que hay detrás del operador, y en la rama que no se
-		// evalúa no es un error
-		static long expmuldiv(t_arith *ar) {
-			long value = exppower(ar);
-
-			while (!g_arith.failed && (ar->curtok == '*' || ar->curtok == '/' || ar->curtok == '%')) {
-				int		op = ar->curtok;
-				char	*after = ar->tp;
-
-				readtok(ar);
-				if (g_arith.failed) return (0);
-				long right = exppower(ar);
-				if (g_arith.failed) return (0);
-
-				if (op != '*' && right == 0) {
-					if (!ar->noeval) {
-						while (is_blank(*after)) after++;
-						ar->lasttp = after;
-						return (arith_error(ar, "division by 0"), 0);
-					}
-					right = 1;
-				}
-				if (op == '*')	value = wrap_mul(value, right);
-				else			value = divide(value, right, op == '%');
-				ar->lasttok = TOKEN_NUM;
-			}
-			return (value);
-		}
-
-	#pragma endregion
-
 	#pragma region "Binary"
 
-		// + -
-		static long exp3(t_arith *ar) {
-			long value = expmuldiv(ar);
+		// Precedencia de los operadores binarios que asocian por la izquierda, de menos a más. 0
+		// si el token no es uno de ellos
+		static int binary_precedence(int token) {
+			switch (token) {
+				case TOKEN_LOR:									return (1);
+				case TOKEN_LAND:								return (2);
+				case '|':										return (3);
+				case '^':										return (4);
+				case '&':										return (5);
+				case TOKEN_EQEQ: case TOKEN_NEQ:				return (6);
+				case TOKEN_LEQ: case TOKEN_GEQ: case '<': case '>':	return (7);
+				case TOKEN_LSH: case TOKEN_RSH:					return (8);
+				case '+': case '-':								return (9);
+				case '*': case '/': case '%':					return (10);
+				default:										return (0);
+			}
+		}
 
-			while (!g_arith.failed && (ar->curtok == '+' || ar->curtok == '-')) {
+		// La división por 0 señala lo que hay detrás del operador, y en la rama que no se evalúa
+		// no es un error
+		static long binary_apply(t_arith *ar, int op, long left, long right, char *after) {
+			if ((op == '/' || op == '%') && right == 0) {
+				if (!ar->noeval) {
+					while (is_blank(*after)) after++;
+					ar->lasttp = after;
+					return (arith_error(ar, "division by 0"), 0);
+				}
+				right = 1;
+			}
+
+			switch (op) {
+				case TOKEN_LOR:		return (left || right);
+				case TOKEN_LAND:	return (left && right);
+				case '|':			return (left | right);
+				case '^':			return (left ^ right);
+				case '&':			return (left & right);
+				case TOKEN_EQEQ:	return (left == right);
+				case TOKEN_NEQ:		return (left != right);
+				case TOKEN_LEQ:		return (left <= right);
+				case TOKEN_GEQ:		return (left >= right);
+				case '<':			return (left < right);
+				case '>':			return (left > right);
+				case TOKEN_LSH:		return (shift_left(left, right));
+				case TOKEN_RSH:		return (shift_right(left, right));
+				case '+':			return (wrap_add(left, right));
+				case '-':			return (wrap_sub(left, right));
+				case '*':			return (wrap_mul(left, right));
+				default:			return (divide(left, right, op == '%'));
+			}
+		}
+
+		// De || a * / %, por precedencias: cada operador lee su lado derecho con los de más
+		// precedencia que él. Es lo mismo que una función por nivel, como expr.c de bash, pero
+		// un paréntesis no pasa por los diez niveles y caben muchos más anidados. El lado de &&
+		// y || que no hace falta se lee sin evaluar
+		static long expbinary(t_arith *ar, int minimum) {
+			long value = exppower(ar);
+
+			while (!g_arith.failed) {
 				int op = ar->curtok;
+				int precedence = binary_precedence(op);
+				if (!precedence || precedence < minimum) break;
 
-				readtok(ar);
-				if (g_arith.failed) return (0);
-				long right = expmuldiv(ar);
-				if (g_arith.failed) return (0);
-				if (op == '+')	value = wrap_add(value, right);
-				else			value = wrap_sub(value, right);
-				ar->lasttok = TOKEN_NUM;
-			}
-			return (value);
-		}
-
-		// << >>
-		static long expshift(t_arith *ar) {
-			long value = exp3(ar);
-
-			while (!g_arith.failed && (ar->curtok == TOKEN_LSH || ar->curtok == TOKEN_RSH)) {
-				int op = ar->curtok;
-
-				readtok(ar);
-				if (g_arith.failed) return (0);
-				long right = exp3(ar);
-				if (g_arith.failed) return (0);
-				if (op == TOKEN_LSH)	value = shift_left(value, right);
-				else					value = shift_right(value, right);
-				ar->lasttok = TOKEN_NUM;
-			}
-			return (value);
-		}
-
-		// <= >= < >
-		static long exp4(t_arith *ar) {
-			long value = expshift(ar);
-
-			while (!g_arith.failed && (ar->curtok == TOKEN_LEQ || ar->curtok == TOKEN_GEQ || ar->curtok == '<' || ar->curtok == '>')) {
-				int op = ar->curtok;
-
-				readtok(ar);
-				if (g_arith.failed) return (0);
-				long right = expshift(ar);
-				if (g_arith.failed) return (0);
-				if (op == TOKEN_LEQ)		value = (value <= right);
-				else if (op == TOKEN_GEQ)	value = (value >= right);
-				else if (op == '<')			value = (value < right);
-				else						value = (value > right);
-				ar->lasttok = TOKEN_NUM;
-			}
-			return (value);
-		}
-
-		// == !=
-		static long exp5(t_arith *ar) {
-			long value = exp4(ar);
-
-			while (!g_arith.failed && (ar->curtok == TOKEN_EQEQ || ar->curtok == TOKEN_NEQ)) {
-				int op = ar->curtok;
-
-				readtok(ar);
-				if (g_arith.failed) return (0);
-				long right = exp4(ar);
-				if (g_arith.failed) return (0);
-				if (op == TOKEN_EQEQ)	value = (value == right);
-				else					value = (value != right);
-				ar->lasttok = TOKEN_NUM;
-			}
-			return (value);
-		}
-
-		// & ^ |, de más a menos precedencia
-		static long expbitwise(t_arith *ar, int op) {
-			long value = 0;
-
-			if (op == '&')		value = exp5(ar);
-			else if (op == '^')	value = expbitwise(ar, '&');
-			else				value = expbitwise(ar, '^');
-
-			while (!g_arith.failed && ar->curtok == op) {
-				readtok(ar);
-				if (g_arith.failed) return (0);
-				long right = 0;
-				if (op == '&')		right = exp5(ar);
-				else if (op == '^')	right = expbitwise(ar, '&');
-				else				right = expbitwise(ar, '^');
-				if (g_arith.failed) return (0);
-				if (op == '&')		value &= right;
-				else if (op == '^')	value ^= right;
-				else				value |= right;
-				ar->lasttok = TOKEN_NUM;
-			}
-			return (value);
-		}
-
-	#pragma endregion
-
-	#pragma region "Logical"
-
-		// && y ||: el lado que no hace falta se lee sin evaluar
-		static long expland(t_arith *ar) {
-			long value = expbitwise(ar, '|');
-
-			while (!g_arith.failed && ar->curtok == TOKEN_LAND) {
-				int skip = (value == 0);
+				char	*after = ar->tp;
+				int		skip = 0;
+				if (op == TOKEN_LAND)	skip = (value == 0);
+				if (op == TOKEN_LOR)	skip = (value != 0);
 
 				if (skip) ar->noeval++;
 				readtok(ar);
 				long right = 0;
-				if (!g_arith.failed) right = expbitwise(ar, '|');
+				if (!g_arith.failed) right = expbinary(ar, precedence + 1);
 				if (skip) ar->noeval--;
 				if (g_arith.failed) return (0);
-				value = (value && right);
-				ar->lasttok = TOKEN_LAND;
-			}
-			return (value);
-		}
 
-		static long explor(t_arith *ar) {
-			long value = expland(ar);
-
-			while (!g_arith.failed && ar->curtok == TOKEN_LOR) {
-				int skip = (value != 0);
-
-				if (skip) ar->noeval++;
-				readtok(ar);
-				long right = 0;
-				if (!g_arith.failed) right = expland(ar);
-				if (skip) ar->noeval--;
+				value = binary_apply(ar, op, value, right, after);
 				if (g_arith.failed) return (0);
-				value = (value || right);
-				ar->lasttok = TOKEN_LOR;
+				ar->lasttok = TOKEN_NUM;
+				if (op == TOKEN_LAND || op == TOKEN_LOR) ar->lasttok = op;
 			}
 			return (value);
 		}
@@ -879,7 +790,7 @@
 
 		// c ? a : b. Entre ? y : cabe una lista con comas
 		static long expcond(t_arith *ar) {
-			long condition = explor(ar);
+			long condition = expbinary(ar, 1);
 
 			if (g_arith.failed || ar->curtok != '?') return (condition);
 			if (executor_stack_exhausted()) return (arith_error(ar, "expression recursion level exceeded"), 0);

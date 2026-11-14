@@ -32,7 +32,7 @@ $ 42sh -c 'a="eval \"\$a\""; eval "$a"'
 
 **bash:** el evaluador aritmético (`expr.c`) es recursivo y solo limita los niveles de variables que se evalúan dentro de otras (1024). Los paréntesis, los operadores unarios, `?:`, `**` y las asignaciones encadenadas no tienen tope: con unos 16000 paréntesis anidados, o una cadena larga de `-` o de `a=b=c=...`, agota la pila y muere con `SIGSEGV`.
 
-**42sh:** el evaluador tiene la misma estructura, pero en cada punto donde anida (paréntesis, unarios, `?:`, `**`, asignaciones y variables) mira la pila de C con la misma guarda que las funciones, `eval` y `.`. Al pasar de tres cuartos del límite da `expression recursion level exceeded`, el mensaje de bash para la recursión de variables, y el shell sigue vivo. Medido: unos 5500 paréntesis anidados (bash llega a unos 15800 antes de caerse); ninguna expresión real se acerca.
+**42sh:** el evaluador sigue a `expr.c`, salvo los operadores binarios que asocian por la izquierda (de `||` a `*`, `/` y `%`), que se leen en un solo bucle por precedencias en vez de con una función por nivel: un paréntesis atraviesa 7 funciones en lugar de 16. En cada punto donde anida (paréntesis, unarios, `?:`, `**`, asignaciones y variables) mira la pila de C con la misma guarda que las funciones, `eval` y `.`. Al pasar de tres cuartos del límite da `expression recursion level exceeded`, el mensaje de bash para la recursión de variables, y el shell sigue vivo. Medido con la pila de 8 MB: unos 14000 paréntesis anidados (bash llega a unos 15800 antes de caerse); ninguna expresión real se acerca.
 
 ```
 $ 42sh profundo.sh        # echo $(( ((((…1…)))) )) con 200000 paréntesis
