@@ -40,3 +40,45 @@
    obj:/usr/sbin/*
    ...
 }
+{
+   <comprobaciones-de-3.21-BadAlign-bin-ruta-bin>
+   Memcheck:BadAlign
+   ...
+   obj:/bin/*
+   ...
+}
+{
+   <comprobaciones-de-3.21-BadSize-bin-ruta-bin>
+   Memcheck:BadSize
+   ...
+   obj:/bin/*
+   ...
+}
+{
+   <comprobaciones-de-3.21-ReallocZero-bin-ruta-bin>
+   Memcheck:ReallocZero
+   ...
+   obj:/bin/*
+   ...
+}
+{
+   <comprobaciones-de-3.21-BadAlign-sbin-ruta-sbin>
+   Memcheck:BadAlign
+   ...
+   obj:/sbin/*
+   ...
+}
+{
+   <comprobaciones-de-3.21-BadSize-sbin-ruta-sbin>
+   Memcheck:BadSize
+   ...
+   obj:/sbin/*
+   ...
+}
+{
+   <comprobaciones-de-3.21-ReallocZero-sbin-ruta-sbin>
+   Memcheck:ReallocZero
+   ...
+   obj:/sbin/*
+   ...
+}

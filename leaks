@@ -3,10 +3,14 @@
 # .valgrind.supp suprime lo de los programas que lanza 42sh. Las comprobaciones que añadió
 # valgrind 3.21 (aligned_alloc y realloc con 0, que hacen saltar a cat) van en otro fichero:
 # un valgrind anterior no conoce esos tipos y no arrancaría
+#
+# --num-callers=500: las supresiones van por el programa (obj:/usr/bin/grep...), y con la pila
+# corta de por defecto (12) una recursión dentro de glibc, como el regcomp de grep -E, no llega
+# a él
 SUPPRESSIONS=(--suppressions=.valgrind.supp)
 VERSION="$(valgrind --version 2>/dev/null)"; VERSION="${VERSION#valgrind-}"
 if [[ "$(printf '%s\n' 3.21 "$VERSION" | sort -V | head -1)" == 3.21 ]]; then
 	SUPPRESSIONS+=(--suppressions=.valgrind-3.21.supp)
 fi
 
-valgrind "${SUPPRESSIONS[@]}" --leak-check=full --show-leak-kinds=all --track-fds=yes --trace-children=yes -q ./42sh "$@"
+valgrind "${SUPPRESSIONS[@]}" --leak-check=full --show-leak-kinds=all --track-fds=yes --trace-children=yes --num-callers=500 -q ./42sh "$@"

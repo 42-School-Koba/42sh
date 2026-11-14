@@ -10,8 +10,8 @@
 # el que suelen usar los evaluadores, con las opciones más duras.
 #
 # Con --trace-children valgrind vigila también los programas que lanza 42sh (ls, sort, emacs...)
-# y avisa de sus fugas, que no son nuestras. .valgrind.supp las suprime (todo lo de /usr/bin y
-# /usr/sbin, y termcap), como el script leaks de la raíz; las de 42sh siguen saliendo. Los
+# y avisa de sus fugas, que no son nuestras. .valgrind.supp las suprime (todo lo de /usr/bin,
+# /usr/sbin, /bin y /sbin, y termcap), como el script leaks de la raíz; las de 42sh siguen saliendo. Los
 # descriptores abiertos no se pueden suprimir: los de los programas siguen apareciendo.
 #
 # HOME es /tmp/42sh-evaluacion (o EVAL_HOME), y se conserva entre sesiones: así se puede
@@ -44,4 +44,4 @@ if [[ "$(printf '%s\n' 3.21 "$VERSION" | sort -V | head -1)" == 3.21 ]]; then
 	SUPPRESSIONS+=(--suppressions="$ROOT/.valgrind-3.21.supp")
 fi
 [[ -n "$SIN_SUPRESIONES" ]] && SUPPRESSIONS=()
-exec valgrind "${SUPPRESSIONS[@]}" --leak-check=full --show-leak-kinds=all --track-fds=yes --trace-children=yes -q "$SH42" "$@"
+exec valgrind "${SUPPRESSIONS[@]}" --leak-check=full --show-leak-kinds=all --track-fds=yes --trace-children=yes --num-callers=500 -q "$SH42" "$@"

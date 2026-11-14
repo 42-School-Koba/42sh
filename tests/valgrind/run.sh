@@ -74,7 +74,7 @@
 		local wrapper="$1" logs="$2"
 		cat > "$wrapper" <<-EOF
 			#!/bin/bash
-			exec valgrind $SUPP --leak-check=full --show-leak-kinds=all --track-fds=yes --trace-children=yes --log-file="$logs/%p.log" "$SH42" "\$@"
+			exec valgrind $SUPP --leak-check=full --show-leak-kinds=all --track-fds=yes --trace-children=yes --num-callers=500 --log-file="$logs/%p.log" "$SH42" "\$@"
 		EOF
 		chmod +x "$wrapper"
 	}

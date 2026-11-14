@@ -379,3 +379,257 @@
    fun:_dl_catch_exception
    ...
 }
+{
+   <programas-del-sistema-ruta-bin>
+   Memcheck:Leak
+   ...
+   obj:/bin/*
+   ...
+}
+{
+   <programas-del-sistema-sbin-ruta-sbin>
+   Memcheck:Leak
+   ...
+   obj:/sbin/*
+   ...
+}
+{
+   <errores-de-bin-Cond-ruta-bin>
+   Memcheck:Cond
+   ...
+   obj:/bin/*
+   ...
+}
+{
+   <errores-de-bin-Value1-ruta-bin>
+   Memcheck:Value1
+   ...
+   obj:/bin/*
+   ...
+}
+{
+   <errores-de-bin-Value2-ruta-bin>
+   Memcheck:Value2
+   ...
+   obj:/bin/*
+   ...
+}
+{
+   <errores-de-bin-Value4-ruta-bin>
+   Memcheck:Value4
+   ...
+   obj:/bin/*
+   ...
+}
+{
+   <errores-de-bin-Value8-ruta-bin>
+   Memcheck:Value8
+   ...
+   obj:/bin/*
+   ...
+}
+{
+   <errores-de-bin-Value16-ruta-bin>
+   Memcheck:Value16
+   ...
+   obj:/bin/*
+   ...
+}
+{
+   <errores-de-bin-Value32-ruta-bin>
+   Memcheck:Value32
+   ...
+   obj:/bin/*
+   ...
+}
+{
+   <errores-de-bin-Addr1-ruta-bin>
+   Memcheck:Addr1
+   ...
+   obj:/bin/*
+   ...
+}
+{
+   <errores-de-bin-Addr2-ruta-bin>
+   Memcheck:Addr2
+   ...
+   obj:/bin/*
+   ...
+}
+{
+   <errores-de-bin-Addr4-ruta-bin>
+   Memcheck:Addr4
+   ...
+   obj:/bin/*
+   ...
+}
+{
+   <errores-de-bin-Addr8-ruta-bin>
+   Memcheck:Addr8
+   ...
+   obj:/bin/*
+   ...
+}
+{
+   <errores-de-bin-Addr16-ruta-bin>
+   Memcheck:Addr16
+   ...
+   obj:/bin/*
+   ...
+}
+{
+   <errores-de-bin-Addr32-ruta-bin>
+   Memcheck:Addr32
+   ...
+   obj:/bin/*
+   ...
+}
+{
+   <errores-de-bin-Param-ruta-bin>
+   Memcheck:Param
+   *
+   ...
+   obj:/bin/*
+   ...
+}
+{
+   <errores-de-bin-Free-ruta-bin>
+   Memcheck:Free
+   ...
+   obj:/bin/*
+   ...
+}
+{
+   <errores-de-bin-Overlap-ruta-bin>
+   Memcheck:Overlap
+   ...
+   obj:/bin/*
+   ...
+}
+{
+   <errores-de-bin-Jump-ruta-bin>
+   Memcheck:Jump
+   ...
+   obj:/bin/*
+   ...
+}
+{
+   <errores-de-sbin-Cond-ruta-sbin>
+   Memcheck:Cond
+   ...
+   obj:/sbin/*
+   ...
+}
+{
+   <errores-de-sbin-Value1-ruta-sbin>
+   Memcheck:Value1
+   ...
+   obj:/sbin/*
+   ...
+}
+{
+   <errores-de-sbin-Value2-ruta-sbin>
+   Memcheck:Value2
+   ...
+   obj:/sbin/*
+   ...
+}
+{
+   <errores-de-sbin-Value4-ruta-sbin>
+   Memcheck:Value4
+   ...
+   obj:/sbin/*
+   ...
+}
+{
+   <errores-de-sbin-Value8-ruta-sbin>
+   Memcheck:Value8
+   ...
+   obj:/sbin/*
+   ...
+}
+{
+   <errores-de-sbin-Value16-ruta-sbin>
+   Memcheck:Value16
+   ...
+   obj:/sbin/*
+   ...
+}
+{
+   <errores-de-sbin-Value32-ruta-sbin>
+   Memcheck:Value32
+   ...
+   obj:/sbin/*
+   ...
+}
+{
+   <errores-de-sbin-Addr1-ruta-sbin>
+   Memcheck:Addr1
+   ...
+   obj:/sbin/*
+   ...
+}
+{
+   <errores-de-sbin-Addr2-ruta-sbin>
+   Memcheck:Addr2
+   ...
+   obj:/sbin/*
+   ...
+}
+{
+   <errores-de-sbin-Addr4-ruta-sbin>
+   Memcheck:Addr4
+   ...
+   obj:/sbin/*
+   ...
+}
+{
+   <errores-de-sbin-Addr8-ruta-sbin>
+   Memcheck:Addr8
+   ...
+   obj:/sbin/*
+   ...
+}
+{
+   <errores-de-sbin-Addr16-ruta-sbin>
+   Memcheck:Addr16
+   ...
+   obj:/sbin/*
+   ...
+}
+{
+   <errores-de-sbin-Addr32-ruta-sbin>
+   Memcheck:Addr32
+   ...
+   obj:/sbin/*
+   ...
+}
+{
+   <errores-de-sbin-Param-ruta-sbin>
+   Memcheck:Param
+   *
+   ...
+   obj:/sbin/*
+   ...
+}
+{
+   <errores-de-sbin-Free-ruta-sbin>
+   Memcheck:Free
+   ...
+   obj:/sbin/*
+   ...
+}
+{
+   <errores-de-sbin-Overlap-ruta-sbin>
+   Memcheck:Overlap
+   ...
+   obj:/sbin/*
+   ...
+}
+{
+   <errores-de-sbin-Jump-ruta-sbin>
+   Memcheck:Jump
+   ...
+   obj:/sbin/*
+   ...
+}
