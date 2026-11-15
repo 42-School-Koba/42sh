@@ -163,9 +163,11 @@
 				return (&special);
 			}
 
-			// Search in current environment and parents
+			// Search in current environment and parents. El hash, una vez: con una función que se
+			// llama a sí misma miles de veces, cada orden busca PIPESTATUS en todos los ámbitos
+			unsigned int hash = hash_index(key);
 			while (env) {
-				t_var *var = env->variable[hash_index(key)];
+				t_var *var = env->variable[hash];
 				while (var) {
 					if (!strcmp(var->key, key)) {
 						if (var->flags & VAR_DYNAMIC) dynamic_refresh(var);
@@ -1188,9 +1190,10 @@
 				*base = *subscript = NULL;
 
 				// Sin variable_get: buscar una dinámica la refresca, y RANDOM avanzaría dos veces
-				t_var *var = NULL;
+				t_var			*var = NULL;
+				unsigned int	hash = hash_index(name);
 				for (t_env *scope = env; scope && !var; scope = scope->parent) {
-					for (t_var *item = scope->variable[hash_index(name)]; item; item = item->next) {
+					for (t_var *item = scope->variable[hash]; item; item = item->next) {
 						if (!strcmp(item->key, name)) { var = item; break; }
 					}
 				}
@@ -1711,10 +1714,10 @@
 			t_var *var = variable_get(env, key, reference);
 			if (!var || shell.error) return (1);
 
-			char *last_key = var->key;
+			char			*last_key = var->key;
+			unsigned int	hash = hash_index(last_key);
 
 			while (env) {
-				unsigned int hash = hash_index(last_key);
 				var = env->variable[hash];
 				t_var *prev = NULL;
 
