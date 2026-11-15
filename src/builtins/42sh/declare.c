@@ -232,6 +232,37 @@
 
 		// Crea la variable sin valor si no existe donde toca: en el entorno de la función con local,
 		// heredando la exportación de la que tapa, o en el global. Una de solo lectura no se tapa
+		// Con localvar_inherit, la local nueva toma el valor y los atributos de la visible, como en
+		// bash, salvo -n: de una referencia se copia el nombre al que apunta, como texto
+		static int declare_inherit(const char *name, const t_var *visible) {
+			const int	kept = VAR_EXPORTED | VAR_INTEGER | VAR_LOWER | VAR_UPPER | VAR_CAPITAL | VAR_TRACE;
+			int			collection = (visible->flags & (VAR_ARRAY | VAR_ASSOCIATIVE)) && !(visible->flags & VAR_REFERENCE);
+			const char	*scalar = NULL;
+
+			if (!collection) scalar = visible->data.scalar;
+			if (variable_scalar_set(shell.env, name, scalar, 0, VAR_NONE, 1)) return (1);
+			if (collection) {
+				t_var	**elements = NULL;
+				int		count = variable_elements(visible, &elements);
+				int		associative = (visible->flags & VAR_ASSOCIATIVE) != 0;
+				int		failed = (count < 0 || variable_array_convert(shell.env, name, associative));
+
+				for (int i = 0; !failed && i < count; ++i) {
+					if (associative)	failed = variable_assoc_set(shell.env, name, elements[i]->key, elements[i]->data.scalar, 0, 1);
+					else				failed = variable_array_set(shell.env, name, atol(elements[i]->key), elements[i]->data.scalar, 0, 1);
+				}
+				free(elements);
+				if (failed) return (1);
+			}
+
+			t_var *own = variable_get(shell.env, name, 0);
+			shell.error = 0;
+			if (!own) return (1);
+			own->flags |= (visible->flags & kept);
+			if (collection && (visible->flags & VAR_UNASSIGNED)) own->flags |= VAR_UNASSIGNED;
+			return (0);
+		}
+
 		static int declare_create(const char *name, const char *builtin, int local) {
 			t_var *visible = variable_get(shell.env, name, 0);
 			shell.error = 0;
@@ -239,6 +270,10 @@
 			if (local && find_here(name)) return (0);
 			if (!local && visible) return (0);
 			if (local && visible && (visible->flags & VAR_READONLY)) return (declare_error(builtin, name, "readonly variable"));
+			if (local && visible && shell.options.localvar_inherit) {
+				if (declare_inherit(name, visible)) return (declare_error(builtin, name, "cannot assign"));
+				return (0);
+			}
 
 			int type = VAR_NONE;
 			if (local && visible && (visible->flags & VAR_EXPORTED)) type = VAR_EXPORTED;

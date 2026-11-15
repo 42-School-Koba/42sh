@@ -270,3 +270,40 @@ r() { if (( $1 < 300 )); then r $(( $1 + 1 )); return; fi; local p=hondo; unset 
 q=antes
 r 0
 echo "fuera: p=$p q=$q"
+
+@ salida script: localvar_inherit: una local toma el valor y los atributos de la visible, salvo -n
+shopt -s localvar_inherit
+x=g; declare -i n=5; declare -u up=abc; arr=(1 2); declare -A as=([k]=v); declare -n ref=x; declare -x ex=e
+f(){ local x; echo "1[$x]"; local n; n=2+3; echo "2[$n]"; local up; up=low; echo "3[$up]"
+     local arr; echo "4[${arr[*]}]"; local as; echo "5[${as[k]}]"; local ref; echo "6[$ref]"; declare -p ref 2>&1
+     local ex; declare -p ex; local x=new; echo "7[$x]"; local n=7*2; echo "8[$n]"; }
+f
+g(){ local y=1; h; }; h(){ local y; echo "9[$y]"; declare -p y; }; g
+declare -p x n
+
+@ salida script: localvar_inherit con arrays sin asignar, declare en una función y -a sobre una escalar
+shopt -s localvar_inherit
+declare -a e; s=txt; declare -l low=ABC
+f(){ local e; declare -p e; declare s; echo "1[$s]"; local -a s2=(1); local s; declare -p s; local -a low; declare -p low; local RANDOM; echo "${#RANDOM}" >/dev/null; local q; declare -p q 2>&1; }
+f
+g(){ local -i k=3; h; }; h(){ local k; k=1+1; echo "2[$k]"; }; g
+
+@ salida script: unset de una local, también un array, la deja sin valor; con localvar_unset, también la de más arriba
+x=g; a=(g); declare -A h=([k]=g)
+f1(){ local x=l; unset x; echo "1[$x]"; local a=(l); unset a; echo "2[${a[*]}]"; local -A h=([k]=l); unset h; echo "3[${h[k]}]"; declare -p x a h 2>&1; }
+f1
+g(){ local x=l; local a=(l); h2; echo "4[$x][${a[*]}]"; declare -p x a 2>&1; }
+h2(){ unset x a; }
+g
+shopt -s localvar_unset
+g
+f1
+echo "5[$x][${a[*]}][${h[k]}]"
+
+@ salida script: una local sin valor no tapa a la exportada de fuera en el entorno de los comandos
+e=G; export e
+f(){ local e; env | grep "^e="; echo "[$e]"; }; f
+f(){ local e=; env | grep "^e="; }; f
+f(){ local -x e; env | grep "^e="; }; f
+f(){ local e=1; unset e; env | grep "^e="; declare -p e; }; f
+f(){ local -x x=1; local -i n=2; unset x n; declare -p x n; x=X; declare -p x; }; f

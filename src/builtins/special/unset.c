@@ -110,11 +110,16 @@
 		return (0);
 	}
 
-	// Una variable normal. Una local de la propia función queda declarada y vacía, y sigue tapando a la de fuera
+	// Una variable normal. Una local de la propia función, también un array, queda declarada, sin
+	// valor ni atributos, y sigue tapando a la de fuera, como en bash. Con localvar_unset, también
+	// una local de una función de más arriba; sin ella, esa se borra y se ve la de fuera
 	static void delete_variable(t_var *var) {
-		if (shell.env->parent && var != variable_get(shell.env->parent, var->key, 1) && !(var->flags & (VAR_ARRAY | VAR_ASSOCIATIVE))) {
-			free(var->data.scalar);
-			var->data.scalar = NULL;
+		int local_here = (shell.env->parent && var != variable_get(shell.env->parent, var->key, 1));
+		shell.error = 0;
+		int local_above = (shell.options.localvar_unset && var != variable_get(variable_global_env(shell.env), var->key, 1));
+		shell.error = 0;
+		if (local_here || local_above) {
+			variable_make_unset(var);
 			return;
 		}
 

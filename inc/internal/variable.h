@@ -104,6 +104,7 @@
 	int		variable_reference_element(t_env *env, const char *name, char **base, char **subscript);
 	//	---------- DELETE ----------
 	int		variable_unset(t_env *env, const char *key, int reference);
+	void	variable_make_unset(t_var *var);
 	void	variable_clear_table(t_var **table);
 	void	variable_clear(t_env *env);
 	//	---------- EXPORT ----------

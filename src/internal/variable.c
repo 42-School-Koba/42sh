@@ -1396,9 +1396,11 @@
 						if ((var->flags & VAR_DYNAMIC) && (var->flags & VAR_EXPORTED)) dynamic_refresh(var);
 
 						// Todas se apuntan, también las que no se exportan: una local sin exportar
-						// tapa a la global del mismo nombre, como en bash
+						// tapa a la global del mismo nombre, como en bash. Una sin valor (local x, o
+						// tras unset) no tapa nada: la de fuera sigue llegando al entorno
 						int exported = (var->flags & VAR_EXPORTED && !(var->flags & (VAR_ARRAY | VAR_ASSOCIATIVE)) && var->data.scalar);
-						{
+						int invisible = (!(var->flags & (VAR_ARRAY | VAR_ASSOCIATIVE)) && !var->data.scalar);
+						if (!invisible) {
 
 							// Check if already in hash
 							int hash = hash_index(var->key);
@@ -1690,6 +1692,28 @@
 			}
 
 			free(var);
+		}
+
+	#pragma endregion
+
+	#pragma region "Make Unset"
+
+		// Deja la variable declarada pero sin valor ni atributos, como el unset de una local en
+		// bash: sigue tapando a la de fuera hasta que vuelve la función
+		void variable_make_unset(t_var *var) {
+			if (!var) return;
+
+			if (var->flags & (VAR_ARRAY | VAR_ASSOCIATIVE)) {
+				table_empty(var);
+				free(var->data.array);
+			} else {
+				free(var->data.scalar);
+			}
+			var->data.scalar = NULL;
+			var->buckets = 0;
+			var->count = 0;
+			var->max_index = -1;
+			var->flags = VAR_NONE;
 		}
 
 	#pragma endregion
