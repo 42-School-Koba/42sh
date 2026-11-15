@@ -503,3 +503,20 @@ echo $(if) b
 @@
 1 WORD echo
 1 ERROR
+
+@ tokens: el índice de una asignación llega hasta su ], con blancos y saltos de línea dentro
+a[$i + 1]=x b=(["k y"]=q [ 2 ]=r) echo a[1 2]
+c[1
+2]+=z
+@@
+1 WORD a[$i + 1]=x [asig] = lit{a[} param{i} lit{ + 1]=x}
+1 WORD b=(["k y"]=q [ 2 ]=r) [asig] [array]
+  1 WORD ["k y"]=q = lit{[} "lit{k y} lit{]=q}
+  1 WORD [ 2 ]=r
+1 WORD echo
+1 WORD a[1
+1 WORD 2]
+1 NEWLINE \n
+2 WORD c[1\n2]+=z [asig]
+3 NEWLINE \n
+4 EOF

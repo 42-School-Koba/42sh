@@ -59,6 +59,28 @@ declare -n t=a[0]; read t <<< leido; printf -v r '%s' pf; echo "${a[@]}"
 f(){ local -n l=a[2]; l=L; }; f; declare -p a
 echo "[${t[0]}] [${#t[@]}]"
 
+@ salida: el índice de una asignación llega hasta su ], con blancos, operadores y saltos de línea
+i=1; a[i + 1]=x; a[ $i ]=y; declare -A h; h[un dos]=z; declare -p a h
+b=([i + 1]=q [ 3 ]=r); declare -p b
+x=1 c[x + 1]=2; declare -p c
+c[x]+=3 d[x + 2]=4; declare -p c d
+declare e[i + 1]=w; echo rc=$?
+g[1 +
+1]=v; declare -p g
+h[a;b]=1; h[a|b]=2; h[a&b]=3; h[(x)]=4; h["q r"]=5; h['s t']=6; declare -p h
+k[$(echo 1) + 1]=v; declare -p k
+m[a[1]+1]=n; declare -p m
+case a[1 in a[1) echo caso;; esac
+[[ a[1 == a[1 ]] && echo cond
+echo a[1 2]
+ls[1]=z; declare -p ls
+for n[1] in x; do :; done
+
+@ salida: un índice sin cerrar en una asignación es un error de sintaxis
+echo antes
+a[1 2=x
+echo nunca
+
 @ salida: un índice negativo que no cabe en una lista se avisa con el elemento y se salta
 a=([-5]=x); echo "sigue $?"
 a=(1); a+=([-9]=y z); echo "sigue2 $?"; declare -p a

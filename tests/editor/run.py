@@ -658,6 +658,23 @@ def test_historial_varias_lineas(home):
 	return False, f"historial {history!r}"
 
 
+def test_indice_varias_lineas(home):
+	"""Un índice de asignación partido en dos líneas pide la segunda con PS2 y entra en el historial con su salto de línea:
+	bash lo une con ; (a[1; + 1]=x), que al repetirlo es otra orden (doc/Mejoras.md)."""
+	term = start(80, 24, home)
+	for keys in ("PS2='> '\r", "a[1\r", "+ 1]=x; declare -p a\r", "b=([2\r", "]=y); declare -p b\r"):
+		term.action(keys, quiet=0.3)
+	screen = "\n".join(line.rstrip() for line in term.lines())
+	term.close()
+	history = history_lines(home)
+	expected = ["a[1\n+ 1]=x; declare -p a", "b=([2\n]=y); declare -p b", "exit"]
+	if history[-3:] != expected:
+		return False, f"historial {history!r}"
+	if "\n> + 1]=x" not in screen or 'declare -a a=([2]="x")' not in screen or 'declare -a b=([2]="y")' not in screen:
+		return False, f"pantalla:\n{screen}"
+	return True, ""
+
+
 def test_exclamacion_sin_historial(home):
 	"""Los ! que son del shell no se expanden como historial, como en bash: [!a], !=, !(...) con extglob, $! y ${!x}."""
 	term = start(100, 30, home)

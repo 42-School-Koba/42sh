@@ -277,6 +277,12 @@ $ 42sh -c 'g(){ local -n m=a; local -an m=q; declare -p m; }; g'
 declare -a m=([0]="q")
 ```
 
+## Índices de varias líneas en el historial
+
+**bash:** un índice de asignación puede ocupar varias líneas (`a[1⏎+ 1]=x`), pero el historial guarda las líneas unidas con `; ` como si fueran órdenes distintas: `a[1; + 1]=x`. Repetir esa entrada (`!!`, flecha arriba) ejecuta otra cosa, con el `;` dentro del índice.
+
+**42sh:** el índice es parte de la palabra, como unas comillas, y la entrada conserva el salto de línea: `a[1⏎+ 1]=x`, que al repetirse hace lo mismo. Dentro de una lista (`b=([2⏎]=y)`) bash une con un espacio, que también vale; 42sh guarda el salto de línea.
+
 ## Listas que pasan del índice máximo
 
 **bash:** con un array que ya tiene el índice 9223372036854775807 (`LONG_MAX`), `b+=(z w)` desborda la cuenta del índice siguiente y guarda los elementos en índices negativos, `[-9223372036854775808]` y `[-9223372036854775807]`, que en un array indexado no deberían existir y que después no se pueden leer con un índice negativo normal.

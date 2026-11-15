@@ -526,15 +526,37 @@
 
 #pragma endregion
 
+#pragma region "Subscript"
+
+	// El '[' de nombre[índice] en una palabra que puede ser una asignación, o el del principio de
+	// un elemento de nombre=(...), como read_token_word de bash: el índice llega hasta su ']',
+	// con blancos, saltos de línea y operadores dentro (a[i + 1]=x, h[un dos]=y, ([i + 1]=z)).
+	// No en los patrones de case, en [[ ]] ni en el destino de una redirección
+	static int subscript_opens(const t_lexer *lexer) {
+		const t_text *record = &lexer->record;
+
+		if (lexer->in_array) return (record->len == 0);
+		if (!lexer->command_position || lexer->case_pattern || lexer->conditional || lexer->redirect_target) return (0);
+		if (!record->len || (!isalpha((unsigned char)record->value[0]) && record->value[0] != '_')) return (0);
+		for (size_t i = 1; i < record->len; ++i)
+			if (!isalnum((unsigned char)record->value[i]) && record->value[i] != '_') return (0);
+		return (1);
+	}
+
+#pragma endregion
+
 #pragma region "Word"
 
 	// Lee una palabra entera con todos sus segmentos. Termina en un metacarácter sin comillas,
-	// salvo <( y >(, que son sustituciones de procesos dentro de la palabra
+	// salvo <( y >(, que son sustituciones de procesos dentro de la palabra, y los que van dentro
+	// del índice de una asignación
 	t_token *lex_word(t_lexer *lexer) {
 		t_word_builder	word = {0};
 		t_token	*elements = NULL;
 		int		line = lexer->line;
 		int		regex = lexer->cond_regex;
+		int		subscript = 0;			// corchetes abiertos del índice de una asignación
+		int		subscript_line = 0;
 
 		// A la derecha de == en [[ ]] los patrones de extglob valen siempre, como en bash
 		int		extglob = (shell.options.extglob || lexer->cond_pattern);
@@ -553,7 +575,20 @@
 			int opens = (c == '\'' || c == '"' || c == '$' || c == '`' || next == '(');
 			if (opens) lexer->nesting++;
 
-			if (c == '<' && next == '(')		error = scan_construct(lexer, &word, 2, PART_PROCESS_IN, QUOTE_NONE, parse_substitution);
+			if (subscript && c == LEX_END)	error = lex_set_error(lexer, "unexpected EOF while looking for matching `]'", subscript_line);
+			else if (c == '[' && (subscript || subscript_opens(lexer))) {
+				if (!subscript++) {
+					subscript_line = lexer->line;
+					lexer->nesting++;
+				}
+				word_add_char(&word, QUOTE_NONE, lex_advance(lexer));
+			}
+			else if (subscript && c == ']') {
+				if (!--subscript) lexer->nesting--;
+				word_add_char(&word, QUOTE_NONE, lex_advance(lexer));
+			}
+			else if (subscript && lex_is_metachar(c))	word_add_char(&word, QUOTE_NONE, lex_advance(lexer));
+			else if (c == '<' && next == '(')	error = scan_construct(lexer, &word, 2, PART_PROCESS_IN, QUOTE_NONE, parse_substitution);
 			else if (c == '>' && next == '(')	error = scan_construct(lexer, &word, 2, PART_PROCESS_OUT, QUOTE_NONE, parse_substitution);
 			else if (regex && c == '|')		word_add_char(&word, QUOTE_NONE, lex_advance(lexer));
 			else if (regex && c == '(')		error = scan_regex_group(lexer, &word);
@@ -580,6 +615,7 @@
 
 			if (opens) lexer->nesting--;
 			if (error) {
+				if (subscript) lexer->nesting--;
 				builder_free(&word);
 				token_free_list(elements);
 				return (NULL);

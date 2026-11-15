@@ -276,6 +276,25 @@ a[5]=x
 a[5]+=x
 a[1]=(x)
 
+@ sintaxis: índice con blancos, operadores y saltos de línea en una asignación
+a[i + 1]=x
+declare -A h; h[un dos;tres|cuatro&(5)]=y
+x=1 b[x + 1]+=2 c[ 3 ]=4 :
+d=([i + 1]=q [ 2 ]=r)
+e[1 +
+2]=z
+
+@ sintaxis: índice sin cerrar en una asignación
+a[1 2=x
+echo nunca
+
+@ sintaxis: [ con blancos donde no hay asignación
+echo a[1 2]
+case a[1 in a[1) echo;; esac
+[[ a[1 == a[1 ]]
+ls > a[1 2]
+declare c[i + 1]=w
+
 @ sintaxis: array como argumento de echo
 echo a=(1)
 
