@@ -274,6 +274,7 @@
 
 			if (hard)	rlim.rlim_max = new_limit;
 			else		rlim.rlim_cur = new_limit;
+			sandbox_rlimit(resource, &rlim);
 
 			if (!sandbox_rlimit_allowed(resource) || setrlimit(resource, &rlim) == -1) {
 				print(STDERR_FILENO, ft_strjoin(error_prefix(), ": ulimit: ", J_FREE_NONE), P_FREE_JOIN);

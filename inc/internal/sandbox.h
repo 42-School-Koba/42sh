@@ -8,6 +8,7 @@
 #pragma region "Includes"
 
 	#include <sys/types.h>
+	#include <sys/resource.h>
 
 #pragma endregion
 
@@ -20,6 +21,7 @@
 		int		sandbox_kill_allowed(pid_t pid, int sig);
 		void	sandbox_child_status(pid_t pid, int status);
 		int		sandbox_rlimit_allowed(int resource);
+		void	sandbox_rlimit(int resource, struct rlimit *rlim);
 	#else
 		static inline void	sandbox_initialize(void) {}
 		static inline int	sandbox_fork_allowed(void) { return (1); }
@@ -27,6 +29,7 @@
 		static inline int	sandbox_kill_allowed(pid_t pid, int sig) { (void)pid; (void)sig; return (1); }
 		static inline void	sandbox_child_status(pid_t pid, int status) { (void)pid; (void)status; }
 		static inline int	sandbox_rlimit_allowed(int resource) { (void)resource; return (1); }
+		static inline void	sandbox_rlimit(int resource, struct rlimit *rlim) { (void)resource; (void)rlim; }
 	#endif
 
 #pragma endregion
