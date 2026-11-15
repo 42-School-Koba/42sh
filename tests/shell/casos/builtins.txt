@@ -212,3 +212,21 @@ help true pwd | cat -A
 help ulimit | sed -n 1,12p | cat -A
 help -m getopts | sed '/SEE ALSO/,$d'
 cd --help | head -4; getopts --help | head -2
+
+@ salida script: sourcepath: . busca en el PATH; sin la opción, el nombre tal cual
+mkdir d; echo 'echo desde-path' > d/fuente; echo 'echo desde-cwd' > local
+PATH=$PWD/d:$PATH
+. fuente; echo "rc=$?"
+. local
+shopt -u sourcepath
+. fuente; echo "rc=$?"
+. local
+
+@ salida script: en modo POSIX, . no busca en el directorio actual lo que no está en el PATH
+mkdir d; echo 'echo desde-path' > d/fuente; echo 'echo desde-cwd' > local
+PATH=$PWD/d
+set -o posix
+. fuente
+command . local; echo "rc=$?"
+. local
+echo no

@@ -103,11 +103,12 @@
 
 #pragma region "Find File"
 
-	// Como bash: con una barra, el nombre tal cual; sin ella, el primer fichero legible del PATH
-	// y, si no hay ninguno, el del directorio actual
+	// Como bash: con una barra, sin sourcepath o sin PATH, el nombre tal cual; si no, el primer
+	// fichero legible del PATH y, si no hay ninguno, el del directorio actual, salvo en modo
+	// POSIX, donde no se busca ahí: devuelve NULL
 	static char *find_source_file(const char *name) {
 		const char *path = variable_scalar_get(shell.env, "PATH");
-		if (strchr(name, '/') || !path) return (ft_strdup(name));
+		if (strchr(name, '/') || !path || !shell.options.sourcepath) return (ft_strdup(name));
 
 		while (1) {
 			const char	*end = strchr(path, ':');
@@ -127,6 +128,7 @@
 			path = end + 1;
 		}
 
+		if (shell.options.posix) return (NULL);
 		return (ft_strdup(name));
 	}
 
@@ -222,6 +224,14 @@
 
 		char			*path = find_source_file(result->argv[0]);
 		int				ret = 1;
+
+		// En modo POSIX, uno que no está en el PATH no se busca en el directorio actual, y un
+		// shell no interactivo termina, como con un fichero que no existe
+		if (!path) {
+			error_print("%s: %s: file not found", argv[0], result->argv[0]);
+			shell.builtin_failed = 1;
+			return (free_options(result), 1);
+		}
 		t_cleanup		cleanup_path;
 		t_cleanup		cleanup_options;
 		t_call			frame;
