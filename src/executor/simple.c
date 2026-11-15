@@ -351,6 +351,72 @@
 
 #pragma endregion
 
+#pragma region "Keyword"
+
+	static void word_copies_free(t_word *word) {
+		while (word) {
+			t_word *next = word->next;
+			free(word);
+			word = next;
+		}
+	}
+
+	// Las copias de las palabras de un comando con set -k. Comparten el texto con el árbol
+	static void keyword_free(void *data) {
+		t_node *copy = data;
+
+		word_copies_free(copy->simple.assigns);
+		word_copies_free(copy->simple.words);
+		copy->simple.assigns = NULL;
+		copy->simple.words = NULL;
+	}
+
+	static int is_keyword_word(const t_node *node, const t_word *word) {
+		return (word != node->simple.words && (word->flags & TOKEN_FLAG_KEYWORD));
+	}
+
+	// Con set -k, como bash: nombre=valor en cualquier lugar del comando, no solo delante, es una
+	// asignación para su entorno, también en los argumentos de declare y compañía (declare x=1
+	// lista las variables). Se separan en una copia del nodo, con copias de las palabras, sin
+	// tocar el árbol.
+	// Devuelve 0 si no hay nada que mover
+	static int keyword_split(const t_node *node, t_node *copy) {
+		int found = 0;
+		for (const t_word *word = node->simple.words; word; word = word->next)
+			if (is_keyword_word(node, word)) found = 1;
+		if (!found) return (0);
+
+		*copy = *node;
+		copy->simple.words = NULL;
+		copy->simple.assigns = NULL;
+		t_word **words_tail = &copy->simple.words;
+		t_word **assigns_tail = &copy->simple.assigns;
+
+		// Primero las asignaciones de delante, después las del resto, en su orden
+		for (const t_word *word = node->simple.assigns; word; word = word->next) {
+			t_word *dup = malloc(sizeof(t_word));
+			*dup = *word;
+			dup->next = NULL;
+			*assigns_tail = dup;
+			assigns_tail = &dup->next;
+		}
+		for (const t_word *word = node->simple.words; word; word = word->next) {
+			t_word *dup = malloc(sizeof(t_word));
+			*dup = *word;
+			dup->next = NULL;
+			if (is_keyword_word(node, word)) {
+				*assigns_tail = dup;
+				assigns_tail = &dup->next;
+			} else {
+				*words_tail = dup;
+				words_tail = &dup->next;
+			}
+		}
+		return (1);
+	}
+
+#pragma endregion
+
 #pragma region "Simple"
 
 	// El siguiente comando simple es lo último que hace este hijo
@@ -360,6 +426,14 @@
 	int execute_simple(const t_node *node) {
 		t_command	command;
 		int			exit_code = 0;
+		t_node		keyword_node;
+		t_cleanup	keyword_cleanup;
+		int			keyword = (shell.options.keyword && keyword_split(node, &keyword_node));
+
+		if (keyword) {
+			cleanup_push(&keyword_cleanup, keyword_free, &keyword_node);
+			node = &keyword_node;
+		}
 
 		shell.lineno = node->line;
 		shell.command_count++;
@@ -382,6 +456,10 @@
 		}
 
 		command_end(&command);
+		if (keyword) {
+			cleanup_pop(&keyword_cleanup);
+			keyword_free(&keyword_node);
+		}
 		return (exit_code);
 	}
 

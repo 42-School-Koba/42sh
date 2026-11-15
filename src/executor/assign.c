@@ -18,7 +18,10 @@
 
 	// Separa nombre=valor, nombre+=valor y nombre[índice]=valor, cortando el texto. El índice
 	// puede llevar = y corchetes dentro: a[x=1]=v. Devuelve 1 si no es una asignación
-	static int assignment_parse(char *text, t_assignment *assignment) {
+	// Separa nombre, índice y valor. Con equals >= 0 se sabe dónde está el = que los separa (lo da
+	// la expansión, que distingue un ] entre comillas): el índice va hasta el ] de justo antes.
+	// Sin él, el índice acaba en el ] que equilibra el primer [
+	static int assignment_parse_at(char *text, t_assignment *assignment, long equals) {
 		size_t len = 0;
 
 		memset(assignment, 0, sizeof(t_assignment));
@@ -27,14 +30,21 @@
 
 		char *end = text + len;
 		if (*end == '[') {
-			int depth = 0;
-			char *close = end;
-			while (*close) {
-				if (*close == '[') depth++;
-				if (*close == ']' && --depth == 0) break;
-				close++;
+			char *close = NULL;
+			if (equals >= 0) {
+				close = text + equals - 1;
+				if (*close == '+') close--;
+				if (close <= end || *close != ']') return (1);
+			} else {
+				int depth = 0;
+				close = end;
+				while (*close) {
+					if (*close == '[') depth++;
+					if (*close == ']' && --depth == 0) break;
+					close++;
+				}
+				if (!*close) return (1);
 			}
-			if (!*close) return (1);
 			*close = '\0';
 			assignment->subscript = end + 1;
 			end = close + 1;
@@ -51,6 +61,7 @@
 		assignment->value = end + 1;
 		return (0);
 	}
+
 
 #pragma endregion
 
@@ -80,8 +91,9 @@
 		else if (shell.error == E_VAR_INVALID_TYPE)		message = "cannot assign to an array";
 		else if (shell.error == E_NO_MEMORY)			message = "memory allocation failed";
 
-		if (builtin)	error_print("%s: %s: %s", builtin, shown, message);
-		else			error_print("%s: %s", shown, message);
+		// bad array subscript va sin el builtin delante, como en bash (declare a[-5]=1)
+		if (builtin && shell.error != E_VAR_INVALID_INDEX)	error_print("%s: %s: %s", builtin, shown, message);
+		else												error_print("%s: %s", shown, message);
 		free(shown);
 		return (1);
 	}
@@ -115,10 +127,10 @@
 			t_var *var = variable_get(shell.env, name, 1);
 
 			shell.error = 0;
-			if (var && (var->flags & VAR_ASSOCIATIVE)) {
-				if (!*subscript) return (shell.error = E_VAR_INVALID_INDEX, 1);
+			// Un índice vacío no vale ni como clave ni como número, como en bash
+			if (!*subscript) return (shell.error = E_VAR_INVALID_INDEX, 1);
+			if (var && (var->flags & VAR_ASSOCIATIVE))
 				return (variable_assoc_set(shell.env, name, subscript, value, append, local) != 0);
-			}
 
 			long index = array_index(name, subscript);
 			if (index < 0) return (1);
@@ -371,12 +383,12 @@
 	// nombre=(...). builtin es el nombre que va delante de los errores (declare, local...), o
 	// NULL. flags son los atributos de una variable nueva. Devuelve 1 si falla, con el error
 	// avisado, y -1 si el texto no es una asignación
-	int assign_text(const char *text, const char *builtin, int flags, int local, int compound) {
+	int assign_text_at(const char *text, long equals, const char *builtin, int flags, int local, int compound) {
 		char			*copy = ft_strdup(text);
 		t_assignment	assignment;
 
 		if (!copy) return (1);
-		if (assignment_parse(copy, &assignment) || variable_validate(assignment.name)) return (free(copy), -1);
+		if (assignment_parse_at(copy, &assignment, equals) || variable_validate(assignment.name)) return (free(copy), -1);
 
 		// A través de una referencia se asigna a la variable a la que apunta
 		char *target = reference_target(assignment.name);
@@ -412,6 +424,11 @@
 		if (failed) assignment_error(builtin, assignment.name, assignment.subscript);
 		free(copy);
 		return (failed);
+	}
+
+
+	int assign_text(const char *text, const char *builtin, int flags, int local, int compound) {
+		return (assign_text_at(text, -1, builtin, flags, local, compound));
 	}
 
 #pragma endregion
@@ -476,11 +493,12 @@
 	#pragma region "Word"
 
 		static int assign_word(const t_word *word, int extra_flags) {
-			int compound = (word->flags & TOKEN_FLAG_ARRAY) != 0;
-			char *text = NULL;
+			int		compound = (word->flags & TOKEN_FLAG_ARRAY) != 0;
+			char	*text = NULL;
+			long	equals = -1;
 
 			if (compound)	text = expand_compound(word);
-			else			text = expand_assignment(word);
+			else			text = expand_assignment_at(word, &equals);
 			if (!text) return (ASSIGN_EXPANSION);
 			xtrace_assignment((compound) ? word->text : text, compound);
 
@@ -488,7 +506,7 @@
 			if (shell.options.allexport) flags |= VAR_EXPORTED;
 
 			// Una expresión de declare -i que falla es un error de expansión, como en bash
-			int failed = assign_text(text, NULL, flags, 0, compound);
+			int failed = assign_text_at(text, equals, NULL, flags, 0, compound);
 			free(text);
 			if (failed > 0 && shell.error == E_VAR_ARITHMETIC) return (ASSIGN_EXPANSION);
 			return (failed > 0);
@@ -521,7 +539,7 @@
 				size_t			name_len = 0;
 				int				dynamic = 0;
 
-				if (name && !assignment_parse(name, &assignment)) {
+				if (name && !assignment_parse_at(name, &assignment, lex_assignment_end(word->text))) {
 					name_len = strlen(assignment.name);
 					if (!(word->flags & TOKEN_FLAG_ARRAY) && !assignment.subscript) {
 						t_var *var = variable_get(shell.env, assignment.name, 0);
@@ -602,13 +620,28 @@
 	#pragma region "Word"
 
 		// Las variables de un array o con índice no se tocan: no hay entorno temporal para ellas
+		// Cuánto ocupa nombre[índice] al principio de una asignación, sin el = ni el +=
+		static size_t target_length(const char *text) {
+			int end = lex_assignment_end(text);
+			if (end <= 0) return (strlen(text));
+			if (text[end - 1] == '+') end--;
+			return ((size_t)end);
+		}
+
 		static int assign_temporary_word(const t_word *word, t_saved_var **saved_list) {
-			char			*text = expand_assignment(word);
+			long			equals = -1;
+			char			*text = expand_assignment_at(word, &equals);
 			t_assignment	assignment;
 
 			if (!text) return (ASSIGN_EXPANSION);
 			xtrace_assignment((word->flags & TOKEN_FLAG_ARRAY) ? word->text : text, (word->flags & TOKEN_FLAG_ARRAY) != 0);
-			if ((word->flags & TOKEN_FLAG_ARRAY) || assignment_parse(text, &assignment) || assignment.subscript) return (free(text), 0);
+			if ((word->flags & TOKEN_FLAG_ARRAY) || assignment_parse_at(text, &assignment, equals)) return (free(text), 0);
+			// Un elemento no puede ir al entorno de un comando: se avisa con el texto original, sin
+			// expandir el índice, como en bash, y se sigue
+			if (assignment.subscript) {
+				error_print("`%.*s': not a valid identifier", (int)target_length(word->text), word->text);
+				return (free(text), 1);
+			}
 
 			shell.error = 0;
 			t_var *var = variable_get(shell.env, assignment.name, 0);

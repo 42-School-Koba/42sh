@@ -108,6 +108,7 @@
 			TOKEN_FLAG_QUOTED		= 1 << 0,	// la palabra lleva comillas o \ en algún punto
 			TOKEN_FLAG_ASSIGNMENT	= 1 << 1,	// nombre=valor en posición de asignación
 			TOKEN_FLAG_ARRAY		= 1 << 2,	// nombre=(...): los elementos van en elements
+			TOKEN_FLAG_KEYWORD		= 1 << 3,	// nombre=valor detrás del comando: con set -k es una asignación
 		};
 
 	#pragma endregion

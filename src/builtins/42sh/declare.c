@@ -190,6 +190,20 @@
 
 		// El nombre de nombre, nombre=valor, nombre+=valor o nombre[i]=valor. Devuelve NULL si
 		// no es un identificador válido
+		// Con [ detrás del nombre: con valor tiene que ser una asignación entera (a[1]=x, no
+		// a[]]=x), y sin valor acabar en el ] que cierra el índice (a[1], no a[1]x)
+		static int subscript_well_formed(const char *arg, size_t len, int has_value) {
+			if (arg[len] != '[') return (1);
+			if (has_value) return (lex_assignment_end(arg) > 0);
+
+			int depth = 0;
+			for (size_t i = len; arg[i]; ++i) {
+				if (arg[i] == '[') depth++;
+				else if (arg[i] == ']' && --depth == 0) return (!arg[i + 1]);
+			}
+			return (0);
+		}
+
 		static char *declare_name_of(const char *arg, int *has_value) {
 			size_t len = 0;
 
@@ -199,7 +213,7 @@
 			if (!len || variable_validate(name)) return (free(name), NULL);
 
 			*has_value = (strchr(arg + len, '=') != NULL);
-			if (arg[len] == '[' && !strchr(arg + len, ']')) return (free(name), NULL);
+			if (!subscript_well_formed(arg, len, *has_value)) return (free(name), NULL);
 			return (name);
 		}
 
@@ -333,6 +347,13 @@
 				return (1);
 			}
 
+			// declare a[1] sin valor hace de a un array, como en bash, salvo si ya es asociativo
+			if (!has_value && strchr(arg, '[')) {
+				const t_var *existing = variable_get(shell.env, name, 0);
+				shell.error = 0;
+				if (!existing || !(existing->flags & VAR_ASSOCIATIVE)) set |= VAR_ARRAY;
+			}
+
 			int		array = 0;
 			char	*followed = NULL;
 			if (!((set | unset) & VAR_REFERENCE)) followed = declare_follow(arg, name, local, &array);
@@ -398,6 +419,14 @@
 
 			if (!name) {
 				error_print("%s: `%s': not a valid identifier", builtin, arg);
+				return (1);
+			}
+			// readonly y export no admiten un elemento, como en bash: el error lleva lo de antes del =
+			if (strchr(arg, '[') && (!strchr(arg, '=') || strchr(arg, '[') < strchr(arg, '='))) {
+				size_t len = strcspn(arg, "=");
+				if (len && arg[len] == '=' && arg[len - 1] == '+') len--;
+				error_print("%s: `%.*s': not a valid identifier", builtin, (int)len, arg);
+				free(name);
 				return (1);
 			}
 

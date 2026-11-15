@@ -73,6 +73,7 @@
 	char	**expand_argv(const t_word *words, int *argc);
 	char	*expand_string(const t_word *word);
 	char	*expand_assignment(const t_word *word);
+	char	*expand_assignment_at(const t_word *word, long *equals);
 	char	*expand_compound(const t_word *word);
 	char	*expand_target(const t_word *word, int *ambiguous);
 	char	*expand_pattern(const t_word *word);

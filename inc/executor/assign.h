@@ -41,6 +41,7 @@
 	int		assign_permanent(const t_word *assigns);
 	int		assign_special(const t_word *assigns, t_saved_var **saved_list);
 	int		assign_text(const char *text, const char *builtin, int flags, int local, int compound);
+	int		assign_text_at(const char *text, long equals, const char *builtin, int flags, int local, int compound);
 	char	*assign_array_prepare(const char *name, const char *builtin, int clear);
 	int		assign_array_element(const char *name, long index, const char *value);
 	int		assign_temporary(const t_word *assigns, t_saved_var **saved_list);

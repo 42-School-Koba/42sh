@@ -236,3 +236,41 @@ set -u; v=(1); echo ${#v[3]} ${#v[@]}; declare -A h=([a]=1); echo ${#h[k]}; e=()
 set -u; declare -a v; echo ${#v[@]}; echo no
 set -u; declare -a v; echo ${#v[0]}; echo no
 set -u; echo ${#w[*]}; echo no
+
+@ salida script: una asignación temporal a un elemento avisa con el texto original y el comando sigue
+a[1]=x echo hi; echo "rc=$?"
+i=2; a[$i]=x true; echo "rc=$?"
+a[1]=x b=2 sh -c 'echo "[$b]"'
+a[1]+=v true; echo "[${a[*]}]"
+
+@ salida script: un ] entre comillas o escapado es parte del índice
+declare -A a
+a["]"]=v; a['x]y']+=1; a["x]y"]+=2; k="]"; a[$k]+=w
+declare -p a
+a[\]]=z; declare -p a
+a["]"]=v true
+
+@ salida script: índice vacío
+a[]=v; echo no
+@ salida script: índice vacío en declare y local
+declare 'a[]=v'; echo $?
+f(){ local 'l[]=v'; echo $?; }; f
+x=(1); declare 'x[-5]=1'; echo $?
+
+@ salida script: declare con índice: tiene que ser una asignación entera, y sin valor crea un array
+declare 'a[]]=v'; echo $?
+declare 'a[1]x'; echo $?
+declare 'a[1'; echo $?
+declare 'b[1]'; declare -p b
+x=5; declare 'x[2]'; declare -p x
+declare -A h; declare 'h[k]'; declare -p h
+f(){ local 'l[1]'; declare -p l; }; f
+declare 'c[1]=v'; declare -p c
+
+@ salida script: readonly y export no admiten un elemento
+readonly 'r[1]=v'; echo $?
+export 'e[1]'; echo $?
+export 'e[1]+=v'; echo $?
+a=(1 2); readonly 'a[1]=z'; declare -p a
+declare -A g; export 'g[k]=v'; declare -p g
+export 'q=a[1]'; echo "$q"

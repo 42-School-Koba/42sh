@@ -117,11 +117,19 @@
 			if (!isalpha((unsigned char)text[0]) && text[0] != '_') return (-1);
 			while (isalnum((unsigned char)text[i]) || text[i] == '_') i++;
 
+			// Como skipsubscript de bash: los corchetes entre comillas o tras \\ no cuentan
 			if (text[i] == '[') {
 				int depth = 0;
 				while (text[i]) {
-					if (text[i] == '[') depth++;
-					if (text[i] == ']' && --depth == 0) break;
+					char c = text[i];
+					if (c == '\\' && text[i + 1]) i++;
+					else if (c == '\'' || c == '"') {
+						for (i++; text[i] && text[i] != c; ++i)
+							if (c == '"' && text[i] == '\\' && text[i + 1]) i++;
+						if (!text[i]) return (-1);
+					}
+					else if (c == '[') depth++;
+					else if (c == ']' && --depth == 0) break;
 					i++;
 				}
 				if (text[i] != ']') return (-1);
@@ -503,8 +511,10 @@
 						token_free(token);
 						continue;
 					}
-					if (type == TOKEN_WORD && !lexer->redirect_target && lexer->command_position && is_assignment(token->text))
-						token->flags |= TOKEN_FLAG_ASSIGNMENT;
+					if (type == TOKEN_WORD && !lexer->redirect_target && is_assignment(token->text)) {
+						if (lexer->command_position)	token->flags |= TOKEN_FLAG_ASSIGNMENT;
+						else							token->flags |= TOKEN_FLAG_KEYWORD;
+					}
 					token->type = type;
 				}
 

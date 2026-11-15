@@ -819,15 +819,44 @@
 
 	#pragma region "Assignment"
 
-		// nombre=valor entero, con la tilde detrás del = y de cada :
-		char *expand_assignment(const t_word *word) {
+		// Dónde está el = que separa nombre[índice] del valor en una asignación expandida. Los [ ] y
+		// el = que cuentan son los escritos sin comillas: en a["]"]=v, el ] entre comillas es parte
+		// del índice. Devuelve -1 si no se encuentra
+		static long assignment_equals(const t_field *field) {
+			size_t i = 0;
+
+			while (i < field->len && field->value[i] != '[' && field->value[i] != '=' && field->value[i] != '+') i++;
+			if (i < field->len && field->value[i] == '[') {
+				int depth = 0;
+				for (; i < field->len; ++i) {
+					if (field->mask[i] != MASK_LITERAL) continue;
+					if (field->value[i] == '[') depth++;
+					else if (field->value[i] == ']' && --depth == 0) break;
+				}
+				if (i >= field->len) return (-1);
+				i++;
+			}
+			if (i < field->len && field->value[i] == '+') i++;
+			if (i < field->len && field->value[i] == '=') return ((long)i);
+			return (-1);
+		}
+
+		// nombre=valor entero, con la tilde detrás del = y de cada :. Con equals, también dónde
+		// está el = que separa el nombre del valor, o -1
+		char *expand_assignment_at(const t_word *word, long *equals) {
 			t_field *fields = NULL;
 
+			if (equals) *equals = -1;
 			if (expand_word(word, EXPAND_SINGLE | EXPAND_ASSIGN, &fields)) return (NULL);
+			if (equals && fields && !fields->next) *equals = assignment_equals(fields);
 
 			char *value = fields_join(fields);
 			field_free(fields);
 			return (value);
+		}
+
+		char *expand_assignment(const t_word *word) {
+			return (expand_assignment_at(word, NULL));
 		}
 
 	#pragma endregion

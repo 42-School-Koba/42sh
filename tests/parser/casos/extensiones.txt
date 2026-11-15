@@ -279,7 +279,7 @@ a[1]=(x)
 @ sintaxis: índice con blancos, operadores y saltos de línea en una asignación
 a[i + 1]=x
 declare -A h; h[un dos;tres|cuatro&(5)]=y
-x=1 b[x + 1]+=2 c[ 3 ]=4 :
+f() { x=1 b[x + 1]+=2 c[ 3 ]=4 :; }
 d=([i + 1]=q [ 2 ]=r)
 e[1 +
 2]=z
