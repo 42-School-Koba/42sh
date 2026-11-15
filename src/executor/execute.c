@@ -306,11 +306,16 @@
 	void execute(const t_node *node) {
 		if (!node || executor_stopped()) return;
 
+		// Lo que ejecuta un builtin, como eval o ., ya no es el builtin: sus errores siguen
+		// gnu_errfmt
+		int outer_running = shell.builtin_running;
+		shell.builtin_running = 0;
 		int mark = process_mark();
 		if (node->type == NODE_SUBSHELL)					execute_subshell_status(node);
 		else if (node->redirs && node->type != NODE_SIMPLE)	execute_redirected(node);
 		else											execute_node(node);
 		process_close(mark);
+		shell.builtin_running = outer_running;
 	}
 
 #pragma endregion

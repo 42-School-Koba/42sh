@@ -97,6 +97,7 @@
 			long			exit_warned;			// command_count when exit warned about stopped jobs
 			t_discard		discard;				// An error discards the rest of the current command, like bash
 			int				builtin_failed;			// The builtin failed with a usage or assignment error (POSIX mode exits on special builtins)
+			int				builtin_running;	// se ejecuta el código de un builtin: sus errores no siguen gnu_errfmt
 			int				keep_redirections;		// exec without a command: the redirections of the command stay
 			int				loop_level;				// Loops around the running command, in the current function
 			int				breaking;				// break n: loop levels left to leave

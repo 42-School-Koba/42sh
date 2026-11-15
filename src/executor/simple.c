@@ -72,9 +72,13 @@
 	static int run_builtin(const t_builtin *builtin, int argc, char **argv, int special) {
 		int outer_failed = shell.builtin_failed;
 
+		int outer_running = shell.builtin_running;
+
 		shell.builtin_failed = 0;
+		shell.builtin_running = 1;
 		builtin_write_reset();
 		int exit_code = builtin->execute(argc, argv);
+		shell.builtin_running = outer_running;
 		if (exit_code == -1) exit_code = shell.exit_code;
 
 		if (special && shell.builtin_failed && shell.options.posix && shell.mode != MD_INTERACTIVE && !executor_ignoring_errors())
@@ -487,8 +491,20 @@
 
 	// command: un builtin o un fichero, sin buscar funciones. Los fallos de un builtin especial
 	// no terminan el shell. El argv sigue siendo de quien llama
+	static int execute_argv_run(int argc, char **argv, int flags);
+
 	int execute_argv(int argc, char **argv, int flags) {
 		if (argc <= 0 || !argv || !argv[0]) return (0);
+
+		// Lo que ejecuta command ya no es el builtin: sus errores siguen gnu_errfmt
+		int outer_running = shell.builtin_running;
+		shell.builtin_running = 0;
+		int exit_code = execute_argv_run(argc, argv, flags);
+		shell.builtin_running = outer_running;
+		return (exit_code);
+	}
+
+	static int execute_argv_run(int argc, char **argv, int flags) {
 
 		const t_builtin *builtin = find_builtin(argv[0]);
 		if (builtin) return (run_builtin(builtin, argc, argv, 0));

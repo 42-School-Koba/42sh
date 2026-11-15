@@ -266,10 +266,16 @@
 		if (ret == -1) {
 			int error = errno;
 			ret = 1;
+			// El error del sistema no es del builtin, como file_error de bash: sigue gnu_errfmt
+			char	file_prefix[4096];
+			int		outer_running = shell.builtin_running;
+			shell.builtin_running = 0;
+			parser_runtime_prefix(file_prefix, sizeof(file_prefix));
+			shell.builtin_running = outer_running;
 			// En modo POSIX, un fichero que no existe termina un shell no interactivo
 			if (error == EISDIR)							dprintf(STDERR_FILENO, "%s: %s: %s: is a directory\n", prefix, argv[0], path);
 			else if (error == ENOENT && shell.options.posix)	dprintf(STDERR_FILENO, "%s: %s: %s: file not found\n", prefix, argv[0], result->argv[0]);
-			else											dprintf(STDERR_FILENO, "%s: %s: %s\n", prefix, path, strerror(error));
+			else											dprintf(STDERR_FILENO, "%s: %s: %s\n", file_prefix, path, strerror(error));
 			if (error == ENOENT && shell.options.posix) shell.builtin_failed = 1;
 		}
 

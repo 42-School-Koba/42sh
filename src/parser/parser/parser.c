@@ -124,18 +124,35 @@
 			return (shell.name);
 		}
 
+		// Lo que va entre el nombre y el número de línea: ": line " o, con gnu_errfmt, ":", como
+		// error_prolog de bash. Los errores de un builtin (builtin_error) no siguen la opción
+		static const char *line_separator(int builtin) {
+			if (shell.options.gnu_errfmt && !builtin) return (":");
+			return (": line ");
+		}
+
+		// El de un eval lleva el nombre de la entrada desde la que se llama, como bash: el script,
+		// el fichero donde se definió la función o "environment" con -c
+		static void eval_prefix(char *out, size_t size, const char *at, int line) {
+			char name[4096];
+
+			parser_runtime_name(name, sizeof(name));
+			snprintf(out, size, "%s: eval%s%d", name, at, line);
+		}
+
 		// Mismo formato que bash. Fuera del modo interactivo, la segunda línea repite la línea del error
 		static void print_error(const t_parser *parser, const char *message, int line, int show_line) {
 			char prefix[4096];
 
+			const char *at = line_separator(0);
 			switch (parser->source) {
-				case SOURCE_INTERACTIVE:	snprintf(prefix, sizeof(prefix), "%s", shell.name);						break;
-				case SOURCE_ARGUMENT:		snprintf(prefix, sizeof(prefix), "%s: -c: line %d", shell.name, line);		break;
-				case SOURCE_FILE:			snprintf(prefix, sizeof(prefix), "%s: line %d", parser->filename, line);	break;
-				case SOURCE_STDIN:			snprintf(prefix, sizeof(prefix), "%s: line %d", shell.name, line);			break;
-				case SOURCE_EVAL:			snprintf(prefix, sizeof(prefix), "%s: eval: line %d", shell.name, line);	break;
+				case SOURCE_INTERACTIVE:	snprintf(prefix, sizeof(prefix), "%s", shell.name);								break;
+				case SOURCE_ARGUMENT:		snprintf(prefix, sizeof(prefix), "%s: -c%s%d", shell.name, at, line);				break;
+				case SOURCE_FILE:			snprintf(prefix, sizeof(prefix), "%s%s%d", parser->filename, at, line);			break;
+				case SOURCE_STDIN:			snprintf(prefix, sizeof(prefix), "%s%s%d", shell.name, at, line);					break;
+				case SOURCE_EVAL:			eval_prefix(prefix, sizeof(prefix), at, line);									break;
 				case SOURCE_SUBSTITUTION:
-					snprintf(prefix, sizeof(prefix), "%s: command substitution: line %d", substitution_base(parser->outer), line);
+					snprintf(prefix, sizeof(prefix), "%s: command substitution%s%d", substitution_base(parser->outer), at, line);
 					break;
 			}
 
@@ -156,9 +173,10 @@
 		void parser_warning(t_lexer *lexer, const char *message, int line) {
 			const t_parser *parser = lexer->parser;
 
+			const char *at = line_separator(0);
 			if (!parser || parser->source == SOURCE_INTERACTIVE)	dprintf(2, "%s: warning: %s\n", shell.name, message);
-			else if (parser->source == SOURCE_FILE)				dprintf(2, "%s: line %d: warning: %s\n", parser->filename, line, message);
-			else												dprintf(2, "%s: line %d: warning: %s\n", shell.name, line, message);
+			else if (parser->source == SOURCE_FILE)				dprintf(2, "%s%s%d: warning: %s\n", parser->filename, at, line, message);
+			else												dprintf(2, "%s%s%d: warning: %s\n", shell.name, at, line, message);
 		}
 
 	#pragma endregion
@@ -332,11 +350,16 @@
 			int				in_function = 0;
 			const t_parser	*parser = message_parser(&in_function);
 
-			if (!parser || parser->source == SOURCE_INTERACTIVE)	snprintf(out, size, "%s", shell.name);
+			const char *at = line_separator(shell.builtin_running);
+			// Un eval sin entrada debajo, como la trampa EXIT al acabar el script: el nombre de la
+			// entrada principal, como bash, y la línea dentro del texto de la trampa
+			if (!parser && g_active && shell.mode == MD_FILE && shell.startup.script)	snprintf(out, size, "%s%s%d", shell.startup.script, at, shell.lineno);
+			else if (!parser && g_active && shell.mode != MD_INTERACTIVE)			snprintf(out, size, "%s%s%d", shell.message_name, at, shell.lineno);
+			else if (!parser || parser->source == SOURCE_INTERACTIVE)				snprintf(out, size, "%s", shell.name);
 			else if (in_function && shell.lineno <= 0)			snprintf(out, size, "%s", function_call_source());
-			else if (in_function)								snprintf(out, size, "%s: line %d", function_call_source(), shell.lineno);
-			else if (parser->source == SOURCE_FILE)				snprintf(out, size, "%s: line %d", parser->filename, shell.lineno);
-			else												snprintf(out, size, "%s: line %d", shell.message_name, shell.lineno);
+			else if (in_function)								snprintf(out, size, "%s%s%d", function_call_source(), at, shell.lineno);
+			else if (parser->source == SOURCE_FILE)				snprintf(out, size, "%s%s%d", parser->filename, at, shell.lineno);
+			else												snprintf(out, size, "%s%s%d", shell.message_name, at, shell.lineno);
 		}
 
 		// El mismo prefijo sin el número de línea, como el de sys_error de bash: los errores del
