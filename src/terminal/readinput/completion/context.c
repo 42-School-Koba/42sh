@@ -554,18 +554,23 @@
 	#pragma region "Word"
 
 		// La palabra normal: comando, argumento o destino de una redirección
-		static void word_completion(const char *line, size_t word_start, size_t cursor, const t_command_context *context, t_completion *completion) {
+		static int word_completion(const char *line, size_t word_start, size_t cursor, const t_command_context *context, t_completion *completion) {
 			char		*word = ft_strndup(line + word_start, cursor - word_start);
 			int			has_slash = (strchr(word, '/') != NULL);
 			t_complete_kind	kind = COMPLETE_FILE;
 
+			// Con no_empty_cmd_completion, el nombre de una orden no se completa si está vacío
+			if (context->command_position && word_start == cursor && shell.options.no_empty_cmd_completion) {
+				free(word);
+				return (0);
+			}
 			if (context->command_position) {
 				size_t value = assignment_value(line, word_start, cursor);
 				if (value) {
 					free(word);
 					path_completion(line, value, cursor, completion);
 					completion->kind = COMPLETE_FILE;
-					return;
+					return (1);
 				}
 				kind = COMPLETE_COMMAND;
 				if (has_slash) kind = COMPLETE_EXECUTABLE;
@@ -580,7 +585,7 @@
 					completion->glob = glob_word(line, word_start, cursor);
 					completion->glob_start = word_start;
 				}
-				return;
+				return (1);
 			}
 
 			// Los nombres no llevan directorio: la palabra entera, sin comillas
@@ -589,6 +594,7 @@
 			completion->word_start = 1;
 			completion->prefix = unquote(line, word_start, cursor, &quote, 0);
 			completion->end_quote = quote;
+			return (1);
 		}
 
 	#pragma endregion
@@ -712,10 +718,10 @@
 
 			t_command_context context = {0};
 			lex_command(line, command_start(&scan), word_start, &context);
-			word_completion(line, word_start, cursor, &context, completion);
+			int found = word_completion(line, word_start, cursor, &context, completion);
 			completion->command = context.command;
 			free(context.previous);
-			return (1);
+			return (found);
 		}
 
 	#pragma endregion

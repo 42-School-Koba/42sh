@@ -414,6 +414,12 @@ $ 42sh -c 'v="a b"; set -x; for x in $v; do :; done'
 
 **42sh:** busca las máquinas igual, y si no hay ninguna completa la palabra entera: `ls u\@lo_file`.
 
+## El nombre de la orden detrás de una redirección o de una asignación
+
+**bash:** al completar, decide si una palabra es el nombre de una orden por el carácter que tiene delante. Detrás de una redirección no lo es: `>f ec` + Tab no completa `echo`, y `>f ` + Tab lista ficheros. Detrás de una asignación, `x=1 ec` + Tab sí completa `echo`, pero `x=1 ` + Tab lista ficheros, y con `no_empty_cmd_completion` los sigue listando.
+
+**42sh:** la palabra que sigue a las redirecciones y asignaciones del principio es el nombre de la orden, como al ejecutarla: se completan órdenes, también con la palabra vacía, y con `no_empty_cmd_completion` no se completa nada.
+
 ## `HOSTFILE`
 
 **bash:** un `$include` del propio fichero (o un ciclo de ellos) agota la pila y bash se cae con `Segmentation fault` en cuanto se completa una máquina o se ejecuta `compgen -A hostname`. Una línea de más de 254 caracteres se parte en dos, y un nombre largo sale cortado. Y aunque el manual dice que con `HOSTFILE` sin valor o que no se puede leer se usa `/etc/hosts`, no da ninguna máquina.

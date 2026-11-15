@@ -621,6 +621,31 @@ def test_hostcomplete(home):
 	return True, ""
 
 
+def test_no_empty_cmd_completion(home):
+	"""no_empty_cmd_completion: Tab no completa el nombre de una orden vacío (línea vacía, tras ; o
+	( o $( ), pero sí uno empezado y los argumentos. complete -E solo en la línea vacía y -I en
+	cualquier otra primera palabra, también vacía. Como bash."""
+	base = make_files(home)
+	option = ["shopt -s no_empty_cmd_completion", f"cd {base}"]
+	checks = [
+		(option, "\t\t", ""),
+		(option, "echo a; \t\t", "echo a;"),
+		(option, "echo $(\t\t", "echo $("),
+		(option, "unali\t", "unalias "),
+		(option, "ls su\t", "ls subdir/"),
+		(option + ["complete -E -W 'e1 e2'"], "\t", "e"),
+		(["complete -I -W 'i1 i2'"], "echo; \t", "echo; i"),
+		(["complete -I -W 'i1 i2'", "complete -E -W 'e1 e2'"], "\t", "e"),
+		(["complete -I -W 'i1 i2'", "complete -E -W 'e1 e2'"], " \t", " i"),
+		(["complete -I -W 'i1 i2'", "complete -E -W 'e1 e2'"], "(\t", "(i"),
+	]
+	for setup, keys, expected in checks:
+		prompt, lines, line = completion_line(home, setup, keys)
+		if line != (prompt + expected).rstrip() or len([row for row in lines if row]) != 1:
+			return False, f"{setup} {keys!r}: pantalla {[row for row in lines if row]}, se esperaba {expected!r}"
+	return True, ""
+
+
 def test_completar_programable(home):
 	"""complete como bash: -F con COMPREPLY, -W, -o nospace y filenames, -D, -E y compopt dentro de
 	la función. Una orden sin especificación se completa como siempre."""

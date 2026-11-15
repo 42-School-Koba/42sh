@@ -414,16 +414,15 @@
 	#pragma region "Find"
 
 		// La especificación de la palabra del cursor, como programmable_completions de bash: en
-		// la primera palabra, -E si la orden está vacía o -I; en las demás, la de la orden, la de
-		// su nombre sin directorio o -D. Sin ninguna, el autocompletado de siempre
+		// la primera palabra, -E si la línea entera está vacía o -I (también si la palabra está
+		// vacía, tras ; o ( o espacios); en las demás, la de la orden, la de su nombre sin
+		// directorio o -D. Sin ninguna, el autocompletado de siempre
 		static const t_compspec *find_compspec(const t_comp_words *words, char **command) {
 			*command = NULL;
 			if (!shell.options.progcomp) return (NULL);
 			if (!words->cword) {
-				int empty = (words->count == 1 && !words->words[0][0]);
-				if (empty && compspec_find(COMPSPEC_EMPTY))	return (compspec_find(COMPSPEC_EMPTY));
-				if (!empty)									return (compspec_find(COMPSPEC_INITIAL));
-				return (NULL);
+				if (!buffer.length && compspec_find(COMPSPEC_EMPTY)) return (compspec_find(COMPSPEC_EMPTY));
+				return (compspec_find(COMPSPEC_INITIAL));
 			}
 
 			*command = compline_dequote(words->words[0], strlen(words->words[0]));
