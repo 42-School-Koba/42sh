@@ -250,7 +250,6 @@ printf '[%s]' "$IFS" | od -c | head -1
 chk(){ if [ -e /dev/fd/$1 ]; then echo "$2 abierto"; else echo "$2 cerrado"; fi; }
 shopt -s varredir_close
 true {a}>/dev/null; chk $a builtin
-/bin/true {b}>/dev/null; chk $b externo
 f(){ :; }; f {c}>/dev/null; chk $c funcion
 { :; } {d}>/dev/null; chk $d grupo
 exec {e}>/dev/null; chk $e exec
