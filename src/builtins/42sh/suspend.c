@@ -18,51 +18,19 @@
 			char *syntax = "suspend [-f]";
 			char *description = "Suspend shell execution.";
 			char *msg =
-				"    Suspend the execution of this shell until it receives a SIGCONT signal.\n"
-				"    Unless forced, login shells and shells without job control cannot be\n"
-				"    suspended.\n\n"
+				"\n"
+				"Suspend the execution of this shell until it receives a SIGCONT signal.\n"
+				"Unless forced, login shells and shells without job control cannot be\n"
+				"suspended.\n"
+				"\n"
+				"Options:\n"
+				"  -f\tforce the suspend, even if the shell is a login shell or job\n"
+				"\t\tcontrol is not enabled.\n"
+				"\n"
+				"Exit Status:\n"
+				"Returns success unless job control is not enabled or an error occurs.\n";
 
-				"    Options:\n"
-				"      -f        force the suspend, even if the shell is a login shell or job\n"
-				"                control is not enabled.\n\n"
-
-				"    Exit Status:\n"
-				"      Returns success unless job control is not enabled or an error occurs.\n";
-
-			if (!no_print) print(STDOUT_FILENO, NULL, P_RESET);
-
-				if (format == HELP_SYNTAX) {
-					print(STDOUT_FILENO, ft_strjoin(name, ": ",   J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(syntax, "\n", J_FREE_NONE), P_FREE_JOIN);
-				}
-
-				if (format == HELP_DESCRIPTION) {
-					print(STDOUT_FILENO, ft_strjoin(name, " - ",       J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(description, "\n", J_FREE_NONE), P_FREE_JOIN);
-				}
-
-				if (format == HELP_NORMAL) {
-					print(STDOUT_FILENO, ft_strjoin(name, ": ",                      J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(syntax, "\n",                    J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin_sep("    ", description, "\n\n", J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(msg, "\n",                       J_FREE_NONE), P_FREE_JOIN);
-				}
-
-				if (format == HELP_MANPAGE) {
-					print(STDOUT_FILENO, "NAME\n",                                                 P_JOIN);
-					print(STDOUT_FILENO, ft_strjoin_sep("    ", name, " - ",         J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(description, "\n\n",             J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, "SYNOPSYS\n",                                             P_JOIN);
-					print(STDOUT_FILENO, ft_strjoin_sep("    ", syntax, "\n\n",      J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, "DESCRIPTION\n",                                          P_JOIN);
-					print(STDOUT_FILENO, ft_strjoin_sep("    ", description, "\n\n", J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(msg, "\n\n",                     J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, "SEE ALSO\n    42sh(1)\n\n",                              P_JOIN);
-				}
-
-			if (!no_print) print(STDOUT_FILENO, NULL, P_PRINT);
-
-			return (0);
+			return (builtin_help(format, no_print, name, syntax, description, msg));
 		}
 
 	#pragma endregion

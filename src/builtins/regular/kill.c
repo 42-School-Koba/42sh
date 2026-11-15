@@ -27,58 +27,26 @@
 			char *syntax = "kill [-s sigspec | -n signum | -sigspec] pid | jobspec ... or kill -l [sigspec]";
 			char *description = "Send a signal to a job.";
 			char *msg =
-				"    Send the processes identified by PID or JOB_SPEC the signal named by\n"
-				"    SIG_SPEC or SIGNUM.  If neither SIG_SPEC nor SIGNUM is present, then\n"
-				"    SIGTERM is assumed.\n\n"
+				"\n"
+				"Send the processes identified by PID or JOBSPEC the signal named by\n"
+				"SIGSPEC or SIGNUM.  If neither SIGSPEC nor SIGNUM is present, then\n"
+				"SIGTERM is assumed.\n"
+				"\n"
+				"Options:\n"
+				"  -s sig\tSIG is a signal name\n"
+				"  -n sig\tSIG is a signal number\n"
+				"  -l\tlist the signal names; if arguments follow `-l' they are\n"
+				"\t\tassumed to be signal numbers for which names should be listed\n"
+				"  -L\tsynonym for -l\n"
+				"\n"
+				"Kill is a shell builtin for two reasons: it allows job IDs to be used\n"
+				"instead of process IDs, and allows processes to be killed if the limit\n"
+				"on processes that you can create is reached.\n"
+				"\n"
+				"Exit Status:\n"
+				"Returns success unless an invalid option is given or an error occurs.\n";
 
-				"    Options:\n"
-				"      -s sig    SIG is a signal name\n"
-				"      -n sig    SIG is a signal number\n"
-				"      -l        list the signal names; if arguments follow `-l' they are\n"
-				"                assumed to be signal numbers for which names should be listed\n"
-				"      -L        synonym for -l\n\n"
-
-				"    Kill is a shell builtin for two reasons: it allows job IDs to be used\n"
-				"    instead of process IDs, and allows processes to be killed if the limit\n"
-				"    on processes that you can create is reached.\n\n"
-
-				"    Exit Status:\n"
-				"      Returns success unless an invalid option is given or an error occurs.\n";
-
-			if (!no_print) print(STDOUT_FILENO, NULL, P_RESET);
-
-				if (format == HELP_SYNTAX) {
-					print(STDOUT_FILENO, ft_strjoin(name, ": ",   J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(syntax, "\n", J_FREE_NONE), P_FREE_JOIN);
-				}
-
-				if (format == HELP_DESCRIPTION) {
-					print(STDOUT_FILENO, ft_strjoin(name, " - ",       J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(description, "\n", J_FREE_NONE), P_FREE_JOIN);
-				}
-
-				if (format == HELP_NORMAL) {
-					print(STDOUT_FILENO, ft_strjoin(name, ": ",                      J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(syntax, "\n",                    J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin_sep("    ", description, "\n\n", J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(msg, "\n",                       J_FREE_NONE), P_FREE_JOIN);
-				}
-
-				if (format == HELP_MANPAGE) {
-					print(STDOUT_FILENO, "NAME\n",                                                 P_JOIN);
-					print(STDOUT_FILENO, ft_strjoin_sep("    ", name, " - ",         J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(description, "\n\n",             J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, "SYNOPSYS\n",                                             P_JOIN);
-					print(STDOUT_FILENO, ft_strjoin_sep("    ", syntax, "\n\n",      J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, "DESCRIPTION\n",                                          P_JOIN);
-					print(STDOUT_FILENO, ft_strjoin_sep("    ", description, "\n\n", J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(msg, "\n\n",                     J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, "SEE ALSO\n    42sh(1)\n\n",                              P_JOIN);
-				}
-
-			if (!no_print) print(STDOUT_FILENO, NULL, P_PRINT);
-
-			return (0);
+			return (builtin_help(format, no_print, name, syntax, description, msg));
 		}
 
 	#pragma endregion

@@ -16,46 +16,15 @@
 			char *syntax = "fg [job_spec]";
 			char *description = "Move job to the foreground.";
 			char *msg =
-				"    Place the JOB_SPEC in the foreground, making it the current job.\n"
-				"    If JOB_SPEC is not present, the shell's notion of the current job is used.\n\n"
+				"\n"
+				"Place the job identified by JOB_SPEC in the foreground, making it the\n"
+				"current job.  If JOB_SPEC is not present, the shell's notion of the\n"
+				"current job is used.\n"
+				"\n"
+				"Exit Status:\n"
+				"Status of command placed in foreground, or failure if an error occurs.\n";
 
-				"    Exit Status:\n"
-				"      Status of command placed in foreground, or failure if an error occurs.\n";
-
-			if (!no_print) print(STDOUT_FILENO, NULL, P_RESET);
-
-				if (format == HELP_SYNTAX) {
-					print(STDOUT_FILENO, ft_strjoin(name, ": ",   J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(syntax, "\n", J_FREE_NONE), P_FREE_JOIN);
-				}
-
-				if (format == HELP_DESCRIPTION) {
-					print(STDOUT_FILENO, ft_strjoin(name, " - ",       J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(description, "\n", J_FREE_NONE), P_FREE_JOIN);
-				}
-
-				if (format == HELP_NORMAL) {
-					print(STDOUT_FILENO, ft_strjoin(name, ": ",                      J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(syntax, "\n",                    J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin_sep("    ", description, "\n\n", J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(msg, "\n",                       J_FREE_NONE), P_FREE_JOIN);
-				}
-
-				if (format == HELP_MANPAGE) {
-					print(STDOUT_FILENO, "NAME\n",                                                 P_JOIN);
-					print(STDOUT_FILENO, ft_strjoin_sep("    ", name, " - ",         J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(description, "\n\n",             J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, "SYNOPSYS\n",                                             P_JOIN);
-					print(STDOUT_FILENO, ft_strjoin_sep("    ", syntax, "\n\n",      J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, "DESCRIPTION\n",                                          P_JOIN);
-					print(STDOUT_FILENO, ft_strjoin_sep("    ", description, "\n\n", J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(msg, "\n\n",                     J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, "SEE ALSO\n    42sh(1)\n\n",                              P_JOIN);
-				}
-
-			if (!no_print) print(STDOUT_FILENO, NULL, P_PRINT);
-
-			return (0);
+			return (builtin_help(format, no_print, name, syntax, description, msg));
 		}
 
 	#pragma endregion

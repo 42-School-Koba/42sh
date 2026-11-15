@@ -17,55 +17,23 @@
 			char *syntax = "shopt [-pqsu] [-o] [optname ...]";
 			char *description = "Set and unset shell options.";
 			char *msg =
-				"    Change the setting of each shell option OPTNAME.  Without any option\n"
-				"    arguments, list each supplied OPTNAME, or all shell options if no\n"
-				"    OPTNAMEs are given, with an indication of whether or not each is set.\n\n"
+				"\n"
+				"Change the setting of each shell option OPTNAME.  Without any option\n"
+				"arguments, list each supplied OPTNAME, or all shell options if no\n"
+				"OPTNAMEs are given, with an indication of whether or not each is set.\n"
+				"\n"
+				"Options:\n"
+				"  -o\trestrict OPTNAMEs to those defined for use with `set -o'\n"
+				"  -p\tprint each shell option with an indication of its status\n"
+				"  -q\tsuppress output\n"
+				"  -s\tenable (set) each OPTNAME\n"
+				"  -u\tdisable (unset) each OPTNAME\n"
+				"\n"
+				"Exit Status:\n"
+				"Returns success if OPTNAME is enabled; fails if an invalid option is\n"
+				"given or OPTNAME is disabled.\n";
 
-				"    Options:\n"
-				"      -o        restrict OPTNAMEs to those defined for use with `set -o'\n"
-				"      -p        print each shell option with an indication of its status\n"
-				"      -q        suppress output\n"
-				"      -s        enable (set) each OPTNAME\n"
-				"      -u        disable (unset) each OPTNAME\n\n"
-
-				"    Exit Status:\n"
-				"      Returns success if OPTNAME is enabled; fails if an invalid option is\n"
-				"      given or OPTNAME is disabled.\n";
-
-			if (!no_print) print(STDOUT_FILENO, NULL, P_RESET);
-
-				if (format == HELP_SYNTAX) {
-					print(STDOUT_FILENO, ft_strjoin(name, ": ",   J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(syntax, "\n", J_FREE_NONE), P_FREE_JOIN);
-				}
-
-				if (format == HELP_DESCRIPTION) {
-					print(STDOUT_FILENO, ft_strjoin(name, " - ",       J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(description, "\n", J_FREE_NONE), P_FREE_JOIN);
-				}
-
-				if (format == HELP_NORMAL) {
-					print(STDOUT_FILENO, ft_strjoin(name, ": ",                      J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(syntax, "\n",                    J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin_sep("    ", description, "\n\n", J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(msg, "\n",                       J_FREE_NONE), P_FREE_JOIN);
-				}
-
-				if (format == HELP_MANPAGE) {
-					print(STDOUT_FILENO, "NAME\n",                                                 P_JOIN);
-					print(STDOUT_FILENO, ft_strjoin_sep("    ", name, " - ",         J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(description, "\n\n",             J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, "SYNOPSYS\n",                                             P_JOIN);
-					print(STDOUT_FILENO, ft_strjoin_sep("    ", syntax, "\n\n",      J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, "DESCRIPTION\n",                                          P_JOIN);
-					print(STDOUT_FILENO, ft_strjoin_sep("    ", description, "\n\n", J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(msg, "\n\n",                     J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, "SEE ALSO\n    42sh(1)\n\n",                              P_JOIN);
-				}
-
-			if (!no_print) print(STDOUT_FILENO, NULL, P_PRINT);
-
-			return (0);
+			return (builtin_help(format, no_print, name, syntax, description, msg));
 		}
 
 	#pragma endregion

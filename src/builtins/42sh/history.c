@@ -16,64 +16,37 @@
 			char *syntax = "history [-c] [-d offset] [n] or history -anrw [filename] or history -ps arg [arg...]";
 			char *description = "Display or manipulate the history list.";
 			char *msg =
-			"    Display the history list with line numbers\n"
-			"    An argument of [n] lists only the last [n] entries.\n\n"
+				"\n"
+				"Display the history list with line numbers, prefixing each modified\n"
+				"entry with a `*'.  An argument of N lists only the last N entries.\n"
+				"\n"
+				"Options:\n"
+				"  -c\tclear the history list by deleting all of the entries\n"
+				"  -d offset\tdelete the history entry at position OFFSET. Negative\n"
+				"\t\toffsets count back from the end of the history list\n"
+				"\n"
+				"  -a\tappend history lines from this session to the history file\n"
+				"  -n\tread all history lines not already read from the history file\n"
+				"\t\tand append them to the history list\n"
+				"  -r\tread the history file and append the contents to the history\n"
+				"\t\tlist\n"
+				"  -w\twrite the current history to the history file\n"
+				"\n"
+				"  -p\tperform history expansion on each ARG and display the result\n"
+				"\t\twithout storing it in the history list\n"
+				"  -s\tappend the ARGs to the history list as a single entry\n"
+				"\n"
+				"If FILENAME is given, it is used as the history file.  Otherwise,\n"
+				"if HISTFILE has a value, that is used, else ~/.bash_history.\n"
+				"\n"
+				"If the HISTTIMEFORMAT variable is set and not null, its value is used\n"
+				"as a format string for strftime(3) to print the time stamp associated\n"
+				"with each displayed history entry.  No time stamps are printed otherwise.\n"
+				"\n"
+				"Exit Status:\n"
+				"Returns success unless an invalid option is given or an error occurs.\n";
 
-			"    Options:\n"
-			"      -c        clear the history list by deleting all of the entries\n"
-			"      -d offset delete the history entry at position OFFSET. Negative\n"
-			"                offsets count back from the end of the history list\n\n"
-
-			"      -a        append history commands from this session to the history file\n"
-			"      -n        read all history commands not already read from the history file\n"
-			"                and append them to the history list before session commands\n"
-			"      -r        read the history file and overwrite the current history\n"
-			"      -w        write the current history to the history file\n\n"
-
-			"      -p        perform history expansion on each ARG and display the result\n"
-			"                without storing it in the history list\n"
-			"      -s        append the ARGs to the history list as a single entry\n\n"
-
-			"    If FILENAME is given, it is used as the history file. Otherwise,\n"
-			"    if HISTFILE has a value, that is used, else ~/.42sh_history.\n\n"
-
-			"    Exit Status:\n"
-			"      Returns success unless an invalid option is given or an error occurs.\n";
-
-			if (!no_print) print(STDOUT_FILENO, NULL, P_RESET);
-
-				if (format == HELP_SYNTAX) {
-					print(STDOUT_FILENO, ft_strjoin(name, ": ",   J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(syntax, "\n", J_FREE_NONE), P_FREE_JOIN);
-				}
-
-				if (format == HELP_DESCRIPTION) {
-					print(STDOUT_FILENO, ft_strjoin(name, " - ",       J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(description, "\n", J_FREE_NONE), P_FREE_JOIN);
-				}
-
-				if (format == HELP_NORMAL) {
-					print(STDOUT_FILENO, ft_strjoin(name, ": ",                      J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(syntax, "\n",                    J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin_sep("    ", description, "\n\n", J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(msg, "\n",                       J_FREE_NONE), P_FREE_JOIN);
-				}
-
-				if (format == HELP_MANPAGE) {
-					print(STDOUT_FILENO, "NAME\n",                                                 P_JOIN);
-					print(STDOUT_FILENO, ft_strjoin_sep("    ", name, " - ",         J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(description, "\n\n",             J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, "SYNOPSYS\n",                                             P_JOIN);
-					print(STDOUT_FILENO, ft_strjoin_sep("    ", syntax, "\n\n",      J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, "DESCRIPTION\n",                                          P_JOIN);
-					print(STDOUT_FILENO, ft_strjoin_sep("    ", description, "\n\n", J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(msg, "\n\n",                     J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, "SEE ALSO\n    42sh(1)\n\n",                              P_JOIN);
-				}
-
-			if (!no_print) print(STDOUT_FILENO, NULL, P_PRINT);
-
-			return (0);
+			return (builtin_help(format, no_print, name, syntax, description, msg));
 		}
 
 	#pragma endregion

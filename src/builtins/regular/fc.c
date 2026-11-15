@@ -29,62 +29,30 @@
 			char *syntax = "fc [-e ename] [-lnr] [first] [last] or fc -s [pat=rep] [command]";
 			char *description = "Display or execute commands from the history list.";
 			char *msg =
-			"    fc is used to list or edit and re-execute commands from the history list.\n"
-			"    FIRST and LAST can be numbers specifying the range, or FIRST can be a\n"
-			"    string, which means the most recent command beginning with that\n"
-			"    string.\n\n"
+				"\n"
+				"fc is used to list or edit and re-execute commands from the history list.\n"
+				"FIRST and LAST can be numbers specifying the range, or FIRST can be a\n"
+				"string, which means the most recent command beginning with that\n"
+				"string.\n"
+				"\n"
+				"Options:\n"
+				"  -e ENAME\tselect which editor to use.  Default is FCEDIT, then EDITOR,\n"
+				"\t\tthen vi\n"
+				"  -l \tlist lines instead of editing\n"
+				"  -n\tomit line numbers when listing\n"
+				"  -r\treverse the order of the lines (newest listed first)\n"
+				"\n"
+				"With the `fc -s [pat=rep ...] [command]' format, COMMAND is\n"
+				"re-executed after the substitution OLD=NEW is performed.\n"
+				"\n"
+				"A useful alias to use with this is r='fc -s', so that typing `r cc'\n"
+				"runs the last command beginning with `cc' and typing `r' re-executes\n"
+				"the last command.\n"
+				"\n"
+				"Exit Status:\n"
+				"Returns success or status of executed command; non-zero if an error occurs.\n";
 
-			"    Options:\n"
-			"      -e ENAME  select which editor to use.  Default is FCEDIT, then EDITOR,\n"
-			"                then vi\n"
-			"      -l        list lines instead of editing\n"
-			"      -n        omit line numbers when listing\n"
-			"      -r        reverse the order of the lines (newest listed first)\n\n"
-
-			"    With the `fc -s [pat=rep ...] [command]' format, COMMAND is\n"
-			"    re-executed after the substitution OLD=NEW is performed.\n\n"
-
-			"    A useful alias to use with this is r='fc -s', so that typing `r cc'\n"
-			"    runs the last command beginning with `cc' and typing `r' re-executes\n"
-			"    the last command.\n\n"
-
-			"    Exit Status:\n"
-			"      Returns success or status of executed command; non-zero if an error occurs.\n";
-
-			if (!no_print) print(STDOUT_FILENO, NULL, P_RESET);
-
-			if (format == HELP_SYNTAX) {
-				print(STDOUT_FILENO, ft_strjoin(name, ": ", 0), P_FREE_JOIN);
-				print(STDOUT_FILENO, ft_strjoin(syntax, "\n", 0), P_FREE_JOIN);
-			}
-
-			if (format == HELP_DESCRIPTION) {
-				print(STDOUT_FILENO, ft_strjoin(name, " - ", 0), P_FREE_JOIN);
-				print(STDOUT_FILENO, ft_strjoin(description, "\n", 0), P_FREE_JOIN);
-			}
-
-			if (format == HELP_NORMAL) {
-				print(STDOUT_FILENO, ft_strjoin(name, ": ", 0), P_FREE_JOIN);
-				print(STDOUT_FILENO, ft_strjoin(syntax, "\n", 0), P_FREE_JOIN);
-				print(STDOUT_FILENO, ft_strjoin_sep("    ", description, "\n\n", 0), P_FREE_JOIN);
-				print(STDOUT_FILENO, ft_strjoin(msg, "\n", 0), P_FREE_JOIN);
-			}
-
-			if (format == HELP_MANPAGE) {
-				print(STDOUT_FILENO, "NAME\n", P_JOIN);
-				print(STDOUT_FILENO, ft_strjoin_sep("    ", name, " - ", 0), P_FREE_JOIN);
-				print(STDOUT_FILENO, ft_strjoin(description, "\n\n", 0), P_FREE_JOIN);
-				print(STDOUT_FILENO, "SYNOPSYS\n", P_JOIN);
-				print(STDOUT_FILENO, ft_strjoin_sep("    ", syntax, "\n\n", 0), P_FREE_JOIN);
-				print(STDOUT_FILENO, "DESCRIPTION\n", P_JOIN);
-				print(STDOUT_FILENO, ft_strjoin_sep("    ", description, "\n\n", 0), P_FREE_JOIN);
-				print(STDOUT_FILENO, ft_strjoin(msg, "\n\n", 0), P_FREE_JOIN);
-				print(STDOUT_FILENO, "SEE ALSO\n    42sh(1)\n\n", P_JOIN);
-			}
-
-			if (!no_print) print(STDOUT_FILENO, NULL, P_PRINT);
-
-			return (0);
+			return (builtin_help(format, no_print, name, syntax, description, msg));
 		}
 
 	#pragma endregion

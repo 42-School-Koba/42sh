@@ -146,6 +146,75 @@
 
 	#pragma endregion
 
+	#pragma region "Help Text"
+
+		// Cada línea del texto con la sangría de bash (BASE_INDENT), también las vacías
+		static void help_lines(const char *text) {
+			while (text && *text) {
+				const char	*end = strchr(text, '\n');
+				size_t		len = strlen(text);
+				if (end) len = (size_t)(end - text);
+
+				char *line = ft_strndup(text, len);
+				print(STDOUT_FILENO, "    ", P_JOIN);
+				print(STDOUT_FILENO, line, P_FREE_JOIN);
+				print(STDOUT_FILENO, "\n", P_JOIN);
+				text += len;
+				if (*text == '\n') text++;
+			}
+		}
+
+		// La ayuda de un builtin o de un tema de help, como help_builtin de bash: help -s escribe
+		// la sintaxis, help -d la descripción, help el texto entero y help -m una página de
+		// manual. msg es el texto sin la descripción ni la sangría, con una línea por \n. Con
+		// no_print se queda en el búfer de print, para que help junte varias
+		int builtin_help(int format, int no_print, const char *name, const char *syntax, const char *description, const char *msg) {
+			if (!no_print) print(STDOUT_FILENO, NULL, P_RESET);
+
+			if (format == HELP_SYNTAX || format == HELP_NORMAL) {
+				print(STDOUT_FILENO, name, P_JOIN);
+				print(STDOUT_FILENO, ": ", P_JOIN);
+				print(STDOUT_FILENO, syntax, P_JOIN);
+				print(STDOUT_FILENO, "\n", P_JOIN);
+			}
+			if (format == HELP_DESCRIPTION) {
+				print(STDOUT_FILENO, name, P_JOIN);
+				print(STDOUT_FILENO, " - ", P_JOIN);
+				print(STDOUT_FILENO, description, P_JOIN);
+				print(STDOUT_FILENO, "\n", P_JOIN);
+			}
+			if (format == HELP_NORMAL) {
+				help_lines(description);
+				help_lines(msg);
+			}
+			if (format == HELP_MANPAGE) {
+				print(STDOUT_FILENO, "NAME\n    ", P_JOIN);
+				print(STDOUT_FILENO, name, P_JOIN);
+				print(STDOUT_FILENO, " - ", P_JOIN);
+				print(STDOUT_FILENO, description, P_JOIN);
+				print(STDOUT_FILENO, "\n\nSYNOPSIS\n    ", P_JOIN);
+				print(STDOUT_FILENO, syntax, P_JOIN);
+				print(STDOUT_FILENO, "\n\nDESCRIPTION\n", P_JOIN);
+				help_lines(description);
+				help_lines(msg);
+				print(STDOUT_FILENO,
+					"\n"
+					"SEE ALSO\n"
+					"    " PROYECTNAME "(1)\n"
+					"\n"
+					"IMPLEMENTATION\n"
+					"    " PROYECTNAME ", version " VERSION "\n"
+					"    Copyright (C) 2026 Kobayashi Corp ⓒ.\n"
+					"    This is free software: you are free to change and redistribute it.\n"
+					"\n", P_JOIN);
+			}
+
+			if (!no_print) print(STDOUT_FILENO, NULL, P_PRINT);
+			return (0);
+		}
+
+	#pragma endregion
+
 	#pragma region "Print"
 
 		// Como list_some_builtins de bash, en orden alfabético: los habilitados como enable NOMBRE y

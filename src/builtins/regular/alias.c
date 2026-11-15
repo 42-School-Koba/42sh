@@ -17,53 +17,22 @@
 			char *syntax = "alias [-p] [name[=value] ... ]";
 			char *description = "Define or display aliases.";
 			char *msg =
-				"    Without arguments, `alias' prints the list of aliases in the reusable\n"
-				"    form `alias NAME=VALUE' on standard output.\n\n"
+				"\n"
+				"Without arguments, `alias' prints the list of aliases in the reusable\n"
+				"form `alias NAME=VALUE' on standard output.\n"
+				"\n"
+				"Otherwise, an alias is defined for each NAME whose VALUE is given.\n"
+				"A trailing space in VALUE causes the next word to be checked for\n"
+				"alias substitution when the alias is expanded.\n"
+				"\n"
+				"Options:\n"
+				"  -p\tprint all defined aliases in a reusable format\n"
+				"\n"
+				"Exit Status:\n"
+				"alias returns true unless a NAME is supplied for which no alias has been\n"
+				"defined.\n";
 
-				"    Otherwise, an alias is defined for each NAME whose VALUE is given.\n"
-				"    A trailing space in VALUE causes the next word to be checked for\n"
-				"    alias substitution when the alias is expanded.\n\n"
-
-				"    Options:\n"
-				"      -p        print all defined aliases in a reusable format\n\n"
-
-				"    Exit Status:\n"
-				"      Returns success unless a NAME is supplied for which no alias has been defined.\n";
-
-			if (!no_print) print(STDOUT_FILENO, NULL, P_RESET);
-
-				if (format == HELP_SYNTAX) {
-					print(STDOUT_FILENO, ft_strjoin(name, ": ",   J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(syntax, "\n", J_FREE_NONE), P_FREE_JOIN);
-				}
-
-				if (format == HELP_DESCRIPTION) {
-					print(STDOUT_FILENO, ft_strjoin(name, " - ",       J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(description, "\n", J_FREE_NONE), P_FREE_JOIN);
-				}
-
-				if (format == HELP_NORMAL) {
-					print(STDOUT_FILENO, ft_strjoin(name, ": ",                      J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(syntax, "\n",                    J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin_sep("    ", description, "\n\n", J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(msg, "\n",                       J_FREE_NONE), P_FREE_JOIN);
-				}
-
-				if (format == HELP_MANPAGE) {
-					print(STDOUT_FILENO, "NAME\n",                                                 P_JOIN);
-					print(STDOUT_FILENO, ft_strjoin_sep("    ", name, " - ",         J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(description, "\n\n",             J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, "SYNOPSYS\n",                                             P_JOIN);
-					print(STDOUT_FILENO, ft_strjoin_sep("    ", syntax, "\n\n",      J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, "DESCRIPTION\n",                                          P_JOIN);
-					print(STDOUT_FILENO, ft_strjoin_sep("    ", description, "\n\n", J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(msg, "\n\n",                     J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, "SEE ALSO\n    42sh(1)\n\n",                              P_JOIN);
-				}
-
-			if (!no_print) print(STDOUT_FILENO, NULL, P_PRINT);
-
-			return (0);
+			return (builtin_help(format, no_print, name, syntax, description, msg));
 		}
 
 	#pragma endregion

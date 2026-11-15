@@ -15,62 +15,30 @@
 			char *syntax = "popd [-n] [+N | -N]";
 			char *description = "Remove directories from stack.";
 			char *msg =
-				"    Removes entries from the directory stack.  With no arguments, removes\n"
-				"    the top directory from the stack, and changes to the new top directory.\n\n"
+				"\n"
+				"Removes entries from the directory stack.  With no arguments, removes\n"
+				"the top directory from the stack, and changes to the new top directory.\n"
+				"\n"
+				"Options:\n"
+				"  -n\tSuppresses the normal change of directory when removing\n"
+				"\t\tdirectories from the stack, so only the stack is manipulated.\n"
+				"\n"
+				"Arguments:\n"
+				"  +N\tRemoves the Nth entry counting from the left of the list\n"
+				"\t\tshown by `dirs', starting with zero.  For example: `popd +0'\n"
+				"\t\tremoves the first directory, `popd +1' the second.\n"
+				"\n"
+				"  -N\tRemoves the Nth entry counting from the right of the list\n"
+				"\t\tshown by `dirs', starting with zero.  For example: `popd -0'\n"
+				"\t\tremoves the last directory, `popd -1' the next to last.\n"
+				"\n"
+				"The `dirs' builtin displays the directory stack.\n"
+				"\n"
+				"Exit Status:\n"
+				"Returns success unless an invalid argument is supplied or the directory\n"
+				"change fails.\n";
 
-				"    Options:\n"
-				"      -n        Suppresses the normal change of directory when removing\n"
-				"                directories from the stack, so only the stack is manipulated.\n\n"
-
-				"    Arguments:\n"
-				"      +N        Removes the Nth entry counting from the left of the list\n"
-				"                shown by `dirs', starting with zero.  For example: `popd +0'\n"
-				"                removes the first directory, `popd +1' the second.\n\n"
-
-				"      -N        Removes the Nth entry counting from the right of the list\n"
-				"                shown by `dirs', starting with zero.  For example: `popd -0'\n"
-				"                removes the last directory, `popd -1' the next to last.\n\n"
-
-				"    The `dirs' builtin displays the directory stack.\n\n"
-
-				"    Exit Status:\n"
-				"      Returns success unless an invalid argument is supplied or the\n"
-				"      directory change fails.\n";
-
-			if (!no_print) print(STDOUT_FILENO, NULL, P_RESET);
-
-				if (format == HELP_SYNTAX) {
-					print(STDOUT_FILENO, ft_strjoin(name, ": ",   J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(syntax, "\n", J_FREE_NONE), P_FREE_JOIN);
-				}
-
-				if (format == HELP_DESCRIPTION) {
-					print(STDOUT_FILENO, ft_strjoin(name, " - ",       J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(description, "\n", J_FREE_NONE), P_FREE_JOIN);
-				}
-
-				if (format == HELP_NORMAL) {
-					print(STDOUT_FILENO, ft_strjoin(name, ": ",                      J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(syntax, "\n",                    J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin_sep("    ", description, "\n\n", J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(msg, "\n",                       J_FREE_NONE), P_FREE_JOIN);
-				}
-
-				if (format == HELP_MANPAGE) {
-					print(STDOUT_FILENO, "NAME\n",                                                 P_JOIN);
-					print(STDOUT_FILENO, ft_strjoin_sep("    ", name, " - ",         J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(description, "\n\n",             J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, "SYNOPSYS\n",                                             P_JOIN);
-					print(STDOUT_FILENO, ft_strjoin_sep("    ", syntax, "\n\n",      J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, "DESCRIPTION\n",                                          P_JOIN);
-					print(STDOUT_FILENO, ft_strjoin_sep("    ", description, "\n\n", J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(msg, "\n\n",                     J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, "SEE ALSO\n    42sh(1)\n\n",                              P_JOIN);
-				}
-
-			if (!no_print) print(STDOUT_FILENO, NULL, P_PRINT);
-
-			return (0);
+			return (builtin_help(format, no_print, name, syntax, description, msg));
 		}
 
 	#pragma endregion

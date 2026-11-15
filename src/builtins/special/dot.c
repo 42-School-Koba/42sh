@@ -23,50 +23,18 @@
 				char *name = "source";
 				char *syntax = "source filename [arguments]";
 				char *description = "Execute commands from a file in the current shell.";
-				char *msg = 
-				"    Read and execute commands from FILENAME in the current shell.  The\n"
-				"    entries in $PATH are used to find the directory containing FILENAME.\n"
-				"    If any ARGUMENTS are supplied, they become the positional parameters\n"
-				"    when FILENAME is executed.\n\n"
+				char *msg =
+					"\n"
+					"Read and execute commands from FILENAME in the current shell.  The\n"
+					"entries in $PATH are used to find the directory containing FILENAME.\n"
+					"If any ARGUMENTS are supplied, they become the positional parameters\n"
+					"when FILENAME is executed.\n"
+					"\n"
+					"Exit Status:\n"
+					"Returns the status of the last command executed in FILENAME; fails if\n"
+					"FILENAME cannot be read.\n";
 
-				"    Exit Status:\n"
-				"      Returns the status of the last command executed in FILENAME; fails if\n"
-				"      FILENAME cannot be read.\n";
-
-				if (!no_print) print(STDOUT_FILENO, NULL, P_RESET);
-
-				if (format == HELP_SYNTAX) {
-					print(STDOUT_FILENO, ft_strjoin(name, ": ", 0),   P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(syntax, "\n", 0), P_FREE_JOIN);
-				}
-
-				if (format == HELP_DESCRIPTION) {
-					print(STDOUT_FILENO, ft_strjoin(name, " - ", 0),       P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(description, "\n", 0), P_FREE_JOIN);
-				}
-
-				if (format == HELP_NORMAL) {
-					print(STDOUT_FILENO, ft_strjoin(name, ": ", 0),                      P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(syntax, "\n", 0),                    P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin_sep("    ", description, "\n\n", 0), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(msg, "\n", 0),                       P_FREE_JOIN);
-				}
-
-				if (format == HELP_MANPAGE) {
-					print(STDOUT_FILENO, "NAME\n",                                       P_JOIN);
-					print(STDOUT_FILENO, ft_strjoin_sep("    ", name, " - ", 0),         P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(description, "\n\n", 0),             P_FREE_JOIN);
-					print(STDOUT_FILENO, "SYNOPSYS\n",                                   P_JOIN);
-					print(STDOUT_FILENO, ft_strjoin_sep("    ", syntax, "\n\n", 0),      P_FREE_JOIN);
-					print(STDOUT_FILENO, "DESCRIPTION\n",                                P_JOIN);
-					print(STDOUT_FILENO, ft_strjoin_sep("    ", description, "\n\n", 0), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(msg, "\n\n", 0),                     P_FREE_JOIN);
-					print(STDOUT_FILENO, "SEE ALSO\n    42sh(1)\n\n",                    P_JOIN);
-				}
-
-				if (!no_print) print(STDOUT_FILENO, NULL, P_PRINT);
-
-				return (0);
+				return (builtin_help(format, no_print, name, syntax, description, msg));
 			}
 
 		#pragma endregion
@@ -98,49 +66,17 @@
 			char *syntax = ". filename [arguments]";
 			char *description = "Execute commands from a file in the current shell.";
 			char *msg =
-				"    Read and execute commands from FILENAME in the current shell.  The\n"
-				"    entries in $PATH are used to find the directory containing FILENAME.\n"
-				"    If any ARGUMENTS are supplied, they become the positional parameters\n"
-				"    when FILENAME is executed.\n\n"
+				"\n"
+				"Read and execute commands from FILENAME in the current shell.  The\n"
+				"entries in $PATH are used to find the directory containing FILENAME.\n"
+				"If any ARGUMENTS are supplied, they become the positional parameters\n"
+				"when FILENAME is executed.\n"
+				"\n"
+				"Exit Status:\n"
+				"Returns the status of the last command executed in FILENAME; fails if\n"
+				"FILENAME cannot be read.\n";
 
-				"    Exit Status:\n"
-				"      Returns the status of the last command executed in FILENAME; fails if\n"
-				"      FILENAME cannot be read.\n";
-
-			if (!no_print) print(STDOUT_FILENO, NULL, P_RESET);
-
-				if (format == HELP_SYNTAX) {
-					print(STDOUT_FILENO, ft_strjoin(name, ": ",   J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(syntax, "\n", J_FREE_NONE), P_FREE_JOIN);
-				}
-
-				if (format == HELP_DESCRIPTION) {
-					print(STDOUT_FILENO, ft_strjoin(name, " - ",       J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(description, "\n", J_FREE_NONE), P_FREE_JOIN);
-				}
-
-				if (format == HELP_NORMAL) {
-					print(STDOUT_FILENO, ft_strjoin(name, ": ",                      J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(syntax, "\n",                    J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin_sep("    ", description, "\n\n", J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(msg, "\n",                       J_FREE_NONE), P_FREE_JOIN);
-				}
-
-				if (format == HELP_MANPAGE) {
-					print(STDOUT_FILENO, "NAME\n",                                                 P_JOIN);
-					print(STDOUT_FILENO, ft_strjoin_sep("    ", name, " - ",         J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(description, "\n\n",             J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, "SYNOPSYS\n",                                             P_JOIN);
-					print(STDOUT_FILENO, ft_strjoin_sep("    ", syntax, "\n\n",      J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, "DESCRIPTION\n",                                          P_JOIN);
-					print(STDOUT_FILENO, ft_strjoin_sep("    ", description, "\n\n", J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(msg, "\n\n",                     J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, "SEE ALSO\n    42sh(1)\n\n",                              P_JOIN);
-				}
-
-			if (!no_print) print(STDOUT_FILENO, NULL, P_PRINT);
-
-			return (0);
+			return (builtin_help(format, no_print, name, syntax, description, msg));
 		}
 
 	#pragma endregion

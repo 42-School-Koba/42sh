@@ -201,3 +201,14 @@ help -s cd nope; echo $?
 
 @ salida: BASH_EXECUTION_STRING es la orden de -c
 declare -p BASH_EXECUTION_STRING | cut -c1-40; f() { echo ${#BASH_EXECUTION_STRING}; }; f
+
+@ salida: help de las palabras reservadas, job_spec y variables
+help -s if for "for ((" "((" "[[" "{" % function time coproc
+help -d case select until while variables
+help while; help "{"; help -s fo; help -s "f*"
+
+@ salida: el texto de las ayudas con el formato de bash
+help true pwd | cat -A
+help ulimit | sed -n 1,12p | cat -A
+help -m getopts | sed '/SEE ALSO/,$d'
+cd --help | head -4; getopts --help | head -2

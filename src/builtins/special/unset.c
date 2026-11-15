@@ -17,53 +17,24 @@
 			char *syntax = "unset [-f] [-v] [-n] [name ...]";
 			char *description = "Unset values and attributes of shell variables and functions.";
 			char *msg =
-			"    For each NAME, remove the corresponding variable.\n\n"
+				"\n"
+				"For each NAME, remove the corresponding variable or function.\n"
+				"\n"
+				"Options:\n"
+				"  -f\ttreat each NAME as a shell function\n"
+				"  -v\ttreat each NAME as a shell variable\n"
+				"  -n\ttreat each NAME as a name reference and unset the variable itself\n"
+				"\t\trather than the variable it references\n"
+				"\n"
+				"Without options, unset first tries to unset a variable, and if that fails,\n"
+				"tries to unset a function.\n"
+				"\n"
+				"Some variables cannot be unset; also see `readonly'.\n"
+				"\n"
+				"Exit Status:\n"
+				"Returns success unless an invalid option is given or a NAME is read-only.\n";
 
-			"    Options:\n"
-			"      -f        treat each NAME as a shell function\n"
-			"      -v        treat each NAME as a shell variable\n"
-
-			"    Without options, unset first tries to unset a variable.\n\n"
-
-			"    Some variables cannot be unset; also see `readonly'.\n\n"
-
-			"    Exit Status:\n"
-			"      Returns success unless an invalid option is given or a NAME is read-only.\n";
-
-			if (!no_print) print(STDOUT_FILENO, NULL, P_RESET);
-
-				if (format == HELP_SYNTAX) {
-					print(STDOUT_FILENO, ft_strjoin(name, ": ",   J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(syntax, "\n", J_FREE_NONE), P_FREE_JOIN);
-				}
-
-				if (format == HELP_DESCRIPTION) {
-					print(STDOUT_FILENO, ft_strjoin(name, " - ",       J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(description, "\n", J_FREE_NONE), P_FREE_JOIN);
-				}
-
-				if (format == HELP_NORMAL) {
-					print(STDOUT_FILENO, ft_strjoin(name, ": ",                      J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(syntax, "\n",                    J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin_sep("    ", description, "\n\n", J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(msg, "\n",                       J_FREE_NONE), P_FREE_JOIN);
-				}
-
-				if (format == HELP_MANPAGE) {
-					print(STDOUT_FILENO, "NAME\n",                                                 P_JOIN);
-					print(STDOUT_FILENO, ft_strjoin_sep("    ", name, " - ",         J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(description, "\n\n",             J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, "SYNOPSYS\n",                                             P_JOIN);
-					print(STDOUT_FILENO, ft_strjoin_sep("    ", syntax, "\n\n",      J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, "DESCRIPTION\n",                                          P_JOIN);
-					print(STDOUT_FILENO, ft_strjoin_sep("    ", description, "\n\n", J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(msg, "\n\n",                     J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, "SEE ALSO\n    42sh(1)\n\n",                              P_JOIN);
-				}
-
-			if (!no_print) print(STDOUT_FILENO, NULL, P_PRINT);
-
-			return (0);
+			return (builtin_help(format, no_print, name, syntax, description, msg));
 		}
 
 	#pragma endregion

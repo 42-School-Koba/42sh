@@ -19,72 +19,40 @@
 			char *syntax = "echo [-neE] [arg ...]";
 			char *description = "Write arguments to the standard output.";
 			char *msg =
-				"    Display the ARGs, separated by a single space character and followed by a\n"
-				"    newline, on the standard output.\n\n"
+				"\n"
+				"Display the ARGs, separated by a single space character and followed by a\n"
+				"newline, on the standard output.\n"
+				"\n"
+				"Options:\n"
+				"  -n\tdo not append a newline\n"
+				"  -e\tenable interpretation of the following backslash escapes\n"
+				"  -E\texplicitly suppress interpretation of backslash escapes\n"
+				"\n"
+				"`echo' interprets the following backslash-escaped characters:\n"
+				"  \\a\talert (bell)\n"
+				"  \\b\tbackspace\n"
+				"  \\c\tsuppress further output\n"
+				"  \\e\tescape character\n"
+				"  \\E\tescape character\n"
+				"  \\f\tform feed\n"
+				"  \\n\tnew line\n"
+				"  \\r\tcarriage return\n"
+				"  \\t\thorizontal tab\n"
+				"  \\v\tvertical tab\n"
+				"  \\\\\tbackslash\n"
+				"  \\0nnn\tthe character whose ASCII code is NNN (octal).  NNN can be\n"
+				"\t\t0 to 3 octal digits\n"
+				"  \\xHH\tthe eight-bit character whose value is HH (hexadecimal).  HH\n"
+				"\t\tcan be one or two hex digits\n"
+				"  \\uHHHH\tthe Unicode character whose value is the hexadecimal value HHHH.\n"
+				"\t\tHHHH can be one to four hex digits.\n"
+				"  \\UHHHHHHHH the Unicode character whose value is the hexadecimal value\n"
+				"\t\tHHHHHHHH. HHHHHHHH can be one to eight hex digits.\n"
+				"\n"
+				"Exit Status:\n"
+				"Returns success unless a write error occurs.\n";
 
-				"    Options:\n"
-				"      -n        do not append a newline\n"
-				"      -e        enable interpretation of the following backslash escapes\n"
-				"      -E        explicitly suppress interpretation of backslash escapes\n\n"
-
-				"    `echo' interprets the following backslash-escaped characters:\n"
-				"      \\a         alert (bell)\n"
-				"      \\b         backspace\n"
-				"      \\c         suppress further output\n"
-				"      \\e         escape character\n"
-				"      \\E         escape character\n"
-				"      \\f         form feed\n"
-				"      \\n         new line\n"
-				"      \\r         carriage return\n"
-				"      \\t         horizontal tab\n"
-				"      \\v         vertical tab\n"
-				"      \\          backslash\n"
-				"      \\0nnn      the character whose ASCII code is NNN (octal).  NNN can be\n"
-				"                 0 to 3 octal digits\n"
-				"      \\xHH       the eight-bit character whose value is HH (hexadecimal).  HH\n"
-				"                 can be one or two hex digits\n"
-				"      \\uHHHH     the Unicode character whose value is the hexadecimal value HHHH.\n"
-				"                 HHHH can be one to four hex digits.\n"
-				"      \\UHHHHHHHH the Unicode character whose value is the hexadecimal value\n"
-				"                 HHHHHHHH. HHHHHHHH can be one to eight hex digits.\n\n"
-
-				"    Exit Status:\n"
-				"      Returns success unless a write error occurs.\n";
-
-			if (!no_print) print(STDOUT_FILENO, NULL, P_RESET);
-
-				if (format == HELP_SYNTAX) {
-					print(STDOUT_FILENO, ft_strjoin(name, ": ",   J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(syntax, "\n", J_FREE_NONE), P_FREE_JOIN);
-				}
-
-				if (format == HELP_DESCRIPTION) {
-					print(STDOUT_FILENO, ft_strjoin(name, " - ",       J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(description, "\n", J_FREE_NONE), P_FREE_JOIN);
-				}
-
-				if (format == HELP_NORMAL) {
-					print(STDOUT_FILENO, ft_strjoin(name, ": ",                      J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(syntax, "\n",                    J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin_sep("    ", description, "\n\n", J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(msg, "\n",                       J_FREE_NONE), P_FREE_JOIN);
-				}
-
-				if (format == HELP_MANPAGE) {
-					print(STDOUT_FILENO, "NAME\n",                                                 P_JOIN);
-					print(STDOUT_FILENO, ft_strjoin_sep("    ", name, " - ",         J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(description, "\n\n",             J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, "SYNOPSYS\n",                                             P_JOIN);
-					print(STDOUT_FILENO, ft_strjoin_sep("    ", syntax, "\n\n",      J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, "DESCRIPTION\n",                                          P_JOIN);
-					print(STDOUT_FILENO, ft_strjoin_sep("    ", description, "\n\n", J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(msg, "\n\n",                     J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, "SEE ALSO\n    42sh(1)\n\n",                              P_JOIN);
-				}
-
-			if (!no_print) print(STDOUT_FILENO, NULL, P_PRINT);
-
-			return (0);
+			return (builtin_help(format, no_print, name, syntax, description, msg));
 		}
 
 	#pragma endregion

@@ -16,58 +16,26 @@
 			char *syntax = "hash [-lr] [-p pathname] [-dt] [name ...]";
 			char *description = "Remember or display program locations.";
 			char *msg =
-				"    Determine and remember the full pathname of each command NAME.\n"
-				"    If no arguments are given, information about remembered commands is displayed.\n\n"
+				"\n"
+				"Determine and remember the full pathname of each command NAME.  If\n"
+				"no arguments are given, information about remembered commands is displayed.\n"
+				"\n"
+				"Options:\n"
+				"  -d\tforget the remembered location of each NAME\n"
+				"  -l\tdisplay in a format that may be reused as input\n"
+				"  -p pathname\tuse PATHNAME as the full pathname of NAME\n"
+				"  -r\tforget all remembered locations\n"
+				"  -t\tprint the remembered location of each NAME, preceding\n"
+				"\t\teach location with the corresponding NAME if multiple\n"
+				"\t\tNAMEs are given\n"
+				"Arguments:\n"
+				"  NAME\tEach NAME is searched for in $PATH and added to the list\n"
+				"\t\tof remembered commands.\n"
+				"\n"
+				"Exit Status:\n"
+				"Returns success unless NAME is not found or an invalid option is given.\n";
 
-				"    Options:\n"
-				"      -d               forget the remembered location of each NAME\n"
-				"      -l               display in a format that may be reused as input\n"
-				"      -p pathname      use PATHNAME as the full pathname of NAME\n"
-				"      -r               forget all remembered locations\n"
-				"      -t               print the remembered location of each NAME, preceding\n"
-				"                       each location with the corresponding NAME if multiple\n"
-				"                       NAMEs are given\n"
-				"    Arguments:\n"
-				"      NAME             Each NAME is searched for in $PATH and added to the list\n"
-				"                       of remembered commands.\n\n"
-
-				"    Exit Status:\n"
-				"      Returns success unless NAME is not found or an invalid option is given.\n";
-
-			if (!no_print) print(STDOUT_FILENO, NULL, P_RESET);
-
-				if (format == HELP_SYNTAX) {
-					print(STDOUT_FILENO, ft_strjoin(name, ": ",   J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(syntax, "\n", J_FREE_NONE), P_FREE_JOIN);
-				}
-
-				if (format == HELP_DESCRIPTION) {
-					print(STDOUT_FILENO, ft_strjoin(name, " - ",       J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(description, "\n", J_FREE_NONE), P_FREE_JOIN);
-				}
-
-				if (format == HELP_NORMAL) {
-					print(STDOUT_FILENO, ft_strjoin(name, ": ",                      J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(syntax, "\n",                    J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin_sep("    ", description, "\n\n", J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(msg, "\n",                       J_FREE_NONE), P_FREE_JOIN);
-				}
-
-				if (format == HELP_MANPAGE) {
-					print(STDOUT_FILENO, "NAME\n",                                                 P_JOIN);
-					print(STDOUT_FILENO, ft_strjoin_sep("    ", name, " - ",         J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(description, "\n\n",             J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, "SYNOPSYS\n",                                             P_JOIN);
-					print(STDOUT_FILENO, ft_strjoin_sep("    ", syntax, "\n\n",      J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, "DESCRIPTION\n",                                          P_JOIN);
-					print(STDOUT_FILENO, ft_strjoin_sep("    ", description, "\n\n", J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(msg, "\n\n",                     J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, "SEE ALSO\n    42sh(1)\n\n",                              P_JOIN);
-				}
-
-			if (!no_print) print(STDOUT_FILENO, NULL, P_PRINT);
-
-			return (0);
+			return (builtin_help(format, no_print, name, syntax, description, msg));
 		}
 
 	#pragma endregion

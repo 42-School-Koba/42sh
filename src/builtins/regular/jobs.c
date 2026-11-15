@@ -16,60 +16,27 @@
 			char *syntax = "jobs [-lnprs] [jobspec ...] or jobs -x command [args]";
 			char *description = "Display status of jobs.";
 			char *msg =
-				"    Lists the active jobs.\n"
-				"    JOB_SPEC restricts output to that job.\n"
-				"    Without options, the status of all active jobs is displayed.\n\n"
+				"\n"
+				"Lists the active jobs.  JOBSPEC restricts output to that job.\n"
+				"Without options, the status of all active jobs is displayed.\n"
+				"\n"
+				"Options:\n"
+				"  -l\tlists process IDs in addition to the normal information\n"
+				"  -n\tlists only processes that have changed status since the last\n"
+				"\t\tnotification\n"
+				"  -p\tlists process IDs only\n"
+				"  -r\trestrict output to running jobs\n"
+				"  -s\trestrict output to stopped jobs\n"
+				"\n"
+				"If -x is supplied, COMMAND is run after all job specifications that\n"
+				"appear in ARGS have been replaced with the process ID of that job's\n"
+				"process group leader.\n"
+				"\n"
+				"Exit Status:\n"
+				"Returns success unless an invalid option is given or an error occurs.\n"
+				"If -x is used, returns the exit status of COMMAND.\n";
 
-				"    Options:\n"
-				"      -l        lists process IDs in addition to the normal information\n"
-				"      -n        lists only processes that have changed status since the last\n"
-				"                notification\n"
-				"      -p        lists process IDs only\n"
-				"      -r        restrict output to running jobs\n"
-				"      -s        restrict output to stopped jobs\n\n"
-
-				"    If -x is supplied, COMMAND is run after all job specifications that\n"
-				"    appear in ARGS have been replaced with the process ID of that job's\n"
-				"    process group leader.\n\n"
-
-				"    Exit Status:\n"
-				"      Returns success unless an invalid option is given or an error occurs.\n"
-				"      If -x is used, returns the exit status of COMMAND.\n";
-
-			if (!no_print) print(STDOUT_FILENO, NULL, P_RESET);
-
-				if (format == HELP_SYNTAX) {
-					print(STDOUT_FILENO, ft_strjoin(name, ": ",   J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(syntax, "\n", J_FREE_NONE), P_FREE_JOIN);
-				}
-
-				if (format == HELP_DESCRIPTION) {
-					print(STDOUT_FILENO, ft_strjoin(name, " - ",       J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(description, "\n", J_FREE_NONE), P_FREE_JOIN);
-				}
-
-				if (format == HELP_NORMAL) {
-					print(STDOUT_FILENO, ft_strjoin(name, ": ",                      J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(syntax, "\n",                    J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin_sep("    ", description, "\n\n", J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(msg, "\n",                       J_FREE_NONE), P_FREE_JOIN);
-				}
-
-				if (format == HELP_MANPAGE) {
-					print(STDOUT_FILENO, "NAME\n",                                                 P_JOIN);
-					print(STDOUT_FILENO, ft_strjoin_sep("    ", name, " - ",         J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(description, "\n\n",             J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, "SYNOPSYS\n",                                             P_JOIN);
-					print(STDOUT_FILENO, ft_strjoin_sep("    ", syntax, "\n\n",      J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, "DESCRIPTION\n",                                          P_JOIN);
-					print(STDOUT_FILENO, ft_strjoin_sep("    ", description, "\n\n", J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(msg, "\n\n",                     J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, "SEE ALSO\n    42sh(1)\n\n",                              P_JOIN);
-				}
-
-			if (!no_print) print(STDOUT_FILENO, NULL, P_PRINT);
-
-			return (0);
+			return (builtin_help(format, no_print, name, syntax, description, msg));
 		}
 
 	#pragma endregion

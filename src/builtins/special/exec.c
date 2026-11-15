@@ -24,55 +24,23 @@
 			char *syntax = "exec [-cl] [-a name] [command [argument ...]] [redirection ...]";
 			char *description = "Replace the shell with the given command.";
 			char *msg =
-				"    Execute COMMAND, replacing this shell with the specified program.\n"
-				"    ARGUMENTS become the arguments to COMMAND.  If COMMAND is not specified,\n"
-				"    any redirections take effect in the current shell.\n\n"
-				
-				"    Options:\n"
-				"      -a name	 pass NAME as the zeroth argument to COMMAND\n"
-				"      -c	     execute COMMAND with an empty environment\n"
-				"      -l	     place a dash in the zeroth argument to COMMAND\n\n"
-				
-				"    If the command cannot be executed, a non-interactive shell exits, unless\n"
-				"    the shell option `execfail' is set.\n\n"
-				
-				"    Exit Status:\n"
-				"      Returns success unless COMMAND is not found or a redirection error occurs.\n";
+				"\n"
+				"Execute COMMAND, replacing this shell with the specified program.\n"
+				"ARGUMENTS become the arguments to COMMAND.  If COMMAND is not specified,\n"
+				"any redirections take effect in the current shell.\n"
+				"\n"
+				"Options:\n"
+				"  -a name\tpass NAME as the zeroth argument to COMMAND\n"
+				"  -c\texecute COMMAND with an empty environment\n"
+				"  -l\tplace a dash in the zeroth argument to COMMAND\n"
+				"\n"
+				"If the command cannot be executed, a non-interactive shell exits, unless\n"
+				"the shell option `execfail' is set.\n"
+				"\n"
+				"Exit Status:\n"
+				"Returns success unless COMMAND is not found or a redirection error occurs.\n";
 
-			if (!no_print) print(STDOUT_FILENO, NULL, P_RESET);
-
-				if (format == HELP_SYNTAX) {
-					print(STDOUT_FILENO, ft_strjoin(name, ": ",   J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(syntax, "\n", J_FREE_NONE), P_FREE_JOIN);
-				}
-
-				if (format == HELP_DESCRIPTION) {
-					print(STDOUT_FILENO, ft_strjoin(name, " - ",       J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(description, "\n", J_FREE_NONE), P_FREE_JOIN);
-				}
-
-				if (format == HELP_NORMAL) {
-					print(STDOUT_FILENO, ft_strjoin(name, ": ",                      J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(syntax, "\n",                    J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin_sep("    ", description, "\n\n", J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(msg, "\n",                       J_FREE_NONE), P_FREE_JOIN);
-				}
-
-				if (format == HELP_MANPAGE) {
-					print(STDOUT_FILENO, "NAME\n",                                                 P_JOIN);
-					print(STDOUT_FILENO, ft_strjoin_sep("    ", name, " - ",         J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(description, "\n\n",             J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, "SYNOPSYS\n",                                             P_JOIN);
-					print(STDOUT_FILENO, ft_strjoin_sep("    ", syntax, "\n\n",      J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, "DESCRIPTION\n",                                          P_JOIN);
-					print(STDOUT_FILENO, ft_strjoin_sep("    ", description, "\n\n", J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(msg, "\n\n",                     J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, "SEE ALSO\n    42sh(1)\n\n",                              P_JOIN);
-				}
-
-			if (!no_print) print(STDOUT_FILENO, NULL, P_PRINT);
-
-			return (0);
+			return (builtin_help(format, no_print, name, syntax, description, msg));
 		}
 
 	#pragma endregion

@@ -15,55 +15,26 @@
 			char *syntax = "enable [-a] [-nps] [name ...]";
 			char *description = "Enable and disable shell builtins.";
 			char *msg =
-				"    Enables and disables builtin shell commands.\n"
-				"    Disabling allows you to execute a disk command which has the same name as a\n"
-				"    shell builtin without using a full pathname.\n\n"
+				"\n"
+				"Enables and disables builtin shell commands.  Disabling allows you to\n"
+				"execute a disk command which has the same name as a shell builtin\n"
+				"without using a full pathname.\n"
+				"\n"
+				"Options:\n"
+				"  -a\tprint a list of builtins showing whether or not each is enabled\n"
+				"  -n\tdisable each NAME or display a list of disabled builtins\n"
+				"  -p\tprint the list of builtins in a reusable format\n"
+				"  -s\tprint only the names of Posix `special' builtins\n"
+				"\n"
+				"Without options, each NAME is enabled.\n"
+				"\n"
+				"To use the `test' found in $PATH instead of the shell builtin\n"
+				"version, type `enable -n test'.\n"
+				"\n"
+				"Exit Status:\n"
+				"Returns success unless NAME is not a shell builtin or an error occurs.\n";
 
-				"    Options:\n"
-				"      -a        print a list of builtins showing whether or not each is enabled\n"
-				"      -n        disable each NAME or display a list of disabled builtins\n"
-				"      -p        print the list of builtins\n"
-				"      -s        print only the names of Posix `special' builtins\n\n"
-
-				"    Without options, each NAME is enabled.\n\n"
-
-				"    Exit Status:\n"
-				"      Returns success unless NAME is not a shell builtin or an error occurs.\n";
-
-			if (!no_print) print(STDOUT_FILENO, NULL, P_RESET);
-
-				if (format == HELP_SYNTAX) {
-					print(STDOUT_FILENO, ft_strjoin(name, ": ",   J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(syntax, "\n", J_FREE_NONE), P_FREE_JOIN);
-				}
-
-				if (format == HELP_DESCRIPTION) {
-					print(STDOUT_FILENO, ft_strjoin(name, " - ",       J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(description, "\n", J_FREE_NONE), P_FREE_JOIN);
-				}
-
-				if (format == HELP_NORMAL) {
-					print(STDOUT_FILENO, ft_strjoin(name, ": ",                      J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(syntax, "\n",                    J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin_sep("    ", description, "\n\n", J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(msg, "\n",                       J_FREE_NONE), P_FREE_JOIN);
-				}
-
-				if (format == HELP_MANPAGE) {
-					print(STDOUT_FILENO, "NAME\n",                                                 P_JOIN);
-					print(STDOUT_FILENO, ft_strjoin_sep("    ", name, " - ",         J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(description, "\n\n",             J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, "SYNOPSYS\n",                                             P_JOIN);
-					print(STDOUT_FILENO, ft_strjoin_sep("    ", syntax, "\n\n",      J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, "DESCRIPTION\n",                                          P_JOIN);
-					print(STDOUT_FILENO, ft_strjoin_sep("    ", description, "\n\n", J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(msg, "\n\n",                     J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, "SEE ALSO\n    42sh(1)\n\n",                              P_JOIN);
-				}
-
-			if (!no_print) print(STDOUT_FILENO, NULL, P_PRINT);
-
-			return (0);
+			return (builtin_help(format, no_print, name, syntax, description, msg));
 		}
 
 	#pragma endregion

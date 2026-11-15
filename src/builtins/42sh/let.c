@@ -18,79 +18,47 @@
 			char *syntax = "let arg [arg ...]";
 			char *description = "Evaluate arithmetic expressions.";
 			char *msg =
-				"    Evaluate each ARG as an arithmetic expression.  Evaluation is done in\n"
-				"    fixed-width integers with no check for overflow, though division by 0\n"
-				"    is trapped and flagged as an error.  The following list of operators is\n"
-				"    grouped into levels of equal-precedence operators.  The levels are listed\n"
-				"    in order of decreasing precedence.\n\n"
+				"\n"
+				"Evaluate each ARG as an arithmetic expression.  Evaluation is done in\n"
+				"fixed-width integers with no check for overflow, though division by 0\n"
+				"is trapped and flagged as an error.  The following list of operators is\n"
+				"grouped into levels of equal-precedence operators.  The levels are listed\n"
+				"in order of decreasing precedence.\n"
+				"\n"
+				"\tid++, id--\tvariable post-increment, post-decrement\n"
+				"\t++id, --id\tvariable pre-increment, pre-decrement\n"
+				"\t-, +\t\tunary minus, plus\n"
+				"\t!, ~\t\tlogical and bitwise negation\n"
+				"\t**\t\texponentiation\n"
+				"\t*, /, %\t\tmultiplication, division, remainder\n"
+				"\t+, -\t\taddition, subtraction\n"
+				"\t<<, >>\t\tleft and right bitwise shifts\n"
+				"\t<=, >=, <, >\tcomparison\n"
+				"\t==, !=\t\tequality, inequality\n"
+				"\t&\t\tbitwise AND\n"
+				"\t^\t\tbitwise XOR\n"
+				"\t|\t\tbitwise OR\n"
+				"\t&&\t\tlogical AND\n"
+				"\t||\t\tlogical OR\n"
+				"\texpr ? expr : expr\n"
+				"\t\t\tconditional operator\n"
+				"\t=, *=, /=, %=,\n"
+				"\t+=, -=, <<=, >>=,\n"
+				"\t&=, ^=, |=\tassignment\n"
+				"\n"
+				"Shell variables are allowed as operands.  The name of the variable\n"
+				"is replaced by its value (coerced to a fixed-width integer) within\n"
+				"an expression.  The variable need not have its integer attribute\n"
+				"turned on to be used in an expression.\n"
+				"\n"
+				"Operators are evaluated in order of precedence.  Sub-expressions in\n"
+				"parentheses are evaluated first and may override the precedence\n"
+				"rules above.\n"
+				"\n"
+				"Exit Status:\n"
+				"If the last ARG evaluates to 0, let returns 1; let returns 0 otherwise.\n";
 
-				"        id++, id--      variable post-increment, post-decrement\n"
-				"        ++id, --id      variable pre-increment, pre-decrement\n"
-				"        -, +            unary minus, plus\n"
-				"        !, ~            logical and bitwise negation\n"
-				"        **              exponentiation\n"
-				"        *, /, %         multiplication, division, remainder\n"
-				"        +, -            addition, subtraction\n"
-				"        <<, >>          left and right bitwise shifts\n"
-				"        <=, >=, <, >    comparison\n"
-				"        ==, !=          equality, inequality\n"
-				"        &               bitwise AND\n"
-				"        ^               bitwise XOR\n"
-				"        |               bitwise OR\n"
-				"        &&              logical AND\n"
-				"        ||              logical OR\n"
-				"        expr ? expr : expr\n"
-				"                        conditional operator\n"
-				"        =, *=, /=, %=,\n"
-				"        +=, -=, <<=, >>=,\n"
-				"        &=, ^=, |=      assignment\n\n"
-
-				"    Shell variables are allowed as operands.  The name of the variable\n"
-				"    is replaced by its value (coerced to a fixed-width integer) within\n"
-				"    an expression.  The variable need not have its integer attribute\n"
-				"    turned on to be used in an expression.\n\n"
-
-				"    Operators are evaluated in order of precedence.  Sub-expressions in\n"
-				"    parentheses are evaluated first and may override the precedence\n"
-				"    rules above.\n\n"
-
-				"    Exit Status:\n"
-				"      If the last ARG evaluates to 0, let returns 1; let returns 0 otherwise.\n";
-
-			if (!no_print) print(STDOUT_FILENO, NULL, P_RESET);
-
-				if (format == HELP_SYNTAX) {
-					print(STDOUT_FILENO, ft_strjoin(name, ": ",   J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(syntax, "\n", J_FREE_NONE), P_FREE_JOIN);
-				}
-
-				if (format == HELP_DESCRIPTION) {
-					print(STDOUT_FILENO, ft_strjoin(name, " - ",       J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(description, "\n", J_FREE_NONE), P_FREE_JOIN);
-				}
-
-				if (format == HELP_NORMAL) {
-					print(STDOUT_FILENO, ft_strjoin(name, ": ",                      J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(syntax, "\n",                    J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin_sep("    ", description, "\n\n", J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(msg, "\n",                       J_FREE_NONE), P_FREE_JOIN);
-				}
-
-				if (format == HELP_MANPAGE) {
-					print(STDOUT_FILENO, "NAME\n",                                                 P_JOIN);
-					print(STDOUT_FILENO, ft_strjoin_sep("    ", name, " - ",         J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(description, "\n\n",             J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, "SYNOPSYS\n",                                             P_JOIN);
-					print(STDOUT_FILENO, ft_strjoin_sep("    ", syntax, "\n\n",      J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, "DESCRIPTION\n",                                          P_JOIN);
-					print(STDOUT_FILENO, ft_strjoin_sep("    ", description, "\n\n", J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(msg, "\n\n",                     J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, "SEE ALSO\n    42sh(1)\n\n",                              P_JOIN);
-				}
-
-			if (!no_print) print(STDOUT_FILENO, NULL, P_PRINT);
-
-			return (0);
+			return (builtin_help(format, no_print, name, syntax, description, msg));
 		}
 
 	#pragma endregion

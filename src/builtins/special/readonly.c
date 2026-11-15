@@ -16,55 +16,24 @@
 			char *syntax = "readonly [-aAf] [name[=value] ...] or readonly -p";
 			char *description = "Mark shell variables as unchangeable.";
 			char *msg =
-				"    Mark each NAME as read-only; the values of these NAMEs may not be\n"
-				"    changed by subsequent assignment.  If VALUE is supplied, assign VALUE\n"
-				"    before marking as read-only.\n\n"
+				"\n"
+				"Mark each NAME as read-only; the values of these NAMEs may not be\n"
+				"changed by subsequent assignment.  If VALUE is supplied, assign VALUE\n"
+				"before marking as read-only.\n"
+				"\n"
+				"Options:\n"
+				"  -a\trefer to indexed array variables\n"
+				"  -A\trefer to associative array variables\n"
+				"  -f\trefer to shell functions\n"
+				"  -p\tdisplay a list of all readonly variables or functions,\n"
+				"\t\tdepending on whether or not the -f option is given\n"
+				"\n"
+				"An argument of `--' disables further option processing.\n"
+				"\n"
+				"Exit Status:\n"
+				"Returns success unless an invalid option is given or NAME is invalid.\n";
 
-				"    Options:\n"
-				"      -a        refer to indexed array variables\n"
-				"      -A        refer to associative array variables\n"
-				"      -f        refer to shell functions\n"
-				"      -n        refer to reference variables\n"
-				"      -p        display a list of all readonly variables or functions,\n"
-				"                depending on whether or not the -f option is given\n\n"
-
-				"    Exit Status:\n"
-				"      Returns success unless an invalid option is given or NAME is invalid.\n";
-
-			if (!no_print) print(STDOUT_FILENO, NULL, P_RESET);
-
-				if (format == HELP_SYNTAX) {
-					print(STDOUT_FILENO, ft_strjoin(name, ": ",   J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(syntax, "\n", J_FREE_NONE), P_FREE_JOIN);
-				}
-
-				if (format == HELP_DESCRIPTION) {
-					print(STDOUT_FILENO, ft_strjoin(name, " - ",       J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(description, "\n", J_FREE_NONE), P_FREE_JOIN);
-				}
-
-				if (format == HELP_NORMAL) {
-					print(STDOUT_FILENO, ft_strjoin(name, ": ",                      J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(syntax, "\n",                    J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin_sep("    ", description, "\n\n", J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(msg, "\n",                       J_FREE_NONE), P_FREE_JOIN);
-				}
-
-				if (format == HELP_MANPAGE) {
-					print(STDOUT_FILENO, "NAME\n",                                                 P_JOIN);
-					print(STDOUT_FILENO, ft_strjoin_sep("    ", name, " - ",         J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(description, "\n\n",             J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, "SYNOPSYS\n",                                             P_JOIN);
-					print(STDOUT_FILENO, ft_strjoin_sep("    ", syntax, "\n\n",      J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, "DESCRIPTION\n",                                          P_JOIN);
-					print(STDOUT_FILENO, ft_strjoin_sep("    ", description, "\n\n", J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(msg, "\n\n",                     J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, "SEE ALSO\n    42sh(1)\n\n",                              P_JOIN);
-				}
-
-			if (!no_print) print(STDOUT_FILENO, NULL, P_PRINT);
-
-			return (0);
+			return (builtin_help(format, no_print, name, syntax, description, msg));
 		}
 
 	#pragma endregion

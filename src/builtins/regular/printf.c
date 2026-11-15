@@ -61,69 +61,37 @@
 			char *syntax = "printf [-v var] format [arguments]";
 			char *description = "Formats and prints ARGUMENTS under control of the FORMAT.";
 			char *msg =
-				"    Options:\n"
-				"      -v var    assign the output to shell variable VAR rather than\n"
-				"                display it on the standard output\n\n"
+				"\n"
+				"Options:\n"
+				"  -v var\tassign the output to shell variable VAR rather than\n"
+				"\t\tdisplay it on the standard output\n"
+				"\n"
+				"FORMAT is a character string which contains three types of objects: plain\n"
+				"characters, which are simply copied to standard output; character escape\n"
+				"sequences, which are converted and copied to the standard output; and\n"
+				"format specifications, each of which causes printing of the next successive\n"
+				"argument.\n"
+				"\n"
+				"In addition to the standard format specifications described in printf(1),\n"
+				"printf interprets:\n"
+				"\n"
+				"  %b\texpand backslash escape sequences in the corresponding argument\n"
+				"  %q\tquote the argument in a way that can be reused as shell input\n"
+				"  %Q\tlike %q, but apply any precision to the unquoted argument before\n"
+				"\t\tquoting\n"
+				"  %(fmt)T\toutput the date-time string resulting from using FMT as a format\n"
+				"\t        string for strftime(3)\n"
+				"\n"
+				"The format is re-used as necessary to consume all of the arguments.  If\n"
+				"there are fewer arguments than the format requires,  extra format\n"
+				"specifications behave as if a zero value or null string, as appropriate,\n"
+				"had been supplied.\n"
+				"\n"
+				"Exit Status:\n"
+				"Returns success unless an invalid option is given or a write or assignment\n"
+				"error occurs.\n";
 
-				"    FORMAT is a character string which contains three types of objects: plain\n"
-				"    characters, which are simply copied to standard output; character escape\n"
-				"    sequences, which are converted and copied to the standard output; and\n"
-				"    format specifications, each of which causes printing of the next successive\n"
-				"    argument.\n\n"
-
-				"    In addition to the standard format specifications described in printf(1),\n"
-				"    printf interprets:\n\n"
-
-				"      %b        expand backslash escape sequences in the corresponding argument\n"
-				"      %q        quote the argument in a way that can be reused as shell input\n"
-				"      %Q        like %q, but apply any precision to the unquoted argument before\n"
-				"                quoting\n"
-				"      %(fmt)T   output the date-time string resulting from using FMT as a format\n"
-				"                string for strftime(3)\n\n"
-
-				"    The format is re-used as necessary to consume all of the arguments.  If\n"
-				"    there are fewer arguments than the format requires,  extra format\n"
-				"    specifications behave as if a zero value or null string, as appropriate,\n"
-				"    had been supplied.\n\n"
-
-				"    Exit Status:\n"
-				"      Returns success unless an invalid option is given or a write or assignment\n"
-				"      error occurs.\n";
-
-			if (!no_print) print(STDOUT_FILENO, NULL, P_RESET);
-
-				if (format == HELP_SYNTAX) {
-					print(STDOUT_FILENO, ft_strjoin(name, ": ",   J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(syntax, "\n", J_FREE_NONE), P_FREE_JOIN);
-				}
-
-				if (format == HELP_DESCRIPTION) {
-					print(STDOUT_FILENO, ft_strjoin(name, " - ",       J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(description, "\n", J_FREE_NONE), P_FREE_JOIN);
-				}
-
-				if (format == HELP_NORMAL) {
-					print(STDOUT_FILENO, ft_strjoin(name, ": ",                      J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(syntax, "\n",                    J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin_sep("    ", description, "\n\n", J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(msg, "\n",                       J_FREE_NONE), P_FREE_JOIN);
-				}
-
-				if (format == HELP_MANPAGE) {
-					print(STDOUT_FILENO, "NAME\n",                                                 P_JOIN);
-					print(STDOUT_FILENO, ft_strjoin_sep("    ", name, " - ",         J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(description, "\n\n",             J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, "SYNOPSYS\n",                                             P_JOIN);
-					print(STDOUT_FILENO, ft_strjoin_sep("    ", syntax, "\n\n",      J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, "DESCRIPTION\n",                                          P_JOIN);
-					print(STDOUT_FILENO, ft_strjoin_sep("    ", description, "\n\n", J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(msg, "\n\n",                     J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, "SEE ALSO\n    42sh(1)\n\n",                              P_JOIN);
-				}
-
-			if (!no_print) print(STDOUT_FILENO, NULL, P_PRINT);
-
-			return (0);
+			return (builtin_help(format, no_print, name, syntax, description, msg));
 		}
 
 	#pragma endregion

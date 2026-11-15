@@ -63,83 +63,55 @@
 
 		int bt_ulimit_help(int format, int no_print) {
 			char *name = "ulimit";
-			char *syntax = ULIMIT_USAGE;
+			char *syntax = "ulimit [-SHabcdefiklmnpqrstuvxPRT] [limit]";
 			char *description = "Modify shell resource limits.";
 			char *msg =
-				"    Provides control over the resources available to the shell and processes\n"
-				"    it creates, on systems that allow such control.\n\n"
+				"\n"
+				"Provides control over the resources available to the shell and processes\n"
+				"it creates, on systems that allow such control.\n"
+				"\n"
+				"Options:\n"
+				"  -S\tuse the `soft' resource limit\n"
+				"  -H\tuse the `hard' resource limit\n"
+				"  -a\tall current limits are reported\n"
+				"  -b\tthe socket buffer size\n"
+				"  -c\tthe maximum size of core files created\n"
+				"  -d\tthe maximum size of a process's data segment\n"
+				"  -e\tthe maximum scheduling priority (`nice')\n"
+				"  -f\tthe maximum size of files written by the shell and its children\n"
+				"  -i\tthe maximum number of pending signals\n"
+				"  -k\tthe maximum number of kqueues allocated for this process\n"
+				"  -l\tthe maximum size a process may lock into memory\n"
+				"  -m\tthe maximum resident set size\n"
+				"  -n\tthe maximum number of open file descriptors\n"
+				"  -p\tthe pipe buffer size\n"
+				"  -q\tthe maximum number of bytes in POSIX message queues\n"
+				"  -r\tthe maximum real-time scheduling priority\n"
+				"  -s\tthe maximum stack size\n"
+				"  -t\tthe maximum amount of cpu time in seconds\n"
+				"  -u\tthe maximum number of user processes\n"
+				"  -v\tthe size of virtual memory\n"
+				"  -x\tthe maximum number of file locks\n"
+				"  -P\tthe maximum number of pseudoterminals\n"
+				"  -R\tthe maximum time a real-time process can run before blocking\n"
+				"  -T\tthe maximum number of threads\n"
+				"\n"
+				"Not all options are available on all platforms.\n"
+				"\n"
+				"If LIMIT is given, it is the new value of the specified resource; the\n"
+				"special LIMIT values `soft', `hard', and `unlimited' stand for the\n"
+				"current soft limit, the current hard limit, and no limit, respectively.\n"
+				"Otherwise, the current value of the specified resource is printed.  If\n"
+				"no option is given, then -f is assumed.\n"
+				"\n"
+				"Values are in 1024-byte increments, except for -t, which is in seconds,\n"
+				"-p, which is in increments of 512 bytes, and -u, which is an unscaled\n"
+				"number of processes.\n"
+				"\n"
+				"Exit Status:\n"
+				"Returns success unless an invalid option is supplied or an error occurs.\n";
 
-				"    Options:\n"
-				"      -S    use the `soft' resource limit\n"
-				"      -H    use the `hard' resource limit\n"
-				"      -a    all current limits are reported\n"
-				"      -c    the maximum size of core files created\n"
-				"      -d    the maximum size of a process's data segment\n"
-				"      -e    the maximum scheduling priority (`nice')\n"
-				"      -f    the maximum size of files written by the shell and its children\n"
-				"      -i    the maximum number of pending signals\n"
-				"      -l    the maximum size a process may lock into memory\n"
-				"      -m    the maximum resident set size\n"
-				"      -n    the maximum number of open file descriptors\n"
-				"      -p    the pipe buffer size\n"
-				"      -q    the maximum number of bytes in POSIX message queues\n"
-				"      -r    the maximum real-time scheduling priority\n"
-				"      -s    the maximum stack size\n"
-				"      -t    the maximum amount of cpu time in seconds\n"
-				"      -u    the maximum number of user processes\n"
-				"      -v    the size of virtual memory\n"
-				"      -x    the maximum number of file locks\n"
-				"      -R    the maximum time a real-time process can run before blocking\n\n"
-
-				"    Not all options are available on all platforms.\n\n"
-
-				"    If LIMIT is given, it is the new value of the specified resource; the\n"
-				"    special LIMIT values `soft', `hard', and `unlimited' stand for the\n"
-				"    current soft limit, the current hard limit, and no limit, respectively.\n"
-				"    Otherwise, the current value of the specified resource is printed.\n"
-				"    If no option is given, then -f is assumed.\n\n"
-
-				"    Values are in 1024-byte increments, except for -t, which is in seconds,\n"
-				"    -p, which is in increments of 512 bytes, and -u, which is an unscaled\n"
-				"    number of processes.\n\n"
-
-				"    Exit Status:\n"
-				"      Returns success unless an invalid option is supplied or an error occurs.\n";
-
-			if (!no_print) print(STDOUT_FILENO, NULL, P_RESET);
-
-				if (format == HELP_SYNTAX) {
-					print(STDOUT_FILENO, ft_strjoin(name, ": ",   J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(syntax, "\n", J_FREE_NONE), P_FREE_JOIN);
-				}
-
-				if (format == HELP_DESCRIPTION) {
-					print(STDOUT_FILENO, ft_strjoin(name, " - ",       J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(description, "\n", J_FREE_NONE), P_FREE_JOIN);
-				}
-
-				if (format == HELP_NORMAL) {
-					print(STDOUT_FILENO, ft_strjoin(name, ": ",                      J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(syntax, "\n",                    J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin_sep("    ", description, "\n\n", J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(msg, "\n",                       J_FREE_NONE), P_FREE_JOIN);
-				}
-
-				if (format == HELP_MANPAGE) {
-					print(STDOUT_FILENO, "NAME\n",                                                 P_JOIN);
-					print(STDOUT_FILENO, ft_strjoin_sep("    ", name, " - ",         J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(description, "\n\n",             J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, "SYNOPSYS\n",                                             P_JOIN);
-					print(STDOUT_FILENO, ft_strjoin_sep("    ", syntax, "\n\n",      J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, "DESCRIPTION\n",                                          P_JOIN);
-					print(STDOUT_FILENO, ft_strjoin_sep("    ", description, "\n\n", J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(msg, "\n\n",                     J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, "SEE ALSO\n    42sh(1)\n\n",                              P_JOIN);
-				}
-
-			if (!no_print) print(STDOUT_FILENO, NULL, P_PRINT);
-
-			return (0);
+			return (builtin_help(format, no_print, name, syntax, description, msg));
 		}
 
 	#pragma endregion

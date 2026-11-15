@@ -31,82 +31,50 @@
 			char *syntax = "read [-ers] [-a array] [-d delim] [-i text] [-n nchars] [-N nchars] [-p prompt] [-t timeout] [-u fd] [name ...]";
 			char *description = "Read a line from the standard input and split it into fields.";
 			char *msg =
-				"    Reads a single line from the standard input, or from file descriptor FD\n"
-				"    if the -u option is supplied.  The line is split into fields as with word\n"
-				"    splitting, and the first word is assigned to the first NAME, the second\n"
-				"    word to the second NAME, and so on, with any leftover words assigned to\n"
-				"    the last NAME.  Only the characters found in $IFS are recognized as word\n"
-				"    delimiters. By default, the backslash character escapes delimiter characters\n"
-				"    and newline.\n\n"
+				"\n"
+				"Reads a single line from the standard input, or from file descriptor FD\n"
+				"if the -u option is supplied.  The line is split into fields as with word\n"
+				"splitting, and the first word is assigned to the first NAME, the second\n"
+				"word to the second NAME, and so on, with any leftover words assigned to\n"
+				"the last NAME.  Only the characters found in $IFS are recognized as word\n"
+				"delimiters. By default, the backslash character escapes delimiter characters\n"
+				"and newline.\n"
+				"\n"
+				"If no NAMEs are supplied, the line read is stored in the REPLY variable.\n"
+				"\n"
+				"Options:\n"
+				"  -a array\tassign the words read to sequential indices of the array\n"
+				"\t\tvariable ARRAY, starting at zero\n"
+				"  -d delim\tcontinue until the first character of DELIM is read, rather\n"
+				"\t\tthan newline\n"
+				"  -e\tuse Readline to obtain the line\n"
+				"  -i text\tuse TEXT as the initial text for Readline\n"
+				"  -n nchars\treturn after reading NCHARS characters rather than waiting\n"
+				"\t\tfor a newline, but honor a delimiter if fewer than\n"
+				"\t\tNCHARS characters are read before the delimiter\n"
+				"  -N nchars\treturn only after reading exactly NCHARS characters, unless\n"
+				"\t\tEOF is encountered or read times out, ignoring any\n"
+				"\t\tdelimiter\n"
+				"  -p prompt\toutput the string PROMPT without a trailing newline before\n"
+				"\t\tattempting to read\n"
+				"  -r\tdo not allow backslashes to escape any characters\n"
+				"  -s\tdo not echo input coming from a terminal\n"
+				"  -t timeout\ttime out and return failure if a complete line of\n"
+				"\t\tinput is not read within TIMEOUT seconds.  The value of the\n"
+				"\t\tTMOUT variable is the default timeout.  TIMEOUT may be a\n"
+				"\t\tfractional number.  If TIMEOUT is 0, read returns\n"
+				"\t\timmediately, without trying to read any data, returning\n"
+				"\t\tsuccess only if input is available on the specified\n"
+				"\t\tfile descriptor.  The exit status is greater than 128\n"
+				"\t\tif the timeout is exceeded\n"
+				"  -u fd\tread from file descriptor FD instead of the standard input\n"
+				"\n"
+				"Exit Status:\n"
+				"The return code is zero, unless end-of-file is encountered, read times out\n"
+				"(in which case it's greater than 128), a variable assignment error occurs,\n"
+				"or an invalid file descriptor is supplied as the argument to -u.\n";
 
-				"    If no NAMEs are supplied, the line read is stored in the REPLY variable.\n\n"
-
-				"    Options:\n"
-				"      -a array   assign the words read to sequential indices of the array\n"
-				"                 variable ARRAY, starting at zero\n"
-				"      -d delim   continue until the first character of DELIM is read, rather\n"
-				"                 than newline\n"
-				"      -e         use Readline to obtain the line\n"
-				"      -i text    use TEXT as the initial text for Readline\n"
-				"      -n nchars  return after reading NCHARS characters rather than waiting\n"
-				"                 for a newline, but honor a delimiter if fewer than\n"
-				"                 NCHARS characters are read before the delimiter\n"
-				"      -N nchars  return only after reading exactly NCHARS characters, unless\n"
-				"                 EOF is encountered or read times out, ignoring any\n"
-				"                 delimiter\n"
-				"      -p prompt  output the string PROMPT without a trailing newline before\n"
-				"                 attempting to read\n"
-				"      -r         do not allow backslashes to escape any characters\n"
-				"      -s         do not echo input coming from a terminal\n"
-				"      -t timeout time out and return failure if a complete line of\n"
-				"                 input is not read within TIMEOUT seconds.  The value of the\n"
-				"                 TMOUT variable is the default timeout.  TIMEOUT may be a\n"
-				"                 fractional number.  If TIMEOUT is 0, read returns\n"
-				"                 immediately, without trying to read any data, returning\n"
-				"                 success only if input is available on the specified\n"
-				"                 file descriptor.  The exit status is greater than 128\n"
-				"                 if the timeout is exceeded\n"
-				"      -u fd      read from file descriptor FD instead of the standard input\n\n"
-
-				"    Exit Status:\n"
-				"      The return code is zero, unless end-of-file is encountered, read times out\n"
-				"      (in which case it's greater than 128), a variable assignment error occurs,\n"
-				"      or an invalid file descriptor is supplied as the argument to -u.\n";
-
-			if (!no_print) print(STDOUT_FILENO, NULL, P_RESET);
-
-				if (format == HELP_SYNTAX) {
-					print(STDOUT_FILENO, ft_strjoin(name, ": ",   J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(syntax, "\n", J_FREE_NONE), P_FREE_JOIN);
-				}
-
-				if (format == HELP_DESCRIPTION) {
-					print(STDOUT_FILENO, ft_strjoin(name, " - ",       J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(description, "\n", J_FREE_NONE), P_FREE_JOIN);
-				}
-
-				if (format == HELP_NORMAL) {
-					print(STDOUT_FILENO, ft_strjoin(name, ": ",                      J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(syntax, "\n",                    J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin_sep("    ", description, "\n\n", J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(msg, "\n",                       J_FREE_NONE), P_FREE_JOIN);
-				}
-
-				if (format == HELP_MANPAGE) {
-					print(STDOUT_FILENO, "NAME\n",                                                 P_JOIN);
-					print(STDOUT_FILENO, ft_strjoin_sep("    ", name, " - ",         J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(description, "\n\n",             J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, "SYNOPSYS\n",                                             P_JOIN);
-					print(STDOUT_FILENO, ft_strjoin_sep("    ", syntax, "\n\n",      J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, "DESCRIPTION\n",                                          P_JOIN);
-					print(STDOUT_FILENO, ft_strjoin_sep("    ", description, "\n\n", J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(msg, "\n\n",                     J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, "SEE ALSO\n    42sh(1)\n\n",                              P_JOIN);
-				}
-
-			if (!no_print) print(STDOUT_FILENO, NULL, P_PRINT);
-
-			return (0);
+			return (builtin_help(format, no_print, name, syntax, description, msg));
 		}
 
 	#pragma endregion

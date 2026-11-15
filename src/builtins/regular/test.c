@@ -21,44 +21,12 @@
 				char *name = "[";
 				char *syntax = "[ arg... ]";
 				char *description = "Evaluate conditional expression.";
-				char *msg = 
-					"    This is a synonym for the \"test\" builtin, but the last argument must\n"
-					"    be a literal `]', to match the opening `['.  See `help test'.\n";
+				char *msg =
+					"\n"
+					"This is a synonym for the \"test\" builtin, but the last argument must\n"
+					"be a literal `]', to match the opening `['.\n";
 
-				if (!no_print) print(STDOUT_FILENO, NULL, P_RESET);
-
-				if (format == HELP_SYNTAX) {
-					print(STDOUT_FILENO, ft_strjoin(name, ": ", 0),   P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(syntax, "\n", 0), P_FREE_JOIN);
-				}
-
-				if (format == HELP_DESCRIPTION) {
-					print(STDOUT_FILENO, ft_strjoin(name, " - ", 0),       P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(description, "\n", 0), P_FREE_JOIN);
-				}
-
-				if (format == HELP_NORMAL) {
-					print(STDOUT_FILENO, ft_strjoin(name, ": ", 0),                      P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(syntax, "\n", 0),                    P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin_sep("    ", description, "\n\n", 0), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(msg, "\n", 0),                       P_FREE_JOIN);
-				}
-
-				if (format == HELP_MANPAGE) {
-					print(STDOUT_FILENO, "NAME\n",                                       P_JOIN);
-					print(STDOUT_FILENO, ft_strjoin_sep("    ", name, " - ", 0),         P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(description, "\n\n", 0),             P_FREE_JOIN);
-					print(STDOUT_FILENO, "SYNOPSYS\n",                                   P_JOIN);
-					print(STDOUT_FILENO, ft_strjoin_sep("    ", syntax, "\n\n", 0),      P_FREE_JOIN);
-					print(STDOUT_FILENO, "DESCRIPTION\n",                                P_JOIN);
-					print(STDOUT_FILENO, ft_strjoin_sep("    ", description, "\n\n", 0), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(msg, "\n\n", 0),                     P_FREE_JOIN);
-					print(STDOUT_FILENO, "SEE ALSO\n    42sh(1)\n\n",                    P_JOIN);
-				}
-
-				if (!no_print) print(STDOUT_FILENO, NULL, P_PRINT);
-
-				return (0);
+				return (builtin_help(format, no_print, name, syntax, description, msg));
 			}
 
 		#pragma endregion
@@ -72,122 +40,90 @@
 			char *syntax = "test [expr]";
 			char *description = "Evaluate conditional expression.";
 			char *msg =
-				"    Exits with a status of 0 (true) or 1 (false) depending on\n"
-				"    the evaluation of EXPR.  Expressions may be unary or binary.  Unary\n"
-				"    expressions are often used to examine the status of a file.  There\n"
-				"    are string operators and numeric comparison operators as well.\n\n"
+				"\n"
+				"Exits with a status of 0 (true) or 1 (false) depending on\n"
+				"the evaluation of EXPR.  Expressions may be unary or binary.  Unary\n"
+				"expressions are often used to examine the status of a file.  There\n"
+				"are string operators and numeric comparison operators as well.\n"
+				"\n"
+				"The behavior of test depends on the number of arguments.  Read the\n"
+				"bash manual page for the complete specification.\n"
+				"\n"
+				"File operators:\n"
+				"\n"
+				"  -a FILE        True if file exists.\n"
+				"  -b FILE        True if file is block special.\n"
+				"  -c FILE        True if file is character special.\n"
+				"  -d FILE        True if file is a directory.\n"
+				"  -e FILE        True if file exists.\n"
+				"  -f FILE        True if file exists and is a regular file.\n"
+				"  -g FILE        True if file is set-group-id.\n"
+				"  -h FILE        True if file is a symbolic link.\n"
+				"  -L FILE        True if file is a symbolic link.\n"
+				"  -k FILE        True if file has its `sticky' bit set.\n"
+				"  -p FILE        True if file is a named pipe.\n"
+				"  -r FILE        True if file is readable by you.\n"
+				"  -s FILE        True if file exists and is not empty.\n"
+				"  -S FILE        True if file is a socket.\n"
+				"  -t FD          True if FD is opened on a terminal.\n"
+				"  -u FILE        True if the file is set-user-id.\n"
+				"  -w FILE        True if the file is writable by you.\n"
+				"  -x FILE        True if the file is executable by you.\n"
+				"  -O FILE        True if the file is effectively owned by you.\n"
+				"  -G FILE        True if the file is effectively owned by your group.\n"
+				"  -N FILE        True if the file has been modified since it was last read.\n"
+				"\n"
+				"  FILE1 -nt FILE2  True if file1 is newer than file2 (according to\n"
+				"                   modification date).\n"
+				"\n"
+				"  FILE1 -ot FILE2  True if file1 is older than file2.\n"
+				"\n"
+				"  FILE1 -ef FILE2  True if file1 is a hard link to file2.\n"
+				"\n"
+				"All file operators except -h and -L are acting on the target of a symbolic\n"
+				"link, not on the symlink itself, if FILE is a symbolic link.\n"
+				"\n"
+				"String operators:\n"
+				"\n"
+				"  -z STRING      True if string is empty.\n"
+				"\n"
+				"  -n STRING\n"
+				"     STRING      True if string is not empty.\n"
+				"\n"
+				"  STRING1 = STRING2\n"
+				"                 True if the strings are equal.\n"
+				"  STRING1 != STRING2\n"
+				"                 True if the strings are not equal.\n"
+				"  STRING1 < STRING2\n"
+				"                 True if STRING1 sorts before STRING2 lexicographically.\n"
+				"  STRING1 > STRING2\n"
+				"                 True if STRING1 sorts after STRING2 lexicographically.\n"
+				"\n"
+				"Other operators:\n"
+				"\n"
+				"  -o OPTION      True if the shell option OPTION is enabled.\n"
+				"  -v VAR         True if the shell variable VAR is set.\n"
+				"  -R VAR         True if the shell variable VAR is set and is a name\n"
+				"                 reference.\n"
+				"  ! EXPR         True if expr is false.\n"
+				"  EXPR1 -a EXPR2 True if both expr1 AND expr2 are true.\n"
+				"  EXPR1 -o EXPR2 True if either expr1 OR expr2 is true.\n"
+				"\n"
+				"  arg1 OP arg2   Arithmetic tests.  OP is one of -eq, -ne,\n"
+				"                 -lt, -le, -gt, or -ge.\n"
+				"\n"
+				"Arithmetic binary operators return true if ARG1 is equal, not-equal,\n"
+				"less-than, less-than-or-equal, greater-than, or greater-than-or-equal\n"
+				"than ARG2.\n"
+				"\n"
+				"See the bash manual page bash(1) for the handling of parameters (i.e.\n"
+				"missing parameters).\n"
+				"\n"
+				"Exit Status:\n"
+				"Returns success if EXPR evaluates to true; fails if EXPR evaluates to\n"
+				"false or an invalid argument is given.\n";
 
-				"    The behavior of test depends on the number of arguments.  Read the\n"
-				"    bash manual page for the complete specification.\n\n"
-
-				"    File operators:\n\n"
-
-				"      -a FILE        True if file exists.\n"
-				"      -b FILE        True if file is block special.\n"
-				"      -c FILE        True if file is character special.\n"
-				"      -d FILE        True if file is a directory.\n"
-				"      -e FILE        True if file exists.\n"
-				"      -f FILE        True if file exists and is a regular file.\n"
-				"      -g FILE        True if file is set-group-id.\n"
-				"      -h FILE        True if file is a symbolic link.\n"
-				"      -L FILE        True if file is a symbolic link.\n"
-				"      -k FILE        True if file has its `sticky' bit set.\n"
-				"      -p FILE        True if file is a named pipe.\n"
-				"      -r FILE        True if file is readable by you.\n"
-				"      -s FILE        True if file exists and is not empty.\n"
-				"      -S FILE        True if file is a socket.\n"
-				"      -t FD          True if FD is opened on a terminal.\n"
-				"      -u FILE        True if the file is set-user-id.\n"
-				"      -w FILE        True if the file is writable by you.\n"
-				"      -x FILE        True if the file is executable by you.\n"
-				"      -O FILE        True if the file is effectively owned by you.\n"
-				"      -G FILE        True if the file is effectively owned by your group.\n"
-				"      -N FILE        True if the file has been modified since it was last read.\n\n"
-
-				"      FILE1 -nt FILE2  True if file1 is newer than file2 (according to\n"
-				"                       modification date).\n\n"
-
-				"      FILE1 -ot FILE2  True if file1 is older than file2.\n\n"
-
-				"      FILE1 -ef FILE2  True if file1 is a hard link to file2.\n\n"
-
-				"    All file operators except -h and -L are acting on the target of a symbolic\n"
-				"    link, not on the symlink itself, if FILE is a symbolic link.\n\n"
-
-				"    String operators:\n\n"
-
-				"      -z STRING      True if string is empty.\n\n"
-
-				"      -n STRING\n"
-				"         STRING      True if string is not empty.\n\n"
-
-				"      STRING1 = STRING2\n"
-				"                     True if the strings are equal.\n"
-				"      STRING1 != STRING2\n"
-				"                     True if the strings are not equal.\n"
-				"      STRING1 < STRING2\n"
-				"                     True if STRING1 sorts before STRING2 lexicographically.\n"
-				"      STRING1 > STRING2\n"
-				"                     True if STRING1 sorts after STRING2 lexicographically.\n\n"
-
-				"    Other operators:\n\n"
-
-				"      -o OPTION      True if the shell option OPTION is enabled.\n"
-				"      -v VAR         True if the shell variable VAR is set.\n"
-				"      -R VAR         True if the shell variable VAR is set and is a name\n"
-				"                     reference.\n"
-				"      ! EXPR         True if expr is false.\n"
-				"      EXPR1 -a EXPR2 True if both expr1 AND expr2 are true.\n"
-				"      EXPR1 -o EXPR2 True if either expr1 OR expr2 is true.\n\n"
-
-				"      arg1 OP arg2   Arithmetic tests.  OP is one of -eq, -ne,\n"
-				"                     -lt, -le, -gt, or -ge.\n\n"
-
-				"    Arithmetic binary operators return true if ARG1 is equal, not-equal,\n"
-				"    less-than, less-than-or-equal, greater-than, or greater-than-or-equal\n"
-				"    than ARG2.\n\n"
-
-				"    See the bash manual page bash(1) for the handling of parameters (i.e.\n"
-				"    missing parameters).\n\n"
-
-				"    Exit Status:\n"
-				"      Returns success if EXPR evaluates to true; fails if EXPR evaluates to\n"
-				"      false or an invalid argument is given.\n";
-
-			if (!no_print) print(STDOUT_FILENO, NULL, P_RESET);
-
-				if (format == HELP_SYNTAX) {
-					print(STDOUT_FILENO, ft_strjoin(name, ": ",   J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(syntax, "\n", J_FREE_NONE), P_FREE_JOIN);
-				}
-
-				if (format == HELP_DESCRIPTION) {
-					print(STDOUT_FILENO, ft_strjoin(name, " - ",       J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(description, "\n", J_FREE_NONE), P_FREE_JOIN);
-				}
-
-				if (format == HELP_NORMAL) {
-					print(STDOUT_FILENO, ft_strjoin(name, ": ",                      J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(syntax, "\n",                    J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin_sep("    ", description, "\n\n", J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(msg, "\n",                       J_FREE_NONE), P_FREE_JOIN);
-				}
-
-				if (format == HELP_MANPAGE) {
-					print(STDOUT_FILENO, "NAME\n",                                                 P_JOIN);
-					print(STDOUT_FILENO, ft_strjoin_sep("    ", name, " - ",         J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(description, "\n\n",             J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, "SYNOPSYS\n",                                             P_JOIN);
-					print(STDOUT_FILENO, ft_strjoin_sep("    ", syntax, "\n\n",      J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, "DESCRIPTION\n",                                          P_JOIN);
-					print(STDOUT_FILENO, ft_strjoin_sep("    ", description, "\n\n", J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(msg, "\n\n",                     J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, "SEE ALSO\n    42sh(1)\n\n",                              P_JOIN);
-				}
-
-			if (!no_print) print(STDOUT_FILENO, NULL, P_PRINT);
-
-			return (0);
+			return (builtin_help(format, no_print, name, syntax, description, msg));
 		}
 
 	#pragma endregion

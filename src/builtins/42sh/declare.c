@@ -20,42 +20,11 @@
 				char *name = "typeset";
 				char *syntax = "typeset [-aAfFgiIlnrtux] name[=value] ... or typeset -p [-aAfFilnrtux] [name ...]";
 				char *description = "Set variable values and attributes.";
-				char *msg = "    A synonym for `declare'.  See `help declare'.\n";
+				char *msg =
+					"\n"
+					"A synonym for `declare'.  See `help declare'.\n";
 
-				if (!no_print) print(STDOUT_FILENO, NULL, P_RESET);
-
-				if (format == HELP_SYNTAX) {
-					print(STDOUT_FILENO, ft_strjoin(name, ": ",   J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(syntax, "\n", J_FREE_NONE), P_FREE_JOIN);
-				}
-
-				if (format == HELP_DESCRIPTION) {
-					print(STDOUT_FILENO, ft_strjoin(name, " - ",       J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(description, "\n", J_FREE_NONE), P_FREE_JOIN);
-				}
-
-				if (format == HELP_NORMAL) {
-					print(STDOUT_FILENO, ft_strjoin(name, ": ",                      J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(syntax, "\n",                    J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin_sep("    ", description, "\n\n", J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(msg, "\n",                       J_FREE_NONE), P_FREE_JOIN);
-				}
-
-				if (format == HELP_MANPAGE) {
-					print(STDOUT_FILENO, "NAME\n",                                                 P_JOIN);
-					print(STDOUT_FILENO, ft_strjoin_sep("    ", name, " - ",         J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(description, "\n\n",             J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, "SYNOPSYS\n",                                             P_JOIN);
-					print(STDOUT_FILENO, ft_strjoin_sep("    ", syntax, "\n\n",      J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, "DESCRIPTION\n",                                          P_JOIN);
-					print(STDOUT_FILENO, ft_strjoin_sep("    ", description, "\n\n", J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(msg, "\n\n",                     J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, "SEE ALSO\n    42sh(1)\n\n",                              P_JOIN);
-				}
-
-				if (!no_print) print(STDOUT_FILENO, NULL, P_PRINT);
-
-				return (0);
+				return (builtin_help(format, no_print, name, syntax, description, msg));
 			}
 
 		#pragma endregion
@@ -89,76 +58,44 @@
 				char *syntax = "declare [-aAfFgiIlnrtux] [name[=value] ...] or declare -p [-aAfFilnrtux] [name ...]";
 				char *description = "Set variable values and attributes.";
 				char *msg =
-					"    Declare variables and give them attributes.  If no NAMEs are given,\n"
-					"    display the attributes and values of all variables.\n\n"
+					"\n"
+					"Declare variables and give them attributes.  If no NAMEs are given,\n"
+					"display the attributes and values of all variables.\n"
+					"\n"
+					"Options:\n"
+					"  -f\trestrict action or display to function names and definitions\n"
+					"  -F\trestrict display to function names only (plus line number and\n"
+					"\t\tsource file when debugging)\n"
+					"  -g\tcreate global variables when used in a shell function; otherwise\n"
+					"\t\tignored\n"
+					"  -I\tif creating a local variable, inherit the attributes and value\n"
+					"\t\tof a variable with the same name at a previous scope\n"
+					"  -p\tdisplay the attributes and value of each NAME\n"
+					"\n"
+					"Options which set attributes:\n"
+					"  -a\tto make NAMEs indexed arrays (if supported)\n"
+					"  -A\tto make NAMEs associative arrays (if supported)\n"
+					"  -i\tto make NAMEs have the `integer' attribute\n"
+					"  -l\tto convert the value of each NAME to lower case on assignment\n"
+					"  -n\tmake NAME a reference to the variable named by its value\n"
+					"  -r\tto make NAMEs readonly\n"
+					"  -t\tto make NAMEs have the `trace' attribute\n"
+					"  -u\tto convert the value of each NAME to upper case on assignment\n"
+					"  -x\tto make NAMEs export\n"
+					"\n"
+					"Using `+' instead of `-' turns off the given attribute.\n"
+					"\n"
+					"Variables with the integer attribute have arithmetic evaluation (see\n"
+					"the `let' command) performed when the variable is assigned a value.\n"
+					"\n"
+					"When used in a function, `declare' makes NAMEs local, as with the `local'\n"
+					"command.  The `-g' option suppresses this behavior.\n"
+					"\n"
+					"Exit Status:\n"
+					"Returns success unless an invalid option is supplied or a variable\n"
+					"assignment error occurs.\n";
 
-					"    Options:\n"
-					"      -f        restrict action or display to function names and definitions\n"
-					"      -F        restrict display to function names only (plus line number and\n"
-					"                source file when debugging)\n"
-					"      -g        create global variables when used in a shell function; otherwise\n"
-					"                ignored\n"
-					"      -I        if creating a local variable, inherit the attributes and value\n"
-					"                of a variable with the same name at a previous scope\n"
-					"      -p        display the attributes and value of each NAME\n\n"
-
-					"    Options which set attributes:\n"
-					"      -a        to make NAMEs indexed arrays (if supported)\n"
-					"      -A        to make NAMEs associative arrays (if supported)\n"
-					"      -i        to make NAMEs have the `integer' attribute\n"
-					"      -l        to convert the value of each NAME to lower case on assignment\n"
-					"      -n        make NAME a reference to the variable named by its value\n"
-					"      -r        to make NAMEs readonly\n"
-					"      -t        to make NAMEs have the `trace' attribute\n"
-					"      -u        to convert the value of each NAME to upper case on assignment\n"
-					"      -x        to make NAMEs export\n\n"
-
-					"    Using `+' instead of `-' turns off the given attribute.\n\n"
-
-					"    Variables with the integer attribute have arithmetic evaluation (see\n"
-					"    the `let' command) performed when the variable is assigned a value.\n\n"
-
-					"    When used in a function, `declare' makes NAMEs local, as with the `local'\n"
-					"    command.  The `-g' option suppresses this behavior.\n\n"
-
-					"    Exit Status:\n"
-					"      Returns success unless an invalid option is supplied or a variable\n"
-					"      assignment error occurs.\n";
-
-				if (!no_print) print(STDOUT_FILENO, NULL, P_RESET);
-
-				if (format == HELP_SYNTAX) {
-					print(STDOUT_FILENO, ft_strjoin(name, ": ", 0),   P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(syntax, "\n", 0), P_FREE_JOIN);
-				}
-
-				if (format == HELP_DESCRIPTION) {
-					print(STDOUT_FILENO, ft_strjoin(name, " - ", 0),       P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(description, "\n", 0), P_FREE_JOIN);
-				}
-
-				if (format == HELP_NORMAL) {
-					print(STDOUT_FILENO, ft_strjoin(name, ": ", 0),                      P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(syntax, "\n", 0),                    P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin_sep("    ", description, "\n\n", 0), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(msg, "\n", 0),                       P_FREE_JOIN);
-				}
-
-				if (format == HELP_MANPAGE) {
-					print(STDOUT_FILENO, "NAME\n",                                       P_JOIN);
-					print(STDOUT_FILENO, ft_strjoin_sep("    ", name, " - ", 0),         P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(description, "\n\n", 0),             P_FREE_JOIN);
-					print(STDOUT_FILENO, "SYNOPSYS\n",                                   P_JOIN);
-					print(STDOUT_FILENO, ft_strjoin_sep("    ", syntax, "\n\n", 0),      P_FREE_JOIN);
-					print(STDOUT_FILENO, "DESCRIPTION\n",                                P_JOIN);
-					print(STDOUT_FILENO, ft_strjoin_sep("    ", description, "\n\n", 0), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(msg, "\n\n", 0),                     P_FREE_JOIN);
-					print(STDOUT_FILENO, "SEE ALSO\n    42sh(1)\n\n",                    P_JOIN);
-				}
-
-				if (!no_print) print(STDOUT_FILENO, NULL, P_PRINT);
-
-				return (0);
+				return (builtin_help(format, no_print, name, syntax, description, msg));
 			}
 
 		#pragma endregion

@@ -15,64 +15,32 @@
 			char *syntax = "dirs [-clpv] [+N] [-N]";
 			char *description = "Display directory stack.";
 			char *msg =
-				"    Display the list of currently remembered directories.  Directories\n"
-				"    find their way onto the list with the `pushd' command; you can get\n"
-				"    back up through the list with the `popd' command.\n\n"
+				"\n"
+				"Display the list of currently remembered directories.  Directories\n"
+				"find their way onto the list with the `pushd' command; you can get\n"
+				"back up through the list with the `popd' command.\n"
+				"\n"
+				"Options:\n"
+				"  -c\tclear the directory stack by deleting all of the elements\n"
+				"  -l\tdo not print tilde-prefixed versions of directories relative\n"
+				"\t\tto your home directory\n"
+				"  -p\tprint the directory stack with one entry per line\n"
+				"  -v\tprint the directory stack with one entry per line prefixed\n"
+				"\t\twith its position in the stack\n"
+				"\n"
+				"Arguments:\n"
+				"  +N\tDisplays the Nth entry counting from the left of the list\n"
+				"\t\tshown by dirs when invoked without options, starting with\n"
+				"\t\tzero.\n"
+				"\n"
+				"  -N\tDisplays the Nth entry counting from the right of the list\n"
+				"\t\tshown by dirs when invoked without options, starting with\n"
+				"\t\tzero.\n"
+				"\n"
+				"Exit Status:\n"
+				"Returns success unless an invalid option is supplied or an error occurs.\n";
 
-				"    Options:\n"
-				"      -c        clear the directory stack by deleting all of the elements\n"
-				"      -l        do not print tilde-prefixed versions of directories relative\n"
-				"                to your home directory\n"
-				"      -p        print the directory stack with one entry per line\n"
-				"      -v        print the directory stack with one entry per line prefixed\n"
-				"                with its position in the stack\n\n"
-
-				"    Arguments:\n"
-				"      +N        Displays the Nth entry counting from the left of the list\n"
-				"                shown by dirs when invoked without options, starting with\n"
-				"                zero.\n\n"
-
-				"      -N        Displays the Nth entry counting from the right of the list\n"
-				"                shown by dirs when invoked without options, starting with\n"
-				"                zero.\n\n"
-
-				"    Exit Status:\n"
-				"      Returns success unless an invalid option is supplied or an error occurs.\n";
-
-			if (!no_print) print(STDOUT_FILENO, NULL, P_RESET);
-
-				if (format == HELP_SYNTAX) {
-					print(STDOUT_FILENO, ft_strjoin(name, ": ",   J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(syntax, "\n", J_FREE_NONE), P_FREE_JOIN);
-				}
-
-				if (format == HELP_DESCRIPTION) {
-					print(STDOUT_FILENO, ft_strjoin(name, " - ",       J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(description, "\n", J_FREE_NONE), P_FREE_JOIN);
-				}
-
-				if (format == HELP_NORMAL) {
-					print(STDOUT_FILENO, ft_strjoin(name, ": ",                      J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(syntax, "\n",                    J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin_sep("    ", description, "\n\n", J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(msg, "\n",                       J_FREE_NONE), P_FREE_JOIN);
-				}
-
-				if (format == HELP_MANPAGE) {
-					print(STDOUT_FILENO, "NAME\n",                                                 P_JOIN);
-					print(STDOUT_FILENO, ft_strjoin_sep("    ", name, " - ",         J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(description, "\n\n",             J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, "SYNOPSYS\n",                                             P_JOIN);
-					print(STDOUT_FILENO, ft_strjoin_sep("    ", syntax, "\n\n",      J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, "DESCRIPTION\n",                                          P_JOIN);
-					print(STDOUT_FILENO, ft_strjoin_sep("    ", description, "\n\n", J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(msg, "\n\n",                     J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, "SEE ALSO\n    42sh(1)\n\n",                              P_JOIN);
-				}
-
-			if (!no_print) print(STDOUT_FILENO, NULL, P_PRINT);
-
-			return (0);
+			return (builtin_help(format, no_print, name, syntax, description, msg));
 		}
 
 	#pragma endregion

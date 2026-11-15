@@ -19,62 +19,30 @@
 			char *syntax = "complete [-abcdefgjksuv] [-pr] [-DEI] [-o option] [-A action] [-G globpat] [-W wordlist] [-F function] [-C command] [-X filterpat] [-P prefix] [-S suffix] [name ...]";
 			char *description = "Specify how arguments are to be completed by Readline.";
 			char *msg =
-				"    For each NAME, specify how arguments are to be completed.  If no options\n"
-				"    are supplied, existing completion specifications are printed in a way that\n"
-				"    allows them to be reused as input.\n"
+				"\n"
+				"For each NAME, specify how arguments are to be completed.  If no options\n"
+				"are supplied, existing completion specifications are printed in a way that\n"
+				"allows them to be reused as input.\n"
+				"\n"
+				"Options:\n"
+				"  -p\tprint existing completion specifications in a reusable format\n"
+				"  -r\tremove a completion specification for each NAME, or, if no\n"
+				"\t\tNAMEs are supplied, all completion specifications\n"
+				"  -D\tapply the completions and actions as the default for commands\n"
+				"\t\twithout any specific completion defined\n"
+				"  -E\tapply the completions and actions to \"empty\" commands --\n"
+				"\t\tcompletion attempted on a blank line\n"
+				"  -I\tapply the completions and actions to the initial (usually the\n"
+				"\t\tcommand) word\n"
+				"\n"
+				"When completion is attempted, the actions are applied in the order the\n"
+				"uppercase-letter options are listed above. If multiple options are supplied,\n"
+				"the -D option takes precedence over -E, and both take precedence over -I.\n"
+				"\n"
+				"Exit Status:\n"
+				"Returns success unless an invalid option is supplied or an error occurs.\n";
 
-				"    Options:\n"
-				"      -p	print existing completion specifications in a reusable format\n"
-				"      -r	remove a completion specification for each NAME, or, if no\n"
-				"    		NAMEs are supplied, all completion specifications\n"
-				"      -D	apply the completions and actions as the default for commands\n"
-				"    		without any specific completion defined\n"
-				"      -E	apply the completions and actions to \"empty\" commands --\n"
-				"    		completion attempted on a blank line\n"
-				"      -I	apply the completions and actions to the initial (usually the\n"
-				"    		command) word\n"
-
-				"    When completion is attempted, the actions are applied in the order the\n"
-				"    uppercase-letter options are listed above. If multiple options are supplied,\n"
-				"    the -D option takes precedence over -E, and both take precedence over -I.\n"
-
-				"    Exit Status:\n"
-				"    Returns success unless an invalid option is supplied or an error occurs.\n";
-
-			if (!no_print) print(STDOUT_FILENO, NULL, P_RESET);
-
-				if (format == HELP_SYNTAX) {
-					print(STDOUT_FILENO, ft_strjoin(name, ": ",   J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(syntax, "\n", J_FREE_NONE), P_FREE_JOIN);
-				}
-
-				if (format == HELP_DESCRIPTION) {
-					print(STDOUT_FILENO, ft_strjoin(name, " - ",       J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(description, "\n", J_FREE_NONE), P_FREE_JOIN);
-				}
-
-				if (format == HELP_NORMAL) {
-					print(STDOUT_FILENO, ft_strjoin(name, ": ",                      J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(syntax, "\n",                    J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin_sep("    ", description, "\n\n", J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(msg, "\n",                       J_FREE_NONE), P_FREE_JOIN);
-				}
-
-				if (format == HELP_MANPAGE) {
-					print(STDOUT_FILENO, "NAME\n",                                                 P_JOIN);
-					print(STDOUT_FILENO, ft_strjoin_sep("    ", name, " - ",         J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(description, "\n\n",             J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, "SYNOPSYS\n",                                             P_JOIN);
-					print(STDOUT_FILENO, ft_strjoin_sep("    ", syntax, "\n\n",      J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, "DESCRIPTION\n",                                          P_JOIN);
-					print(STDOUT_FILENO, ft_strjoin_sep("    ", description, "\n\n", J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(msg, "\n\n",                     J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, "SEE ALSO\n    42sh(1)\n\n",                              P_JOIN);
-				}
-
-			if (!no_print) print(STDOUT_FILENO, NULL, P_PRINT);
-
-			return (0);
+			return (builtin_help(format, no_print, name, syntax, description, msg));
 		}
 
 	#pragma endregion
@@ -108,64 +76,32 @@
 			char *syntax = "compopt [-o|+o option] [-DEI] [name ...]";
 			char *description = "Modify or display completion options.";
 			char *msg =
-				"    Modify the completion options for each NAME, or, if no NAMEs are supplied,\n"
-				"    the completion currently being executed.  If no OPTIONs are given, print\n"
-				"    the completion options for each NAME or the current completion specification.\n"
+				"\n"
+				"Modify the completion options for each NAME, or, if no NAMEs are supplied,\n"
+				"the completion currently being executed.  If no OPTIONs are given, print\n"
+				"the completion options for each NAME or the current completion specification.\n"
+				"\n"
+				"Options:\n"
+				"\t-o option\tSet completion option OPTION for each NAME\n"
+				"\t-D\t\tChange options for the \"default\" command completion\n"
+				"\t-E\t\tChange options for the \"empty\" command completion\n"
+				"\t-I\t\tChange options for completion on the initial word\n"
+				"\n"
+				"Using `+o' instead of `-o' turns off the specified option.\n"
+				"\n"
+				"Arguments:\n"
+				"\n"
+				"Each NAME refers to a command for which a completion specification must\n"
+				"have previously been defined using the `complete' builtin.  If no NAMEs\n"
+				"are supplied, compopt must be called by a function currently generating\n"
+				"completions, and the options for that currently-executing completion\n"
+				"generator are modified.\n"
+				"\n"
+				"Exit Status:\n"
+				"Returns success unless an invalid option is supplied or NAME does not\n"
+				"have a completion specification defined.\n";
 
-				"    Options:\n"
-				"    	-o option	Set completion option OPTION for each NAME\n"
-				"    	-D		Change options for the \"default\" command completion\n"
-				"    	-E		Change options for the \"empty\" command completion\n"
-				"    	-I		Change options for completion on the initial word\n"
-
-				"    Using `+o' instead of `-o' turns off the specified option.\n"
-
-				"    Arguments:\n"
-
-				"    Each NAME refers to a command for which a completion specification must\n"
-				"    have previously been defined using the `complete' builtin.  If no NAMEs\n"
-				"    are supplied, compopt must be called by a function currently generating\n"
-				"    completions, and the options for that currently-executing completion\n"
-				"    generator are modified.\n"
-
-				"    Exit Status:\n"
-				"    Returns success unless an invalid option is supplied or NAME does not\n"
-				"    have a completion specification defined.\n";
-
-			if (!no_print) print(STDOUT_FILENO, NULL, P_RESET);
-
-				if (format == HELP_SYNTAX) {
-					print(STDOUT_FILENO, ft_strjoin(name, ": ",   J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(syntax, "\n", J_FREE_NONE), P_FREE_JOIN);
-				}
-
-				if (format == HELP_DESCRIPTION) {
-					print(STDOUT_FILENO, ft_strjoin(name, " - ",       J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(description, "\n", J_FREE_NONE), P_FREE_JOIN);
-				}
-
-				if (format == HELP_NORMAL) {
-					print(STDOUT_FILENO, ft_strjoin(name, ": ",                      J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(syntax, "\n",                    J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin_sep("    ", description, "\n\n", J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(msg, "\n",                       J_FREE_NONE), P_FREE_JOIN);
-				}
-
-				if (format == HELP_MANPAGE) {
-					print(STDOUT_FILENO, "NAME\n",                                                 P_JOIN);
-					print(STDOUT_FILENO, ft_strjoin_sep("    ", name, " - ",         J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(description, "\n\n",             J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, "SYNOPSYS\n",                                             P_JOIN);
-					print(STDOUT_FILENO, ft_strjoin_sep("    ", syntax, "\n\n",      J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, "DESCRIPTION\n",                                          P_JOIN);
-					print(STDOUT_FILENO, ft_strjoin_sep("    ", description, "\n\n", J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(msg, "\n\n",                     J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, "SEE ALSO\n    42sh(1)\n\n",                              P_JOIN);
-				}
-
-			if (!no_print) print(STDOUT_FILENO, NULL, P_PRINT);
-
-			return (0);
+			return (builtin_help(format, no_print, name, syntax, description, msg));
 		}
 
 	#pragma endregion

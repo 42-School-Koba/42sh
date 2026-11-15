@@ -19,70 +19,40 @@
 			char *syntax = "cd [-L|[-P [-e]] [-@]] [dir]";
 			char *description = "Change the shell working directory.";
 			char *msg =
-				"    Change the current directory to DIR.  The default DIR is the value of the\n"
-				"    HOME shell variable. If DIR is \"-\", it is converted to $OLDPWD.\n\n"
+				"\n"
+				"Change the current directory to DIR.  The default DIR is the value of the\n"
+				"HOME shell variable. If DIR is \"-\", it is converted to $OLDPWD.\n"
+				"\n"
+				"The variable CDPATH defines the search path for the directory containing\n"
+				"DIR.  Alternative directory names in CDPATH are separated by a colon (:).\n"
+				"A null directory name is the same as the current directory.  If DIR begins\n"
+				"with a slash (/), then CDPATH is not used.\n"
+				"\n"
+				"If the directory is not found, and the shell option `cdable_vars' is set,\n"
+				"the word is assumed to be  a variable name.  If that variable has a value,\n"
+				"its value is used for DIR.\n"
+				"\n"
+				"Options:\n"
+				"  -L\tforce symbolic links to be followed: resolve symbolic\n"
+				"\t\tlinks in DIR after processing instances of `..'\n"
+				"  -P\tuse the physical directory structure without following\n"
+				"\t\tsymbolic links: resolve symbolic links in DIR before\n"
+				"\t\tprocessing instances of `..'\n"
+				"  -e\tif the -P option is supplied, and the current working\n"
+				"\t\tdirectory cannot be determined successfully, exit with\n"
+				"\t\ta non-zero status\n"
+				"  -@\ton systems that support it, present a file with extended\n"
+				"\t\tattributes as a directory containing the file attributes\n"
+				"\n"
+				"The default is to follow symbolic links, as if `-L' were specified.\n"
+				"`..' is processed by removing the immediately previous pathname component\n"
+				"back to a slash or the beginning of DIR.\n"
+				"\n"
+				"Exit Status:\n"
+				"Returns 0 if the directory is changed, and if $PWD is set successfully when\n"
+				"-P is used; non-zero otherwise.\n";
 
-				"    The variable CDPATH defines the search path for the directory containing\n"
-				"    DIR.  Alternative directory names in CDPATH are separated by a colon (:).\n"
-				"    A null directory name is the same as the current directory.  If DIR begins\n"
-				"    with a slash (/), then CDPATH is not used.\n\n"
-
-				"    If the directory is not found, and the shell option `cdable_vars' is set,\n"
-				"    the word is assumed to be  a variable name.  If that variable has a value,\n"
-				"    its value is used for DIR.\n\n"
-
-				"    Options:\n"
-				"      -L        force symbolic links to be followed: resolve symbolic\n"
-				"                links in DIR after processing instances of `..'\n"
-				"      -P        use the physical directory structure without following\n"
-				"                symbolic links: resolve symbolic links in DIR before\n"
-				"                processing instances of `..'\n"
-				"      -e        if the -P option is supplied, and the current working\n"
-				"                directory cannot be determined successfully, exit with\n"
-				"                a non-zero status\n\n"
-
-				"    The default is to follow symbolic links, as if `-L' were specified.\n"
-				"    `..' is processed by removing the immediately previous pathname component\n"
-				"    back to a slash or the beginning of DIR.\n\n"
-
-				"    Exit Status:\n"
-				"      Returns 0 if the directory is changed, and if $PWD is set successfully when\n"
-				"      -P is used; non-zero otherwise.\n";
-
-			if (!no_print) print(STDOUT_FILENO, NULL, P_RESET);
-
-				if (format == HELP_SYNTAX) {
-					print(STDOUT_FILENO, ft_strjoin(name, ": ",   J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(syntax, "\n", J_FREE_NONE), P_FREE_JOIN);
-				}
-
-				if (format == HELP_DESCRIPTION) {
-					print(STDOUT_FILENO, ft_strjoin(name, " - ",       J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(description, "\n", J_FREE_NONE), P_FREE_JOIN);
-				}
-
-				if (format == HELP_NORMAL) {
-					print(STDOUT_FILENO, ft_strjoin(name, ": ",                      J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(syntax, "\n",                    J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin_sep("    ", description, "\n\n", J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(msg, "\n",                       J_FREE_NONE), P_FREE_JOIN);
-				}
-
-				if (format == HELP_MANPAGE) {
-					print(STDOUT_FILENO, "NAME\n",                                                 P_JOIN);
-					print(STDOUT_FILENO, ft_strjoin_sep("    ", name, " - ",         J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(description, "\n\n",             J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, "SYNOPSYS\n",                                             P_JOIN);
-					print(STDOUT_FILENO, ft_strjoin_sep("    ", syntax, "\n\n",      J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, "DESCRIPTION\n",                                          P_JOIN);
-					print(STDOUT_FILENO, ft_strjoin_sep("    ", description, "\n\n", J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(msg, "\n\n",                     J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, "SEE ALSO\n    42sh(1)\n\n",                              P_JOIN);
-				}
-
-			if (!no_print) print(STDOUT_FILENO, NULL, P_PRINT);
-
-			return (0);
+			return (builtin_help(format, no_print, name, syntax, description, msg));
 		}
 
 	#pragma endregion

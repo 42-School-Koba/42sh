@@ -66,6 +66,7 @@
 	int			builtin_isactive(const char *name);
 	char		**builtin_to_array(int disabled, int special, int sort);
 	void		builtin_print(int enabled, int disabled, int special);
+	int			builtin_help(int format, int no_print, const char *name, const char *syntax, const char *description, const char *msg);
 	size_t		builtin_length(int disabled, int special);
 	void		builtin_clear();
 	int			builtin_delete(const char *name);

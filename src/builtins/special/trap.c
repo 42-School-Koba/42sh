@@ -20,70 +20,38 @@
 			char *syntax = "trap [-lp] [[arg] signal_spec ...]";
 			char *description = "Trap signals and other events.";
 			char *msg =
-				"    Defines and activates handlers to be run when the shell receives signals\n"
-				"    or other conditions.\n\n"
-
-				"    ARG is a command to be read and executed when the shell receives the\n"
-				"    signal(s) SIGNAL_SPEC.  If ARG is absent (and a single SIGNAL_SPEC\n"
-				"    is supplied) or `-', each specified signal is reset to its original\n"
-				"    value.  If ARG is the null string each SIGNAL_SPEC is ignored by the\n"
-				"    shell and by the commands it invokes.\n\n"
-
-				"    If a SIGNAL_SPEC is EXIT (0) ARG is executed on exit from the shell.  If\n"
-				"    a SIGNAL_SPEC is DEBUG, ARG is executed before every simple command.  If\n"
-				"    a SIGNAL_SPEC is RETURN, ARG is executed each time a shell function or a\n"
-				"    script run by the . or source builtins finishes executing.  A SIGNAL_SPEC\n"
-				"    of ERR means to execute ARG each time a command's failure would cause the\n"
-				"    shell to exit when the -e option is enabled.\n\n"
-
-				"    If no arguments are supplied, trap prints the list of commands associated\n"
-				"    with each signal.\n"
 				"\n"
-				"    Options:\n"
-				"      -l        print a list of signal names and their corresponding numbers\n"
-				"      -p        display the trap commands associated with each SIGNAL_SPEC\n"
+				"Defines and activates handlers to be run when the shell receives signals\n"
+				"or other conditions.\n"
 				"\n"
-				"    Each SIGNAL_SPEC is either a signal name in <signal.h> or a signal number.\n"
-				"    Signal names are case insensitive and the SIG prefix is optional.  A\n"
-				"    signal may be sent to the shell with \"kill -signal $$\".\n\n"
+				"ARG is a command to be read and executed when the shell receives the\n"
+				"signal(s) SIGNAL_SPEC.  If ARG is absent (and a single SIGNAL_SPEC\n"
+				"is supplied) or `-', each specified signal is reset to its original\n"
+				"value.  If ARG is the null string each SIGNAL_SPEC is ignored by the\n"
+				"shell and by the commands it invokes.\n"
+				"\n"
+				"If a SIGNAL_SPEC is EXIT (0) ARG is executed on exit from the shell.  If\n"
+				"a SIGNAL_SPEC is DEBUG, ARG is executed before every simple command.  If\n"
+				"a SIGNAL_SPEC is RETURN, ARG is executed each time a shell function or a\n"
+				"script run by the . or source builtins finishes executing.  A SIGNAL_SPEC\n"
+				"of ERR means to execute ARG each time a command's failure would cause the\n"
+				"shell to exit when the -e option is enabled.\n"
+				"\n"
+				"If no arguments are supplied, trap prints the list of commands associated\n"
+				"with each signal.\n"
+				"\n"
+				"Options:\n"
+				"  -l\tprint a list of signal names and their corresponding numbers\n"
+				"  -p\tdisplay the trap commands associated with each SIGNAL_SPEC\n"
+				"\n"
+				"Each SIGNAL_SPEC is either a signal name in <signal.h> or a signal number.\n"
+				"Signal names are case insensitive and the SIG prefix is optional.  A\n"
+				"signal may be sent to the shell with \"kill -signal $$\".\n"
+				"\n"
+				"Exit Status:\n"
+				"Returns success unless a SIGSPEC is invalid or an invalid option is given.\n";
 
-				"    Exit Status:\n"
-				"      Returns success unless a SIGSPEC is invalid or an invalid option is given.\n";
-
-			if (!no_print) print(STDOUT_FILENO, NULL, P_RESET);
-
-				if (format == HELP_SYNTAX) {
-					print(STDOUT_FILENO, ft_strjoin(name, ": ",   J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(syntax, "\n", J_FREE_NONE), P_FREE_JOIN);
-				}
-
-				if (format == HELP_DESCRIPTION) {
-					print(STDOUT_FILENO, ft_strjoin(name, " - ",       J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(description, "\n", J_FREE_NONE), P_FREE_JOIN);
-				}
-
-				if (format == HELP_NORMAL) {
-					print(STDOUT_FILENO, ft_strjoin(name, ": ",                      J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(syntax, "\n",                    J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin_sep("    ", description, "\n\n", J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(msg, "\n",                       J_FREE_NONE), P_FREE_JOIN);
-				}
-
-				if (format == HELP_MANPAGE) {
-					print(STDOUT_FILENO, "NAME\n",                                                 P_JOIN);
-					print(STDOUT_FILENO, ft_strjoin_sep("    ", name, " - ",         J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(description, "\n\n",             J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, "SYNOPSYS\n",                                             P_JOIN);
-					print(STDOUT_FILENO, ft_strjoin_sep("    ", syntax, "\n\n",      J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, "DESCRIPTION\n",                                          P_JOIN);
-					print(STDOUT_FILENO, ft_strjoin_sep("    ", description, "\n\n", J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(msg, "\n\n",                     J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, "SEE ALSO\n    42sh(1)\n\n",                              P_JOIN);
-				}
-
-			if (!no_print) print(STDOUT_FILENO, NULL, P_PRINT);
-
-			return (0);
+			return (builtin_help(format, no_print, name, syntax, description, msg));
 		}
 
 	#pragma endregion

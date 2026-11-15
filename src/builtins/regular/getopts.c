@@ -14,76 +14,44 @@
 			char *syntax = "getopts optstring name [arg ...]";
 			char *description = "Parse option arguments.";
 			char *msg =
-				"    Getopts is used by shell procedures to parse positional parameters\n"
-				"    as options.\n\n"
+				"\n"
+				"Getopts is used by shell procedures to parse positional parameters\n"
+				"as options.\n"
+				"\n"
+				"OPTSTRING contains the option letters to be recognized; if a letter\n"
+				"is followed by a colon, the option is expected to have an argument,\n"
+				"which should be separated from it by white space.\n"
+				"\n"
+				"Each time it is invoked, getopts will place the next option in the\n"
+				"shell variable $name, initializing name if it does not exist, and\n"
+				"the index of the next argument to be processed into the shell\n"
+				"variable OPTIND.  OPTIND is initialized to 1 each time the shell or\n"
+				"a shell script is invoked.  When an option requires an argument,\n"
+				"getopts places that argument into the shell variable OPTARG.\n"
+				"\n"
+				"getopts reports errors in one of two ways.  If the first character\n"
+				"of OPTSTRING is a colon, getopts uses silent error reporting.  In\n"
+				"this mode, no error messages are printed.  If an invalid option is\n"
+				"seen, getopts places the option character found into OPTARG.  If a\n"
+				"required argument is not found, getopts places a ':' into NAME and\n"
+				"sets OPTARG to the option character found.  If getopts is not in\n"
+				"silent mode, and an invalid option is seen, getopts places '?' into\n"
+				"NAME and unsets OPTARG.  If a required argument is not found, a '?'\n"
+				"is placed in NAME, OPTARG is unset, and a diagnostic message is\n"
+				"printed.\n"
+				"\n"
+				"If the shell variable OPTERR has the value 0, getopts disables the\n"
+				"printing of error messages, even if the first character of\n"
+				"OPTSTRING is not a colon.  OPTERR has the value 1 by default.\n"
+				"\n"
+				"Getopts normally parses the positional parameters, but if arguments\n"
+				"are supplied as ARG values, they are parsed instead.\n"
+				"\n"
+				"Exit Status:\n"
+				"Returns success if an option is found; fails if the end of options is\n"
+				"encountered or an error occurs.\n";
 
-				"    OPTSTRING contains the option letters to be recognized; if a letter\n"
-				"    is followed by a colon, the option is expected to have an argument,\n"
-				"    which should be separated from it by white space.\n\n"
-
-				"    Each time it is invoked, getopts will place the next option in the\n"
-				"    shell variable $name, initializing name if it does not exist, and\n"
-				"    the index of the next argument to be processed into the shell\n"
-				"    variable OPTIND.  OPTIND is initialized to 1 each time the shell or\n"
-				"    a shell script is invoked.  When an option requires an argument,\n"
-				"    getopts places that argument into the shell variable OPTARG.\n\n"
-
-				"    getopts reports errors in one of two ways.  If the first character\n"
-				"    of OPTSTRING is a colon, getopts uses silent error reporting.  In\n"
-				"    this mode, no error messages are printed.  If an invalid option is\n"
-				"    seen, getopts places the option character found into OPTARG.  If a\n"
-				"    required argument is not found, getopts places a ':' into NAME and\n"
-				"    sets OPTARG to the option character found.  If getopts is not in\n"
-				"    silent mode, and an invalid option is seen, getopts places '?' into\n"
-				"    NAME and unsets OPTARG.  If a required argument is not found, a '?'\n"
-				"    is placed in NAME, OPTARG is unset, and a diagnostic message is\n"
-				"    printed.\n\n"
-
-				"    If the shell variable OPTERR has the value 0, getopts disables the\n"
-				"    printing of error messages, even if the first character of\n"
-				"    OPTSTRING is not a colon.  OPTERR has the value 1 by default.\n\n"
-
-				"    Getopts normally parses the positional parameters, but if arguments\n"
-				"    are supplied as ARG values, they are parsed instead.\n\n"
-
-				"    Exit Status:\n"
-				"      Returns success if an option is found; fails if the end of options is\n"
-				"      encountered or an error occurs.\n";
-
-			if (!no_print) print(STDOUT_FILENO, NULL, P_RESET);
-
-				if (format == HELP_SYNTAX) {
-					print(STDOUT_FILENO, ft_strjoin(name, ": ",   J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(syntax, "\n", J_FREE_NONE), P_FREE_JOIN);
-				}
-
-				if (format == HELP_DESCRIPTION) {
-					print(STDOUT_FILENO, ft_strjoin(name, " - ",       J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(description, "\n", J_FREE_NONE), P_FREE_JOIN);
-				}
-
-				if (format == HELP_NORMAL) {
-					print(STDOUT_FILENO, ft_strjoin(name, ": ",                      J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(syntax, "\n",                    J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin_sep("    ", description, "\n\n", J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(msg, "\n",                       J_FREE_NONE), P_FREE_JOIN);
-				}
-
-				if (format == HELP_MANPAGE) {
-					print(STDOUT_FILENO, "NAME\n",                                                 P_JOIN);
-					print(STDOUT_FILENO, ft_strjoin_sep("    ", name, " - ",         J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(description, "\n\n",             J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, "SYNOPSYS\n",                                             P_JOIN);
-					print(STDOUT_FILENO, ft_strjoin_sep("    ", syntax, "\n\n",      J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, "DESCRIPTION\n",                                          P_JOIN);
-					print(STDOUT_FILENO, ft_strjoin_sep("    ", description, "\n\n", J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(msg, "\n\n",                     J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, "SEE ALSO\n    42sh(1)\n\n",                              P_JOIN);
-				}
-
-			if (!no_print) print(STDOUT_FILENO, NULL, P_PRINT);
-
-			return (0);
+			return (builtin_help(format, no_print, name, syntax, description, msg));
 		}
 
 	#pragma endregion

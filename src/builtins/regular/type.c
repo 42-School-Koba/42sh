@@ -21,64 +21,32 @@
 			char *syntax = "type [-afptP] name [name ...]";
 			char *description = "Display information about command type.";
 			char *msg =
-			"    For each NAME, indicate how it would be interpreted if used as a\n"
-			"    command name.\n\n"
+				"\n"
+				"For each NAME, indicate how it would be interpreted if used as a\n"
+				"command name.\n"
+				"\n"
+				"Options:\n"
+				"  -a\tdisplay all locations containing an executable named NAME;\n"
+				"\t\tincludes aliases, builtins, and functions, if and only if\n"
+				"\t\tthe `-p' option is not also used\n"
+				"  -f\tsuppress shell function lookup\n"
+				"  -P\tforce a PATH search for each NAME, even if it is an alias,\n"
+				"\t\tbuiltin, or function, and returns the name of the disk file\n"
+				"\t\tthat would be executed\n"
+				"  -p\treturns either the name of the disk file that would be executed,\n"
+				"\t\tor nothing if `type -t NAME' would not return `file'\n"
+				"  -t\toutput a single word which is one of `alias', `keyword',\n"
+				"\t\t`function', `builtin', `file' or `', if NAME is an alias,\n"
+				"\t\tshell reserved word, shell function, shell builtin, disk file,\n"
+				"\t\tor not found, respectively\n"
+				"\n"
+				"Arguments:\n"
+				"  NAME\tCommand name to be interpreted.\n"
+				"\n"
+				"Exit Status:\n"
+				"Returns success if all of the NAMEs are found; fails if any are not found.\n";
 
-			"    Options:\n"
-			"      -a        display all locations containing an executable named NAME;\n"
-			"                includes aliases, builtins, and functions, if and only if\n"
-			"                the `-p' option is not also used\n"
-			"      -f        suppress shell function lookup\n"
-			"      -P        force a PATH search for each NAME, even if it is an alias,\n"
-			"                builtin, or function, and returns the name of the disk file\n"
-			"                that would be executed\n"
-			"      -p        returns either the name of the disk file that would be executed,\n"
-			"                or nothing if `type -t NAME' would not return `file'\n"
-			"      -t        output a single word which is one of `alias', `keyword',\n"
-			"                `function', `builtin', `file' or `', if NAME is an alias,\n"
-			"                shell reserved word, shell function, shell builtin, disk file,\n"
-			"                or not found, respectively\n\n"
-
-			"    Arguments:\n"
-			"      NAME      Command name to be interpreted.\n\n"
-
-			"    Exit Status:\n"
-			"      Returns success if all of the NAMEs are found; fails if any are not found.\n";
-
-			if (!no_print) print(STDOUT_FILENO, NULL, P_RESET);
-
-				if (format == HELP_SYNTAX) {
-					print(STDOUT_FILENO, ft_strjoin(name, ": ",   J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(syntax, "\n", J_FREE_NONE), P_FREE_JOIN);
-				}
-
-				if (format == HELP_DESCRIPTION) {
-					print(STDOUT_FILENO, ft_strjoin(name, " - ",       J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(description, "\n", J_FREE_NONE), P_FREE_JOIN);
-				}
-
-				if (format == HELP_NORMAL) {
-					print(STDOUT_FILENO, ft_strjoin(name, ": ",                      J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(syntax, "\n",                    J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin_sep("    ", description, "\n\n", J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(msg, "\n",                       J_FREE_NONE), P_FREE_JOIN);
-				}
-
-				if (format == HELP_MANPAGE) {
-					print(STDOUT_FILENO, "NAME\n",                                                 P_JOIN);
-					print(STDOUT_FILENO, ft_strjoin_sep("    ", name, " - ",         J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(description, "\n\n",             J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, "SYNOPSYS\n",                                             P_JOIN);
-					print(STDOUT_FILENO, ft_strjoin_sep("    ", syntax, "\n\n",      J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, "DESCRIPTION\n",                                          P_JOIN);
-					print(STDOUT_FILENO, ft_strjoin_sep("    ", description, "\n\n", J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(msg, "\n\n",                     J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, "SEE ALSO\n    42sh(1)\n\n",                              P_JOIN);
-				}
-
-			if (!no_print) print(STDOUT_FILENO, NULL, P_PRINT);
-
-			return (0);
+			return (builtin_help(format, no_print, name, syntax, description, msg));
 		}
 
 	#pragma endregion

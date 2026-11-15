@@ -15,66 +15,34 @@
 			char *syntax = "pushd [-n] [+N | -N | dir]";
 			char *description = "Add directories to stack.";
 			char *msg =
-				"    Adds a directory to the top of the directory stack, or rotates\n"
-				"    the stack, making the new top of the stack the current working\n"
-				"    directory.  With no arguments, exchanges the top two directories.\n\n"
+				"\n"
+				"Adds a directory to the top of the directory stack, or rotates\n"
+				"the stack, making the new top of the stack the current working\n"
+				"directory.  With no arguments, exchanges the top two directories.\n"
+				"\n"
+				"Options:\n"
+				"  -n\tSuppresses the normal change of directory when adding\n"
+				"\t\tdirectories to the stack, so only the stack is manipulated.\n"
+				"\n"
+				"Arguments:\n"
+				"  +N\tRotates the stack so that the Nth directory (counting\n"
+				"\t\tfrom the left of the list shown by `dirs', starting with\n"
+				"\t\tzero) is at the top.\n"
+				"\n"
+				"  -N\tRotates the stack so that the Nth directory (counting\n"
+				"\t\tfrom the right of the list shown by `dirs', starting with\n"
+				"\t\tzero) is at the top.\n"
+				"\n"
+				"  dir\tAdds DIR to the directory stack at the top, making it the\n"
+				"\t\tnew current working directory.\n"
+				"\n"
+				"The `dirs' builtin displays the directory stack.\n"
+				"\n"
+				"Exit Status:\n"
+				"Returns success unless an invalid argument is supplied or the directory\n"
+				"change fails.\n";
 
-				"    Options:\n"
-				"      -n        Suppresses the normal change of directory when adding\n"
-				"                directories to the stack, so only the stack is manipulated.\n\n"
-
-				"    Arguments:\n"
-				"      +N        Rotates the stack so that the Nth directory (counting\n"
-				"                from the left of the list shown by `dirs', starting with\n"
-				"                zero) is at the top.\n\n"
-
-				"      -N        Rotates the stack so that the Nth directory (counting\n"
-				"                from the right of the list shown by `dirs', starting with\n"
-				"                zero) is at the top.\n\n"
-
-				"      dir       Adds DIR to the directory stack at the top, making it the\n"
-				"                new current working directory.\n\n"
-
-				"    The `dirs' builtin displays the directory stack.\n\n"
-
-				"    Exit Status:\n"
-				"      Returns success unless an invalid argument is supplied or the\n"
-				"      directory change fails.\n";
-
-			if (!no_print) print(STDOUT_FILENO, NULL, P_RESET);
-
-				if (format == HELP_SYNTAX) {
-					print(STDOUT_FILENO, ft_strjoin(name, ": ",   J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(syntax, "\n", J_FREE_NONE), P_FREE_JOIN);
-				}
-
-				if (format == HELP_DESCRIPTION) {
-					print(STDOUT_FILENO, ft_strjoin(name, " - ",       J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(description, "\n", J_FREE_NONE), P_FREE_JOIN);
-				}
-
-				if (format == HELP_NORMAL) {
-					print(STDOUT_FILENO, ft_strjoin(name, ": ",                      J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(syntax, "\n",                    J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin_sep("    ", description, "\n\n", J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(msg, "\n",                       J_FREE_NONE), P_FREE_JOIN);
-				}
-
-				if (format == HELP_MANPAGE) {
-					print(STDOUT_FILENO, "NAME\n",                                                 P_JOIN);
-					print(STDOUT_FILENO, ft_strjoin_sep("    ", name, " - ",         J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(description, "\n\n",             J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, "SYNOPSYS\n",                                             P_JOIN);
-					print(STDOUT_FILENO, ft_strjoin_sep("    ", syntax, "\n\n",      J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, "DESCRIPTION\n",                                          P_JOIN);
-					print(STDOUT_FILENO, ft_strjoin_sep("    ", description, "\n\n", J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, ft_strjoin(msg, "\n\n",                     J_FREE_NONE), P_FREE_JOIN);
-					print(STDOUT_FILENO, "SEE ALSO\n    42sh(1)\n\n",                              P_JOIN);
-				}
-
-			if (!no_print) print(STDOUT_FILENO, NULL, P_PRINT);
-
-			return (0);
+			return (builtin_help(format, no_print, name, syntax, description, msg));
 		}
 
 	#pragma endregion
