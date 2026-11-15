@@ -1,4 +1,4 @@
-Casos de sintaxis de doc/Evaluación.md.
+Casos de sintaxis de docs/Evaluación.md.
 
 @ sintaxis: subshell vacío
 ()

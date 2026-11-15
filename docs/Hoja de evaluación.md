@@ -2,7 +2,7 @@
 
 Transcripción de la hoja de la intra (*Scale for project 42sh*), descargada el 2026-11-12. Va tal cual, en inglés y con sus erratas. Las notas entre corchetes son nuestras.
 
-Es la hoja de una versión anterior del proyecto: su adjunto es otro enunciado (`cdn.intra.42.fr/pdf/pdf/2358/42sh.en.pdf`) y pide `setenv` y `unsetenv`, que el enunciado 5.0 descarta (*"Built-ins setenv and unsetenv are exclusive to the CSH shell family"*). El ensayo a mano está en `doc/evaluacion/README.md`.
+Es la hoja de una versión anterior del proyecto: su adjunto es otro enunciado (`cdn.intra.42.fr/pdf/pdf/2358/42sh.en.pdf`) y pide `setenv` y `unsetenv`, que el enunciado 5.0 descarta (*"Built-ins setenv and unsetenv are exclusive to the CSH shell family"*). El ensayo a mano está en `docs/evaluacion/README.md`.
 
 ## Introduction y Guidelines
 

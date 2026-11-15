@@ -2,11 +2,11 @@
 #
 # Lanza 42sh para ensayar la evaluación a mano.
 #
-# Uso:	doc/evaluacion/lanzar.sh						bajo valgrind, con .valgrind.supp
-#		SIN_SUPRESIONES=1 doc/evaluacion/lanzar.sh		el mismo valgrind, sin supresiones
-#		SIN_VALGRIND=1 doc/evaluacion/lanzar.sh			sin valgrind (emacs y vim van mucho más rápidos)
+# Uso:	docs/evaluacion/lanzar.sh						bajo valgrind, con .valgrind.supp
+#		SIN_SUPRESIONES=1 docs/evaluacion/lanzar.sh		el mismo valgrind, sin supresiones
+#		SIN_VALGRIND=1 docs/evaluacion/lanzar.sh			sin valgrind (emacs y vim van mucho más rápidos)
 #
-# La hoja (doc/Hoja de evaluación.md) solo pide vigilar la memoria con top. El valgrind de aquí es
+# La hoja (docs/Hoja de evaluación.md) solo pide vigilar la memoria con top. El valgrind de aquí es
 # el que suelen usar los evaluadores, con las opciones más duras.
 #
 # Con --trace-children valgrind vigila también los programas que lanza 42sh (ls, sort, emacs...)
@@ -28,7 +28,7 @@ if [[ ! -x "$SH42" ]]; then
 fi
 
 export HOME="${EVAL_HOME:-/tmp/42sh-evaluacion}"
-export EVAL="$ROOT/doc/evaluacion"
+export EVAL="$ROOT/docs/evaluacion"
 mkdir -p "$HOME/trabajo"
 cd "$HOME/trabajo" || exit 1
 

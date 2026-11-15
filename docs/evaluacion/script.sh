@@ -2,7 +2,7 @@
 # expansiones, heredocs, subshells, sustituciones de comandos y trampas. La salida no depende
 # de la máquina, así que se compara con bash:
 #
-#	diff <(bash doc/evaluacion/script.sh) <(./42sh doc/evaluacion/script.sh) && echo IGUAL
+#	diff <(bash docs/evaluacion/script.sh) <(./42sh docs/evaluacion/script.sh) && echo IGUAL
 #
 # Desde 42sh se ejecuta con $EVAL/script.sh. No lleva #! a propósito: así lo lee el shell que
 # lo lanza (42sh lo lee él mismo, como bash con un script sin #!). Con "#!/usr/bin/env bash"

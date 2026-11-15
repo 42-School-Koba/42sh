@@ -1,6 +1,6 @@
 # Ensayo de la evaluación a mano
 
-Sigue la hoja de la intra, transcrita en `doc/Hoja de evaluación.md`, sección a sección y en el mismo orden. Aquí está lo que hay que ver con cada prueba y lo que conviene saber explicar. Las pruebas que no son de la hoja van marcadas como **extra**: son las que un evaluador suele añadir en las secciones abiertas ("all their features", "with all its features").
+Sigue la hoja de la intra, transcrita en `docs/Hoja de evaluación.md`, sección a sección y en el mismo orden. Aquí está lo que hay que ver con cada prueba y lo que conviene saber explicar. Las pruebas que no son de la hoja van marcadas como **extra**: son las que un evaluador suele añadir en las secciones abiertas ("all their features", "with all its features").
 
 Las pruebas obligatorias que se pueden comparar con bash ya dan lo mismo en 42sh, y `make test`, `make test_editor` y `make test_jobs` cubren el resto. Este ensayo es para lo que solo se ve en un terminal real: teclas, programas interactivos y valgrind.
 
@@ -10,9 +10,9 @@ Cada bloque se copia y se pega en 42sh tal cual. Lo que va después de `#` dice 
 
 ```bash
 make
-doc/evaluacion/lanzar.sh                       # 42sh bajo valgrind, con .valgrind.supp
-SIN_SUPRESIONES=1 doc/evaluacion/lanzar.sh     # el mismo valgrind, sin supresiones
-SIN_VALGRIND=1 doc/evaluacion/lanzar.sh        # sin valgrind: para emacs y vim, que bajo valgrind van muy lentos
+docs/evaluacion/lanzar.sh                       # 42sh bajo valgrind, con .valgrind.supp
+SIN_SUPRESIONES=1 docs/evaluacion/lanzar.sh     # el mismo valgrind, sin supresiones
+SIN_VALGRIND=1 docs/evaluacion/lanzar.sh        # sin valgrind: para emacs y vim, que bajo valgrind van muy lentos
 ```
 
 `lanzar.sh` usa `HOME=/tmp/42sh-evaluacion`, que se conserva entre sesiones para probar que el historial sobrevive a un reinicio. Empieza en `$HOME/trabajo`, donde las pruebas crean sus ficheros. Dentro de 42sh, `$EVAL` es esta carpeta.
@@ -330,7 +330,7 @@ history -c; history        # vacío
 
 - Flechas `↑` `↓`: recorren el historial.
 - Búsqueda: `Ctrl+R`, escribir `dos`: aparece `echo dos`; Enter la ejecuta. `Ctrl+R` otra vez busca la anterior y `Ctrl+G` cancela.
-- Persistencia: salir con `exit`, volver a lanzar `doc/evaluacion/lanzar.sh` y pulsar `↑` (o `history`): siguen las órdenes de antes.
+- Persistencia: salir con `exit`, volver a lanzar `docs/evaluacion/lanzar.sh` y pulsar `↑` (o `history`): siguen las órdenes de antes.
 - **Extra:** `fc` (mejor sin valgrind). `fc -e vim -1 -10` abre las 10 últimas órdenes en vim. Dejar un par de líneas (por ejemplo `echo editado`) y guardar con `:wq`: 42sh las muestra, las ejecuta y las mete en el historial en lugar de `fc`.
 
 ### Files manipulation
@@ -491,9 +491,9 @@ $EVAL/script.sh            # while, for, if, case, funciones, recursión, heredo
 Con `.` delante también vale, pero la trampa EXIT salta al cerrar 42sh. Fuera de 42sh, la salida tiene que ser idéntica a la de bash:
 
 ```bash
-diff <(bash doc/evaluacion/script.sh) <(./42sh doc/evaluacion/script.sh) && echo IGUAL
+diff <(bash docs/evaluacion/script.sh) <(./42sh docs/evaluacion/script.sh) && echo IGUAL
 ```
 
 ### Additional features
 
-Lo que va más allá de la hoja y del enunciado está en `doc/Mejoras.md`. Para enseñar: arrays y asociativos, `[[ ]]` con `=~`, extglob y globstar, `select`, `coproc`, `trap`, `time`, `declare`, `printf -v`, sustitución de procesos y las opciones del editor de `set -o`.
+Lo que va más allá de la hoja y del enunciado está en `docs/Mejoras.md`. Para enseñar: arrays y asociativos, `[[ ]]` con `=~`, extglob y globstar, `select`, `coproc`, `trap`, `time`, `declare`, `printf -v`, sustitución de procesos y las opciones del editor de `set -o`.

@@ -2,8 +2,8 @@
 !.vscode
 !.vscode/**
 
-!doc
-!doc/**
+!docs
+!docs/**
 
 !images
 !images/**
