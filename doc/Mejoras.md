@@ -295,6 +295,20 @@ $ 42sh -c 'b[9223372036854775807]=1; b+=(z); declare -p b'
 declare -a b=([9223372036854775807]="1")
 ```
 
+## Líneas de las órdenes de varias líneas
+
+**bash:** una orden que ocupa varias líneas (una cadena entre comillas con saltos de línea, una línea partida con `\`) lleva casi siempre la línea donde acaba: `echo "a⏎b" $LINENO` en las líneas 1 y 2 da 2, y lo mismo los errores, la trampa ERR y `BASH_LINENO`. Pero no siempre: el número sale de cuánto ha leído su parser por adelantado, y después de algunos errores, como una expansión que falla en una orden partida con `\`, todos los números del resto del script salen desplazados.
+
+**42sh:** una orden lleva siempre la línea donde empieza (`echo "a⏎b" $LINENO` da 1), y los números no se desplazan nunca. Con órdenes de una sola línea los dos dan lo mismo.
+
+```
+$ printf 'echo uno \\\n  $((1/0))\necho $LINENO\n' > f; bash f; 42sh f
+f: line 1: 1/0: division by 0 (error token is "0")
+2
+f: line 1: 1/0: division by 0 (error token is "0")
+3
+```
+
 ## Ausencias
 
 Lo que bash tiene y 42sh no, a propósito.

@@ -236,3 +236,25 @@ declare -a d=([9223372036854775806]="a" [9223372036854775807]="b")
 42sh: line 1: b: bad array subscript
 42sh: line 2: d: bad array subscript
 --- ficheros
+
+@ mejora: una orden de varias líneas lleva la línea donde empieza, y las continuaciones cuentan
+echo uno \
+  dos
+echo "a
+b" $LINENO
+x="c
+d" y=$((1/0))
+nope "e
+f"
+echo fin $LINENO
+@@
+rc: 0
+--- stdout
+uno dos
+a
+b 3
+fin 9
+--- stderr
+42sh: line 5: 1/0: division by 0 (error token is "0")
+42sh: line 7: nope: command not found
+--- ficheros
