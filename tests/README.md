@@ -74,7 +74,7 @@ tests/valgrind/run.sh parser shell  # las dos rápidas, minuto y medio
 
 Lo que cuenta son las líneas `procesos limpios`: algunos casos fallan solo bajo valgrind porque dependen del tiempo (Ctrl+Z, señales, trazas), y entonces el resultado general sale con error aunque la memoria esté limpia. Los informes que fallan se copian a `valgrind/fallos/`.
 
-Las supresiones, [`programas.supp`](valgrind/programas.supp) y [`programas-3.21.supp`](valgrind/programas-3.21.supp), quitan los avisos de los programas que lanza 42sh (`ls`, `grep`, `cat`...), que valgrind también vigila con `--trace-children=yes`. Así, cualquier aviso que quede es de 42sh. Son dos ficheros porque valgrind 3.21 añadió comprobaciones nuevas (`aligned_alloc` y `realloc` con tamaño 0, que hacen saltar a `cat`), y un valgrind anterior no arranca si un fichero de supresiones nombra un tipo que no conoce (`FATAL ... unknown tool suppression type`). Ubuntu 22.04, por ejemplo, trae el 3.18. Por eso el segundo fichero solo se carga con valgrind 3.21 o posterior. Lo hacen `leaks`, `valgrind/run.sh` y `docs/evaluacion/lanzar.sh`.
+Las supresiones, [`programas.supp`](valgrind/programas.supp), quitan los avisos de los programas que lanza 42sh (`ls`, `grep`, `cat`...), que valgrind también vigila con `--trace-children=yes`. Así, cualquier aviso que quede es de 42sh. Las usan `leaks`, `valgrind/run.sh` y `docs/evaluacion/lanzar.sh`. Incluyen las comprobaciones que añadió valgrind 3.21 (`aligned_alloc` y `realloc` con tamaño 0, que hacen saltar a `cat`): un valgrind anterior no conoce esos tipos y no arranca con este fichero (`FATAL ... unknown tool suppression type`), así que con él hay que quitar esas entradas.
 
 ## `fuzz/`: fuzzing
 

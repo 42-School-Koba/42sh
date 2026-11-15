@@ -33,12 +33,7 @@
 
 	ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 	SH42="$(realpath "${SH42:-$ROOT/42sh}" 2>/dev/null)"
-	# programas-3.21.supp solo con valgrind 3.21 o posterior: uno anterior no conoce sus tipos
 	SUPP="--suppressions=\"$ROOT/tests/valgrind/programas.supp\""
-	VERSION="$(valgrind --version 2>/dev/null)"; VERSION="${VERSION#valgrind-}"
-	if [[ "$(printf '%s\n' 3.21 "$VERSION" | sort -V | head -1)" == 3.21 ]]; then
-		SUPP+=" --suppressions=\"$ROOT/tests/valgrind/programas-3.21.supp\""
-	fi
 	FAILS="$ROOT/tests/valgrind/fallos"
 
 	if ! command -v valgrind > /dev/null; then
