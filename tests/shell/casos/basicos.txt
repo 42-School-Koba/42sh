@@ -1,4 +1,4 @@
-Tests básicos de comandos de la hoja de evaluación (docs/evaluacion/hoja-2020.md).
+Tests básicos de comandos de la hoja de evaluación (docs/evaluacion/hoja-modular.md).
 Los casos usan rutas relativas al directorio de trabajo o del sistema, para que
 bash y 42sh vean lo mismo.
 

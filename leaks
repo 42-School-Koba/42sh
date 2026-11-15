@@ -5,7 +5,7 @@
 # Las supresiones (tests/valgrind/) quitan lo de los programas que lanza 42sh (ls, grep, cat...),
 # que valgrind también vigila con --trace-children=yes: así cualquier aviso que salga es de 42sh.
 # Van en dos ficheros porque valgrind 3.21 añadió comprobaciones nuevas (aligned_alloc y realloc
-# con 0, que hacen saltar a cat) y un valgrind anterior, como el 3.18 de Ubuntu 22.04 de 42, no
+# con 0, que hacen saltar a cat) y un valgrind anterior (Ubuntu 22.04, por ejemplo, trae el 3.18) no
 # arranca si un fichero de supresiones nombra un tipo que no conoce: el segundo solo se carga
 # con 3.21 o posterior
 #

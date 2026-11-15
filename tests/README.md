@@ -47,7 +47,7 @@ El tipo (`salida`, `sintaxis`, `tokens`, `ast` o `mejora`) dice qué se compara.
 
 Los casos de tipo `mejora` (`shell/casos/mejoras.txt`) son lo que 42sh hace distinto de bash a propósito: llevan la salida esperada escrita en el propio caso, detrás de `@@`, y cada uno tiene su explicación en [`docs/Mejoras.md`](../docs/Mejoras.md).
 
-Algunos ficheros siguen las hojas de evaluación ([`docs/evaluacion/`](../docs/evaluacion/)): `shell/casos/basicos.txt`, `redirecciones.txt`, `builtins.txt`, `modulos.txt` y `parser/casos/evaluacion.txt`.
+Algunos ficheros salen de las hojas de evaluación antiguas ([`docs/evaluacion/`](../docs/evaluacion/)): `shell/casos/basicos.txt`, `redirecciones.txt`, `builtins.txt`, `modulos.txt` y `parser/casos/evaluacion.txt`.
 
 ## `editor/` y `jobs/`: terminal emulado
 
@@ -74,7 +74,7 @@ tests/valgrind/run.sh parser shell  # las dos rápidas, minuto y medio
 
 Lo que cuenta son las líneas `procesos limpios`: algunos casos fallan solo bajo valgrind porque dependen del tiempo (Ctrl+Z, señales, trazas), y entonces el resultado general sale con error aunque la memoria esté limpia. Los informes que fallan se copian a `valgrind/fallos/`.
 
-Las supresiones, [`programas.supp`](valgrind/programas.supp) y [`programas-3.21.supp`](valgrind/programas-3.21.supp), quitan los avisos de los programas que lanza 42sh (`ls`, `grep`, `cat`...), que valgrind también vigila con `--trace-children=yes`. Así, cualquier aviso que quede es de 42sh. Son dos ficheros porque valgrind 3.21 añadió comprobaciones nuevas (`aligned_alloc` y `realloc` con tamaño 0, que hacen saltar a `cat`), y un valgrind anterior no arranca si un fichero de supresiones nombra un tipo que no conoce (`FATAL ... unknown tool suppression type`). El de Ubuntu 22.04, el de los ordenadores de 42, es el 3.18, así que el segundo fichero solo se carga con valgrind 3.21 o posterior. Lo hacen `leaks`, `valgrind/run.sh` y `docs/evaluacion/lanzar.sh`.
+Las supresiones, [`programas.supp`](valgrind/programas.supp) y [`programas-3.21.supp`](valgrind/programas-3.21.supp), quitan los avisos de los programas que lanza 42sh (`ls`, `grep`, `cat`...), que valgrind también vigila con `--trace-children=yes`. Así, cualquier aviso que quede es de 42sh. Son dos ficheros porque valgrind 3.21 añadió comprobaciones nuevas (`aligned_alloc` y `realloc` con tamaño 0, que hacen saltar a `cat`), y un valgrind anterior no arranca si un fichero de supresiones nombra un tipo que no conoce (`FATAL ... unknown tool suppression type`). Ubuntu 22.04, por ejemplo, trae el 3.18. Por eso el segundo fichero solo se carga con valgrind 3.21 o posterior. Lo hacen `leaks`, `valgrind/run.sh` y `docs/evaluacion/lanzar.sh`.
 
 ## `fuzz/`: fuzzing
 

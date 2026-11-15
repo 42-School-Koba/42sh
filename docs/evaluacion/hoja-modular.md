@@ -1,6 +1,6 @@
-# Hoja de evaluación de 2020
+# Hoja de evaluación modular
 
-> Traducción de otra hoja de la intra (*Scale for project 42sh*, del 29 de enero de 2020), cuyo original es `hoja-2020.pdf`. Es más exigente que la de la intra (`hoja-intra.md`), que es la que la intra muestra hoy: su adjunto es otro enunciado (`cdn.intra.42.fr/pdf/pdf/2359/42sh.en.pdf`), tiene los módulos del enunciado 5.0 (alias, hash, test, fc, sustitución de procesos, aritmética, modos vi y readline) y pide la salida exacta de cada orden. Está escrita para macOS (`/private`, `/sbin/yubikey_shell`, `leaks`, `ls: doesnotexist: ...`). La página de la intra se comía lo que había entre `<` y `>`, así que algunas órdenes del PDF salen cortadas; aquí van reconstruidas. Sus pruebas automatizables están en `tests/shell/casos` (`basicos.txt`, `redirecciones.txt`, `builtins.txt`, `modulos.txt`) y `tests/parser/casos/evaluacion.txt`, y las interactivas, en el ensayo (`README.md`).
+> Traducción de otra hoja antigua de la intra (*Scale for project 42sh*, del 29 de enero de 2020); el original es `hoja-modular.pdf`. La hoja con la que se evaluará el proyecto no se puede ver hasta entregarlo, así que esta y `hoja-basica.md` sirven de muestra de lo que suele probar un evaluador, no de requisitos: lo que obliga es el enunciado 5.0, y lo que la hoja pida y el enunciado no (como `set -o readline`) no hace falta. Es más exigente que `hoja-basica.md`: su adjunto es otro enunciado (`cdn.intra.42.fr/pdf/pdf/2359/42sh.en.pdf`), tiene módulos (alias, hash, test, fc, sustitución de procesos, aritmética, modos vi y emacs) y da la salida exacta de cada orden. Está escrita para macOS (`/private`, `/sbin/yubikey_shell`, `leaks`, `ls: doesnotexist: ...`). La página de la intra se comía lo que había entre `<` y `>`, así que algunas órdenes del PDF salen cortadas; aquí van reconstruidas. Sus pruebas automatizables están en `tests/shell/casos` (`basicos.txt`, `redirecciones.txt`, `builtins.txt`, `modulos.txt`) y `tests/parser/casos/evaluacion.txt`, y las interactivas, en el ensayo (`README.md`).
 
 - **Si el programa termina de forma inesperada**: = 0
 - **Si hay un solo memory leak**: = 0
@@ -793,7 +793,7 @@ Hay muchas pruebas posibles para completado dinámico. ¡Sé inventivo!
 1. **Cambio de modo:**
 - Verificar que es posible cambiar el modo de edición con:
   - `set -o vi`
-  - `set -o readline`
+  - `set -o readline` [ni el enunciado 5.0 ni bash lo tienen: el modo se llama `emacs`]
 
 2. **Atajos:**
 - Verificar que todos los atajos mencionados en el subject funcionan correctamente
