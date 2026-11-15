@@ -291,6 +291,11 @@
 				if (node) count++;
 				run_node(node);
 
+				// set -t: sale tras la primera orden, como bash, en un script o en la entrada
+				// estándar, no en -c, eval ni .
+				int main_input = (!parser->outer && (parser->source == SOURCE_FILE || parser->source == SOURCE_STDIN));
+				if (shell.options.onecmd && main_input) shell.exit = 1;
+
 				// shift 1 2 o exit 1 2 vuelven a la entrada principal: dejan un eval o un . a medias,
 				// y terminan la cadena de -c. En un script se sigue con la orden siguiente
 				if (shell.discard == DISCARD_TOP) {
@@ -704,6 +709,7 @@
 				prompt_ps0();
 				run_node(node);
 				shell.command_number++;
+				if (shell.options.onecmd) shell.exit = 1;
 				if (shell.discard == DISCARD_TOP) {
 					shell.discard = DISCARD_NONE;
 					shell.exit_code = 1;
