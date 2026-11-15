@@ -1,16 +1,20 @@
 # Ensayo de la evaluación a mano
 
-Sigue la hoja de la intra, transcrita en `docs/Hoja de evaluación.md`, sección a sección y en el mismo orden. Aquí está lo que hay que ver con cada prueba y lo que conviene saber explicar. Las pruebas que no son de la hoja van marcadas como **extra**: son las que un evaluador suele añadir en las secciones abiertas ("all their features", "with all its features").
+Sigue la hoja de la intra, transcrita en `hoja-intra.md` (original en `hoja-intra.pdf`), sección a sección y en el mismo orden. Aquí está lo que hay que ver con cada prueba y lo que conviene saber explicar. Las pruebas que no son de la hoja van marcadas como **extra**: son las que un evaluador suele añadir en las secciones abiertas ("all their features", "with all its features").
 
 Las pruebas obligatorias que se pueden comparar con bash ya dan lo mismo en 42sh, y `make test`, `make test_editor` y `make test_jobs` cubren el resto. Este ensayo es para lo que solo se ve en un terminal real: teclas, programas interactivos y valgrind.
 
 Cada bloque se copia y se pega en 42sh tal cual. Lo que va después de `#` dice qué hay que ver. Las órdenes que esperan texto o teclas se escriben a mano.
 
+**La otra hoja.** Hay una segunda hoja de la intra, de 2020, traducida en `hoja-2020.md` (original en `hoja-2020.pdf`). Un evaluador puede traerla: es más exigente, da la salida exacta de cada orden y tiene los módulos del enunciado 5.0. Lo que se puede comparar con bash está en los tests: `tests/shell/casos/basicos.txt`, `redirecciones.txt`, `builtins.txt` y `modulos.txt` (alias, hash, test), y la sintaxis en `tests/parser/casos/evaluacion.txt`. Lo interactivo coincide con lo que se ensaya aquí: trabajos con `emacs -nw` y `mkfifo`, señales (`senales.sh`), historial con `fc` y `Ctrl+R`, autocompletado con `${a` y los atajos de vi y emacs. Hay que tener en cuenta lo siguiente:
+- Está escrita para macOS: `cd -L /tmp; cd -P ..` da `/private` (en Linux, `/`), `/sbin/yubikey_shell` no existe (sirve cualquier fichero sin permiso de ejecución, como `/etc/hosts`), `leaks` es valgrind y los mensajes de `ls` llevan otro formato.
+- Pide cambiar de modo con `set -o vi` o `set -o readline`. bash no tiene `set -o readline`, y 42sh, tampoco por ahora (`invalid option name`); su nombre es `set -o emacs`.
+
 ## 0. Preparación
 
 ```bash
 make
-docs/evaluacion/lanzar.sh                       # 42sh bajo valgrind, con .valgrind.supp
+docs/evaluacion/lanzar.sh                       # 42sh bajo valgrind, con programas.supp
 SIN_SUPRESIONES=1 docs/evaluacion/lanzar.sh     # el mismo valgrind, sin supresiones
 SIN_VALGRIND=1 docs/evaluacion/lanzar.sh        # sin valgrind: para emacs y vim, que bajo valgrind van muy lentos
 ```
@@ -20,9 +24,9 @@ SIN_VALGRIND=1 docs/evaluacion/lanzar.sh        # sin valgrind: para emacs y vim
 **Memoria.** La hoja solo pide vigilar la memoria con `top`: con `top -p $$` en otro terminal, la memoria de 42sh no tiene que crecer de una orden a otra. Lo habitual es que el evaluador use valgrind, y `lanzar.sh` lo lanza con las opciones más duras, `--leak-check=full --show-leak-kinds=all --track-fds=yes --trace-children=yes`.
 
 **Cómo leer valgrind.**
-- Con `--trace-children=yes` valgrind vigila también los programas que lanza 42sh (`ls`, `sort`, `emacs`...) y avisa de sus fugas, que no son nuestras. `lanzar.sh` las suprime con `.valgrind.supp` (todo lo de `/usr/bin`, `/usr/sbin`, `/bin` y `/sbin`: con `PATH=/bin:/usr/bin`, como en la hoja, valgrind los nombra `/bin/ls`), como el script `leaks` de la raíz, así que cualquier fuga que salga es de 42sh.
+- Con `--trace-children=yes` valgrind vigila también los programas que lanza 42sh (`ls`, `sort`, `emacs`...) y avisa de sus fugas, que no son nuestras. `lanzar.sh` las suprime con `programas.supp` (todo lo de `/usr/bin`, `/usr/sbin`, `/bin` y `/sbin`: con `PATH=/bin:/usr/bin`, como en la hoja, valgrind los nombra `/bin/ls`), como el script `leaks` de la raíz, así que cualquier fuga que salga es de 42sh.
 - Con valgrind 3.18 (Ubuntu 22.04) y un clang 14 o posterior, la información de depuración tiene que ser DWARF 4: el Makefile compila con `-gdwarf-4`. Con el DWARF 5 que clang usa por defecto, ese valgrind abandona al arrancar con `Possibly corrupted debuginfo file`. Probado en un Ubuntu 22.04 (clang 14, glibc 2.35, valgrind 3.18.1): compila sin avisos y las baterías salen limpias.
-- Valgrind 3.21 añadió comprobaciones de `aligned_alloc` y de `realloc` con tamaño 0, que hacen saltar a `cat` (`Invalid size value: 131073 alignment value: 4096`). Las suprime `.valgrind-3.21.supp`, que solo se carga con valgrind 3.21 o posterior: uno anterior no conoce esos tipos y no arrancaría. Sin supresiones, el evaluador las verá con cualquier `cat` de un pipe: son de `cat`.
+- Valgrind 3.21 añadió comprobaciones de `aligned_alloc` y de `realloc` con tamaño 0, que hacen saltar a `cat` (`Invalid size value: 131073 alignment value: 4096`). Las suprime `programas-3.21.supp`, que solo se carga con valgrind 3.21 o posterior: uno anterior no conoce esos tipos y no arrancaría. Sin supresiones, el evaluador las verá con cualquier `cat` de un pipe: son de `cat`.
 - Bajo valgrind, los mensajes de los programas empiezan por su ruta (`/usr/bin/ls: cannot access...`): valgrind les cambia `argv[0]` por la ruta completa al seguirlos. Con bash pasa igual, y sin valgrind sale `ls:`.
 - Los descriptores abiertos no se pueden suprimir. Al salir de un programa, valgrind lista los que ese programa no cerró. Si las pilas son de `/usr/bin/emacs-nox` u otro programa, son suyos. `base64 /dev/urandom` deja abierto `/dev/urandom` porque muere por SIGPIPE cuando `head` ya tiene sus 1000 bytes.
 - Un descriptor que 42sh dejara pasar a un hijo aparecería como `<inherited from parent>`. Del 3 al 9 solo puede ser uno que pidió el usuario (`cat 4<fichero`), que bash pasa igual. Al salir con `exit`, 42sh no debe tener más que 0, 1 y 2.

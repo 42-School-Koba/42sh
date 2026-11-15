@@ -12,7 +12,7 @@
 </div>
 
 <div align="center">
-  <img src="/images/W_42sh.jpg">
+  <img src="/images/42sh.jpg">
 </div>
 
 # 42sh

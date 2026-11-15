@@ -25,7 +25,7 @@
 # SIGTSTP, tampoco lanzado desde bash. Cuentan sus informes, no esos resultados.
 #
 # Con --trace-children, también se vigilan los programas que lanza 42sh. Sus fugas
-# las suprime .valgrind.supp, pero no sus descriptores: un descriptor interno de 42sh
+# las suprime programas.supp, pero no sus descriptores: un descriptor interno de 42sh
 # (del 10 en adelante) que llegue a un programa cuenta como fallo. Los del 3 al 9 que
 # hereda un programa son los que el usuario ha pedido, y bash se los pasa igual.
 
@@ -33,11 +33,11 @@
 
 	ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 	SH42="$(realpath "${SH42:-$ROOT/42sh}" 2>/dev/null)"
-	# .valgrind-3.21.supp solo con valgrind 3.21 o posterior: uno anterior no conoce sus tipos
-	SUPP="--suppressions=\"$ROOT/.valgrind.supp\""
+	# programas-3.21.supp solo con valgrind 3.21 o posterior: uno anterior no conoce sus tipos
+	SUPP="--suppressions=\"$ROOT/tests/valgrind/programas.supp\""
 	VERSION="$(valgrind --version 2>/dev/null)"; VERSION="${VERSION#valgrind-}"
 	if [[ "$(printf '%s\n' 3.21 "$VERSION" | sort -V | head -1)" == 3.21 ]]; then
-		SUPP+=" --suppressions=\"$ROOT/.valgrind-3.21.supp\""
+		SUPP+=" --suppressions=\"$ROOT/tests/valgrind/programas-3.21.supp\""
 	fi
 	FAILS="$ROOT/tests/valgrind/fallos"
 

@@ -2,15 +2,15 @@
 #
 # Lanza 42sh para ensayar la evaluación a mano.
 #
-# Uso:	docs/evaluacion/lanzar.sh						bajo valgrind, con .valgrind.supp
+# Uso:	docs/evaluacion/lanzar.sh						bajo valgrind, con programas.supp
 #		SIN_SUPRESIONES=1 docs/evaluacion/lanzar.sh		el mismo valgrind, sin supresiones
 #		SIN_VALGRIND=1 docs/evaluacion/lanzar.sh			sin valgrind (emacs y vim van mucho más rápidos)
 #
-# La hoja (docs/Hoja de evaluación.md) solo pide vigilar la memoria con top. El valgrind de aquí es
+# La hoja (docs/evaluacion/hoja-intra.md) solo pide vigilar la memoria con top. El valgrind de aquí es
 # el que suelen usar los evaluadores, con las opciones más duras.
 #
 # Con --trace-children valgrind vigila también los programas que lanza 42sh (ls, sort, emacs...)
-# y avisa de sus fugas, que no son nuestras. .valgrind.supp las suprime (todo lo de /usr/bin,
+# y avisa de sus fugas, que no son nuestras. programas.supp las suprime (todo lo de /usr/bin,
 # /usr/sbin, /bin y /sbin, y termcap), como el script leaks de la raíz; las de 42sh siguen saliendo. Los
 # descriptores abiertos no se pueden suprimir: los de los programas siguen apareciendo.
 #
@@ -37,11 +37,11 @@ if [[ -n "$SIN_VALGRIND" ]]; then
 fi
 
 # Con las supresiones, salvo con SIN_SUPRESIONES=1
-# (.valgrind-3.21.supp solo con valgrind 3.21 o posterior: uno anterior no conoce sus tipos)
-SUPPRESSIONS=(--suppressions="$ROOT/.valgrind.supp")
+# (programas-3.21.supp solo con valgrind 3.21 o posterior: uno anterior no conoce sus tipos)
+SUPPRESSIONS=(--suppressions="$ROOT/tests/valgrind/programas.supp")
 VERSION="$(valgrind --version 2>/dev/null)"; VERSION="${VERSION#valgrind-}"
 if [[ "$(printf '%s\n' 3.21 "$VERSION" | sort -V | head -1)" == 3.21 ]]; then
-	SUPPRESSIONS+=(--suppressions="$ROOT/.valgrind-3.21.supp")
+	SUPPRESSIONS+=(--suppressions="$ROOT/tests/valgrind/programas-3.21.supp")
 fi
 [[ -n "$SIN_SUPRESIONES" ]] && SUPPRESSIONS=()
 exec valgrind "${SUPPRESSIONS[@]}" --leak-check=full --show-leak-kinds=all --track-fds=yes --trace-children=yes --num-callers=500 -q "$SH42" "$@"

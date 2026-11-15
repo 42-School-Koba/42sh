@@ -1,8 +1,8 @@
-# Hoja de evaluación
+# Hoja de evaluación de la intra
 
-Transcripción de la hoja de la intra (*Scale for project 42sh*), descargada el 2026-11-12. Va tal cual, en inglés y con sus erratas. Las notas entre corchetes son nuestras.
+Transcripción de la hoja de la intra (*Scale for project 42sh*), descargada el 2026-11-12; el original es `hoja-intra.pdf`. Va tal cual, en inglés y con sus erratas. Las notas entre corchetes son nuestras.
 
-Es la hoja de una versión anterior del proyecto: su adjunto es otro enunciado (`cdn.intra.42.fr/pdf/pdf/2358/42sh.en.pdf`) y pide `setenv` y `unsetenv`, que el enunciado 5.0 descarta (*"Built-ins setenv and unsetenv are exclusive to the CSH shell family"*). El ensayo a mano está en `docs/evaluacion/README.md`.
+Es la hoja de una versión anterior del proyecto: su adjunto es otro enunciado (`cdn.intra.42.fr/pdf/pdf/2358/42sh.en.pdf`) y pide `setenv` y `unsetenv`, que el enunciado 5.0 descarta (*"Built-ins setenv and unsetenv are exclusive to the CSH shell family"*). El ensayo a mano está en `README.md`, y otra hoja de la intra (2020), más exigente y con los módulos del enunciado 5.0, en `hoja-2020.md`.
 
 ## Introduction y Guidelines
 

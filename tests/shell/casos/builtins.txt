@@ -1,5 +1,5 @@
 Builtins obligatorios (exit, echo, cd y type), operadores lógicos y entorno, de la
-hoja de evaluación (docs/Evaluación.md). La ruta del directorio de trabajo cambia entre
+hoja de evaluación (docs/evaluacion/hoja-2020.md). La ruta del directorio de trabajo cambia entre
 bash y 42sh, así que los casos de cd solo muestran nombres relativos.
 
 @ salida: exit sin argumentos usa el último código

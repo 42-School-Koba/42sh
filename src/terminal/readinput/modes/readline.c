@@ -636,8 +636,8 @@
 				else if (buffer.c == 10)					{ enter();						}	//	[CTRL + J]	Enter
 				else if (buffer.c == 11)					{ kill_line();					}	//	[CTRL + K]	Cut from cursor to end
 				else if (buffer.c == 12)					{ clear_screen();				}	//	[CTRL + L]	Clear screen
-				else if (buffer.c == 14)					{ arrow_down();					}	//	[CTRL + N]	History prev
-				else if (buffer.c == 16)					{ arrow_up();					}	//	[CTRL + P]	History next
+				else if (buffer.c == 14)					{ arrow_down();					}	//	[CTRL + N]	History next
+				else if (buffer.c == 16)					{ arrow_up();					}	//	[CTRL + P]	History prev
 				else if (buffer.c == 18)					{ history_search();				}	//	[CTRL + R]	History incremental search
 				else if (buffer.c == 20)					{ swap_char();					}	//	[CTRL + T]	Swap the current character with the previous one
 				else if (buffer.c == 21)					{ backspace_start();			}	//	[CTRL + U]	Cut from the start of the line to the cursor

@@ -21,7 +21,7 @@ for senal in HUP QUIT ILL TRAP ABRT BUS FPE KILL USR1 SEGV USR2 PIPE ALRM TERM \
 	echo "código: $?"
 done
 
-# Con python, como en la lista antigua (docs/Evaluación.md)
+# Con python, como en la hoja de 2020 (docs/evaluacion/hoja-2020.md)
 if command -v python3 > /dev/null; then
 	echo "--- SIGSEGV con python"
 	python3 -c 'import os, signal; os.kill(os.getpid(), signal.SIGSEGV)'

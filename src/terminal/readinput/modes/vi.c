@@ -1124,8 +1124,8 @@
 
 						if (result > 0) {
 							if (seq[0] == '[') { seq[1] = modifiers(seq);
-								if (seq[1] == 'A') 						arrow_up();				//	Up				History next
-								if (seq[1] == 'B') 						arrow_down();			//	Down			History prev
+								if (seq[1] == 'A') 						arrow_up();				//	Up				History prev
+								if (seq[1] == 'B') 						arrow_down();			//	Down			History next
 								if (seq[1] == 'D') 						arrow_left();			//	Left			Cursor left
 								if (seq[1] == 'C') 						arrow_right();			//	Right			Cursor right
 								if (seq[1] == 'H') 						home();					//	Home			Cursor to the start

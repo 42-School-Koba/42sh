@@ -1,4 +1,4 @@
-Redirecciones, pipes, ; y heredocs de la hoja de evaluación (docs/Evaluación.md).
+Redirecciones, pipes, ; y heredocs de la hoja de evaluación (docs/evaluacion/hoja-2020.md).
 
 @ salida: redirección de salida
 ls > ls_out /
