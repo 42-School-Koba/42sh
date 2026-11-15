@@ -492,6 +492,16 @@
 		text_append_char(out, '\'');
 	}
 
+	// Un nombre como lo muestra bash en command not found y en cd (printable_filename): con
+	// $'...' si tiene algo que no se imprime. Hay que liberarlo
+	char *printable_name(const char *name) {
+		if (!ansic_shouldquote(name)) return (ft_strdup(name));
+
+		t_text out = {0};
+		ansic_quote(name, &out);
+		return (out.value);
+	}
+
 	// %q: '' si está vacío, $'...' si hay algo que no se imprime y si no, con barras. La
 	// almohadilla al principio y la tilde al principio o detrás de : o = también llevan barra
 	static void quote_argument(const char *text, t_text *out) {

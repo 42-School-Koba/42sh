@@ -34,5 +34,6 @@
 
 	// En printf.c: $'...' como ansic_quote de bash
 	void	ansic_quote(const char *text, t_text *out);
+	char	*printable_name(const char *name);
 
 #pragma endregion

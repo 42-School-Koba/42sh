@@ -198,7 +198,7 @@ SECONDS=400 export y=2; echo e:$(( SECONDS < 400 ))
 @ salida: una dinámica convertida en array es un array normal (AFL: se caía)
 declare -a RANDOM=3; declare -p RANDOM; echo $RANDOM $RANDOM
 SRANDOM=(1 2); declare -p SRANDOM; echo $SRANDOM
-SECONDS[1]=4; declare -p SECONDS; echo ${SECONDS[1]}
+SECONDS[1]=4; declare -p SECONDS | sed 's/\[0\]="[0-9]*"/[0]=N/'; echo ${SECONDS[1]}
 declare -A LINENO; declare -p LINENO; echo "[$LINENO]"
 declare -a EPOCHSECONDS=(1 2); declare -p EPOCHSECONDS
 declare -n r=BASHPID; r=(5 6); declare -p BASHPID; echo $BASHPID

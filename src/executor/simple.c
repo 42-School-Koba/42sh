@@ -92,11 +92,18 @@
 	// bash, así que nope 2>/dev/null no escribe nada y nope > f crea f
 	// Las redirecciones ven las variables de antes de las asignaciones temporales, como en
 	// bash: el entorno del comando ya está en envp, y el hijo no vuelve a necesitarlas
+	// Con $'...' si el nombre tiene algo que no se imprime, como bash
+	static void command_not_found(const char *name) {
+		char *printable = printable_name(name);
+		error_print("%s: command not found", printable);
+		free(printable);
+	}
+
 	static void run_child(t_command *command, char **argv, const t_redir *redirs) {
 		restore_temporary(&command->saved);
 		if (redirect_apply(redirs, NULL)) child_exit(1);
 		if (!command->path) {
-			error_print("%s: command not found", argv[0]);
+			command_not_found(argv[0]);
 			child_exit(127);
 		}
 		exec_file(command->path, argv, command->envp);
@@ -130,7 +137,7 @@
 	static int run_external(t_command *command, char **argv, const t_redir *redirs, int flags) {
 		command->path = command_search(argv[0], flags);
 		if (!command->path && !redirs) {
-			error_print("%s: command not found", argv[0]);
+			command_not_found(argv[0]);
 			return (127);
 		}
 

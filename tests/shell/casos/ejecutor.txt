@@ -247,3 +247,13 @@ type nope
 @ salida stdin: errores de builtins en un script leído de stdin
 cd -z
 type nope
+
+@ salida: un nombre con algo que no se imprime sale con $'...' en command not found y en cd, como bash
+$'a\nb'
+cd $'c\nd'
+$'e\tf'
+ñandú
+cd /nope
+$'g\nh' > /dev/null
+x=$'\x01'; $x
+type $'t\nu'

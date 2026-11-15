@@ -4,6 +4,7 @@
 	#include "utils/utils.h"
 	#include "utils/getopt.h"
 	#include "expansion/expansion.h"
+	#include "executor/xtrace.h"
 
 	#include <sys/stat.h>
 
@@ -431,7 +432,9 @@
 		}
 
 		if (!changed) {
-			error_print("%s: %s: %s", name, target, strerror(error));
+			char *printable = printable_name(target);
+			error_print("%s: %s: %s", name, printable, strerror(error));
+			free(printable);
 			free(target);
 			return (free_options(result), 1);
 		}
