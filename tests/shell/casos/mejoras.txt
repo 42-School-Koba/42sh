@@ -211,3 +211,14 @@ case
 \*.a
 --- stderr
 --- ficheros
+
+@ mejora: local -an sobre una referencia local hace un array, como fuera de una función
+g(){ local -n m=a; local -an m=q; echo $?; declare -p m; }; g; declare -p a
+@@
+rc: 1
+--- stdout
+0
+declare -a m=([0]="q")
+--- stderr
+42sh: line 1: declare: a: not found
+--- ficheros

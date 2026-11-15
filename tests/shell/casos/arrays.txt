@@ -58,6 +58,24 @@ declare -n t=a[0]; read t <<< leido; printf -v r '%s' pf; echo "${a[@]}"
 ((t=7)); let t+=1; echo $((t * 2)) "${a[@]}"; ((t++)); echo $t
 f(){ local -n l=a[2]; l=L; }; f; declare -p a
 echo "[${t[0]}] [${#t[@]}]"
+
+@ salida: un array no puede ser una referencia, y -n con -a o -A hace un array (AFL: se caía al liberar)
+a=(1 2); declare -n a; echo "1 rc=$?"; declare -p a
+a=(1 2); declare -nx a=x; echo "2 rc=$?"; declare -p a
+declare -A h=([k]=v); declare -n h=x; echo "3 rc=$?"; declare -p h
+declare -an r=x; echo "4 rc=$?"; declare -p r
+declare -An r2; echo "5 rc=$?"; declare -p r2
+f(){ local -a l=(1); local -n l=x; echo "6 rc=$?"; declare -p l; }; f
+b=(1); typeset -n b=y; echo "7 rc=$?"
+c=(1); declare -gn c=y; echo "8 rc=$?"
+declare -n r3=x; declare -a r3; echo "9 rc=$?"; declare -p r3 x
+declare -n r4=z; r4=(1 2); echo "10 rc=$?"; declare -p r4 z
+d=(1); readonly d; declare -n d=x; echo "11 rc=$?"
+e=(1); declare -rn e=x; echo "12 rc=$?"; declare -p e
+declare -n r5=z5; declare -an r5=x; echo "13 rc=$?"; declare -p r5
+declare -n p=w; declare -An p; declare -p p
+declare -a w=(1 2); declare -n w="a[i+2]"; echo "14 rc=$?"; declare -p w
+s=1; declare -n s=z; declare -p s
 unset a; a=(1); declare -n d=a[1]; : ${d:=def}; declare -p a
 
 @ salida: asignar una lista a una referencia a un elemento

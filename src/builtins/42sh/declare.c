@@ -408,7 +408,18 @@
 				if (array) set |= VAR_ARRAY;
 			}
 
+			// -n con -a o -A no hace una referencia, como en bash: la referencia no se sigue y el
+			// nombre queda como array (declare -an r=x es r=([0]="x")); si ya era una referencia,
+			// deja de serlo y su valor pasa a ser el elemento 0
+			int as_array = (set & VAR_REFERENCE) && (set & (VAR_ARRAY | VAR_ASSOCIATIVE));
+			if (as_array) set &= ~VAR_REFERENCE;
+
 			int failed = declare_create(name, builtin, local);
+			if (!failed && as_array) {
+				t_var *own = variable_get(shell.env, name, 0);
+				shell.error = 0;
+				if (own) own->flags &= ~VAR_REFERENCE;
+			}
 			if (!failed && (set & (VAR_ARRAY | VAR_ASSOCIATIVE))) {
 				failed = variable_array_convert(shell.env, name, (set & VAR_ASSOCIATIVE) != 0);
 				if (failed && (set & VAR_ASSOCIATIVE))	declare_error(builtin, name, "cannot convert indexed to associative array");
@@ -419,8 +430,11 @@
 			shell.error = 0;
 			if (!failed && !var) failed = 1;
 			if (!failed && (set & VAR_REFERENCE)) {
+				// Un array no puede ser una referencia: su tabla no es un nombre. Sin tocar nada,
+				// tampoco los demás atributos, como en bash
+				if (var->flags & (VAR_ARRAY | VAR_ASSOCIATIVE)) failed = declare_error(builtin, name, "reference variable cannot be an array");
 				// Con -n, los demás atributos van a la referencia, salvo -i, como en bash
-				failed = declare_flags(var, name, set & ~VAR_INTEGER, unset, builtin);
+				if (!failed) failed = declare_flags(var, name, set & ~VAR_INTEGER, unset, builtin);
 				if (!failed) failed = declare_reference(name, arg, has_value, builtin);
 			}
 			else if (!failed) {

@@ -266,6 +266,17 @@ fin 2
 
 **42sh:** espera a que pasen 100 ms sin otro `SIGWINCH` y repinta una sola vez. Antes de subir pregunta al terminal la posición del cursor (`ESC[6n`). Si el terminal no ha recolocado el texto, el cursor sigue en su columna. Si lo ha recolocado, está donde lo pondría la línea partida con el ancho nuevo. Así sabe cuántas filas tiene que subir, y nunca más de las que hay en pantalla por encima del cursor. Si el terminal no contesta, o los dos casos dan la misma columna, sube lo menor de las dos cuentas: puede dejar algún resto, pero nunca borra lo que había encima de la línea. Lo prueban `redimensionar`, `redimensionar_recolocando` y `redimensionar_arrastrando` en `tests/editor/run.py`, con un emulador que recoloca el texto como Windows Terminal.
 
+## `local -an` sobre una referencia local
+
+**bash:** fuera de una función, `declare -an r=x` sobre una referencia `r` no la sigue: `r` deja de ser una referencia y queda como el array `r=([0]="x")`. Dentro de una función, con una referencia local (`local -n m=a; local -an m=q`), da `reference variable cannot be an array` y aun así deja `m` como `declare -an m=()`: un array vacío que a la vez es referencia, el valor se pierde y el código de salida es 0.
+
+**42sh:** hace lo mismo que fuera de una función: `m` deja de ser una referencia y queda como `m=([0]="q")`, sin error. Una variable que fuera array y referencia a la vez es justo lo que hacía caer a 42sh al liberarla (salió con AFL), así que no puede existir.
+
+```
+$ 42sh -c 'g(){ local -n m=a; local -an m=q; declare -p m; }; g'
+declare -a m=([0]="q")
+```
+
 ## Ausencias
 
 Lo que bash tiene y 42sh no, a propósito.
