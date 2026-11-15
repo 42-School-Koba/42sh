@@ -545,6 +545,25 @@ def test_completar_con_comillas(home):
 	return True, ""
 
 
+def test_completar_escapes_como_bash(home):
+	"""Un nombre solo se escapa si tiene algún carácter que lo pida, y entonces llevan \\ los
+	especiales del shell, los de COMP_WORDBREAKS y # al principio, como bash_quote_filename."""
+	d = os.path.join(home, "esc")
+	os.mkdir(d)
+	names = {"mm#n": "mm#n", "gg~h": "gg~h", "kk}l": "kk}l", "qq,r": "qq,r", "aa b}c": "aa\\ b\\}c",
+			"bb b,c": "bb\\ b\\,c", "cc b^c": "cc\\ b\\^c", "ee@c": "ee\\@c", "ff:c": "ff\\:c", "#h": "\\#h"}
+	for name in names:
+		open(os.path.join(d, name), "w").close()
+	for name, expected in names.items():
+		prompt, _, line = completion_line(home, [f"cd {d}"], ": " + name[:2] + "\t")
+		if line != prompt + ": " + expected:
+			return False, f"{name!r}: la línea queda {line!r}, se esperaba {expected!r}"
+	prompt, _, line = completion_line(home, [f"cd {d}", "shopt -u hostcomplete"], ": ee\t")
+	if line != prompt + ": ee@c":
+		return False, f"sin hostcomplete, la línea queda {line!r}"
+	return True, ""
+
+
 def test_completar_programable(home):
 	"""complete como bash: -F con COMPREPLY, -W, -o nospace y filenames, -D, -E y compopt dentro de
 	la función. Una orden sin especificación se completa como siempre."""

@@ -26,3 +26,9 @@ compopt -D; echo rc=$?; compopt; echo rc=$?; complete -W y foo; compopt -o nospa
 @ salida: errores
 compopt -o nope git; echo rc=$?; complete -o bad x; echo rc=$?; complete -A nope y; echo rc=$?
 complete -F; echo rc=$?; complete -W x; echo rc=$?
+
+@ salida: COMP_WORDBREAKS y hostcomplete
+printf '[%q]\n' "$COMP_WORDBREAKS"; declare -p COMP_WORDBREAKS
+shopt -u hostcomplete; printf '[%q]\n' "$COMP_WORDBREAKS"; COMP_WORDBREAKS=" ="; shopt -s hostcomplete; printf '[%q]\n' "$COMP_WORDBREAKS"
+shopt -s hostcomplete; printf '[%q]\n' "$COMP_WORDBREAKS"; unset COMP_WORDBREAKS; shopt -u hostcomplete; printf '[%q]\n' "$COMP_WORDBREAKS"
+COMP_WORDBREAKS=" x" $0 -c 'declare -p COMP_WORDBREAKS'

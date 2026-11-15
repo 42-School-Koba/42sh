@@ -439,6 +439,14 @@
 
 	#define COMP_WORDBREAKS_DEFAULT	" \t\n\"'><=;|&(:"
 
+	// COMP_WORDBREAKS, o sin ella la de bash, con @ si hostcomplete está activa
+	const char *completion_word_breaks(void) {
+		const char *breaks = variable_scalar_get(shell.env, "COMP_WORDBREAKS");
+		shell.error = 0;
+		if (breaks) return (breaks);
+		return ((shell.options.hostcomplete) ? "@" COMP_WORDBREAKS_DEFAULT : COMP_WORDBREAKS_DEFAULT);
+	}
+
 	static int is_separator(char c) {
 		return (c == ';' || c == '&' || c == '|' || c == '(' || c == ')' || c == '\n');
 	}
@@ -497,9 +505,7 @@
 
 	// Parte la orden del cursor. Si el cursor está entre blancos, su palabra es una vacía nueva
 	int compline_split(const char *line, size_t cursor, t_comp_words *words) {
-		const char *breaks = variable_scalar_get(shell.env, "COMP_WORDBREAKS");
-		shell.error = 0;
-		if (!breaks) breaks = COMP_WORDBREAKS_DEFAULT;
+		const char *breaks = completion_word_breaks();
 
 		memset(words, 0, sizeof(t_comp_words));
 		words->cword = -1;

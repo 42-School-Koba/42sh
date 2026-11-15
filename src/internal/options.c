@@ -129,6 +129,22 @@
 
 #pragma region "Set"
 
+	// Sin @, la quita de COMP_WORDBREAKS; con ella, la pone delante si no está. Si no existe, nada
+	static void hostcomplete_wordbreaks(int value) {
+		const char *breaks = variable_scalar_get(shell.env, "COMP_WORDBREAKS");
+		shell.error = 0;
+		if (!breaks || (value && strchr(breaks, '@'))) return;
+
+		t_text updated = {0};
+		if (value) text_append_char(&updated, '@');
+		for (const char *c = breaks; *c; ++c)
+			if (value || *c != '@') text_append_char(&updated, *c);
+		char *text = text_take(&updated);
+		if (text) variable_scalar_set(shell.env, "COMP_WORDBREAKS", text, 0, VAR_NONE, 0);
+		shell.error = 0;
+		free(text);
+	}
+
 	int option_set(const char *name, int value, int type) {
 		if (!name) return (0);
 
@@ -142,6 +158,9 @@
 				// Activar emacs o vi desactiva el otro; desactivarlos no activa nada, como en bash
 				if (value && !strcmp(options[i].name, "emacs")) shell.options.vi = 0;
 				if (value && !strcmp(options[i].name, "vi")) shell.options.emacs = 0;
+
+				// hostcomplete pone o quita la @ de COMP_WORDBREAKS, como enable_hostname_completion
+				if (!strcmp(options[i].name, "hostcomplete")) hostcomplete_wordbreaks(value);
 
 				// extdebug activa o desactiva también set -E y set -T, y la primera vez llena
 				// BASH_ARGV y BASH_ARGC con los parámetros posicionales, como en bash

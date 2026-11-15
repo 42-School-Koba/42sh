@@ -168,6 +168,7 @@
 	char	*compspec_print_options(const char *name, unsigned int options);
 	int		compspec_copy(t_compspec *target, const t_compspec *source);
 	int		compline_split(const char *line, size_t cursor, t_comp_words *words);
+	const char	*completion_word_breaks(void);
 	void	compline_free(t_comp_words *words);
 	char	*compline_dequote(const char *text, size_t len);
 	void	compline_bind(const char *line, size_t cursor, const t_comp_words *words, int type);

@@ -25,7 +25,11 @@
 #pragma region "Variables"
 
 	// Fuera de comillas se escapan con \, como hace bash al completar ficheros
-	#define SPECIAL_CHARS	" \t\n\\\"'<>=;|&()#$`?*[]!{}"
+	// Como bash_quote_filename de bash: un nombre se escapa solo si tiene alguno de QUOTE_TRIGGER;
+	// entonces llevan \ los de QUOTE_ESCAPED (y # al principio), los de COMP_WORDBREAKS y un ~
+	// al principio si el fichero existe
+	#define QUOTE_TRIGGER	" \t\n\\\"'@<>=;|&()#$`?*[!:{~"
+	#define QUOTE_ESCAPED	" \t\n!\"$&'()*,;<>?[\\]^`{|}"
 
 	// Cuántas opciones se listan sin preguntar antes, como completion-query-items
 	#define QUERY_ITEMS		100
@@ -94,6 +98,14 @@
 				text_append_char(out, quote_char(quote));
 			}
 
+			int			escape = 0;
+			const char	*breaks = completion_word_breaks();
+			for (size_t i = 0; i < len && !escape; ++i) escape = (strchr(QUOTE_TRIGGER, name[i]) != NULL);
+			char		*whole = (escape && len && name[0] == '~') ? ft_strndup(name, len) : NULL;
+			struct stat	info;
+			int			tilde = (whole && completion->word_start && !stat(whole, &info));
+			free(whole);
+
 			for (size_t i = 0; i < len; ++i) {
 				char c = name[i];
 
@@ -102,7 +114,7 @@
 					continue;
 				}
 				if (quote == QUOTE_DOUBLE && strchr("\"\\$`", c)) text_append_char(out, '\\');
-				if (quote == QUOTE_NONE && (strchr(SPECIAL_CHARS, c) || (c == '~' && !i && completion->word_start))) text_append_char(out, '\\');
+				if (quote == QUOTE_NONE && escape && (strchr(QUOTE_ESCAPED, c) || strchr(breaks, c) || (c == '#' && !i) || (c == '~' && !i && tilde))) text_append_char(out, '\\');
 				text_append_char(out, c);
 			}
 			return (quote);

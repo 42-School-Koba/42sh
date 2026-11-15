@@ -396,6 +396,12 @@ $ 42sh -c 'v="a b"; set -x; for x in $v; do :; done'
 
 **42sh:** si la primera palabra del valor es el propio alias, deja de buscar en ese momento, sin aviso, y la palabra se completa como siempre. Los alias encadenados (`a2` → `al` → `real`) funcionan como en bash.
 
+## Comillas de la palabra al completar un directorio
+
+**bash:** al completar una ruta que empieza por una variable entre comillas, como `ls "$D"/su` + Tab, reescribe la palabra sin las comillas: `ls $D/sub/`. Si `$D` tiene espacios, la orden ya no hace lo que se había escrito.
+
+**42sh:** deja la palabra como estaba escrita y añade lo completado: `ls "$D"/sub/`.
+
 ## Ausencias
 
 Lo que bash tiene y 42sh no, a propósito.

@@ -2059,6 +2059,10 @@
 
 		// LINES y COLUMNS no se crean al arrancar: las pone el editor al empezar y checkwinsize
 		// tras cada trabajo, como en bash
+
+		// COMP_WORDBREAKS, siempre con el valor de bash (la del entorno solo deja la exportación),
+		// con @ mientras hostcomplete está activa
+		default_add(env,		"COMP_WORDBREAKS",	(shell.options.hostcomplete) ? " \t\n\"'@><=;|&(:" : " \t\n\"'><=;|&(:",	VAR_NONE,	1, 0);
 		dynamic_initialize(env);
 		default_add(env,		"UID",				ft_itoa(shell.uid),				VAR_INTEGER | VAR_READONLY,	1, 1);		//	De solo lectura, como en bash
 		default_add(env,		"EUID",				ft_itoa(shell.euid),			VAR_INTEGER | VAR_READONLY,	1, 1);		//	De solo lectura, como en bash
