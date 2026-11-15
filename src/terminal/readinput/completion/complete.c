@@ -2,7 +2,9 @@
 
 	#include "expansion/expansion.h"
 	#include "expansion/pattern.h"
+	#include "internal/alias.h"
 	#include "internal/cleanup.h"
+	#include "internal/shell.h"
 	#include "terminal/terminal.h"
 	#include "terminal/readinput/completion.h"
 	#include "terminal/readinput/display.h"
@@ -394,6 +396,7 @@
 		// su nombre sin directorio o -D. Sin ninguna, el autocompletado de siempre
 		static const t_compspec *find_compspec(const t_comp_words *words, char **command) {
 			*command = NULL;
+			if (!shell.options.progcomp) return (NULL);
 			if (!words->cword) {
 				int empty = (words->count == 1 && !words->words[0][0]);
 				if (empty && compspec_find(COMPSPEC_EMPTY))	return (compspec_find(COMPSPEC_EMPTY));
@@ -410,6 +413,40 @@
 			if (!spec) spec = compspec_find(COMPSPEC_DEFAULT);
 
 			return (spec);
+		}
+
+		// progcomp_alias, como bash: si la orden no tiene especificación (ni -D), la orden es un
+		// alias y la línea se rehace con su valor en su sitio, con la especificación de la primera
+		// palabra del valor, también a través de otros alias. words y el cursor pasan a ser los
+		// de la línea nueva, que se deja en *line. Un alias cuyo valor empieza por su propio nombre
+		// termina la búsqueda (bash da vueltas hasta 32 y avisa en mitad de la línea)
+		static const t_compspec *alias_compspec(t_comp_words *words, char **command, char **line, size_t *cursor) {
+			if (!shell.options.progcomp || !shell.options.progcomp_alias || !words->cword || !*command) return (NULL);
+
+			for (int count = 0; count < 32; ++count) {
+				const char *value = alias_get_value(*command);
+				if (!value || !*value) return (NULL);
+				size_t length = strcspn(value, "()<>;&| \t\n");
+				if (!length || (strlen(*command) == length && !strncmp(value, *command, length))) return (NULL);
+
+				const char	*source = (*line) ? *line : buffer.value;
+				size_t		at = words->start;
+				while (source[at] == ' ' || source[at] == '\t' || source[at] == '\n') at++;
+				size_t		old_length = strlen(words->words[0]);
+				char		*joined = ft_strjoin_sep(ft_strndup(source, at), value, source + at + old_length, J_FREE_VAL_1);
+				if (!joined) return (NULL);
+				if (*cursor >= at + old_length)	*cursor = *cursor + strlen(value) - old_length;
+				free(*line);
+				*line = joined;
+
+				compline_free(words);
+				free(*command);
+				*command = NULL;
+				if (compline_split(*line, *cursor, words)) return (NULL);
+				const t_compspec *spec = find_compspec(words, command);
+				if (spec) return (spec);
+			}
+			return (NULL);
 		}
 
 	#pragma endregion
@@ -457,7 +494,7 @@
 
 		// Genera las opciones de la especificación con COMP_* puestas, como gen_compspec_completions
 		// de bash. Devuelve las opciones -o, que la función puede cambiar con compopt
-		static unsigned int generate(const t_compspec *found, const t_comp_words *words, const char *command, const char *word, int repeated, t_matches *matches) {
+		static unsigned int generate(const t_compspec *found, const t_comp_words *words, const char *line_text, size_t cursor, const char *command, const char *word, int repeated, t_matches *matches) {
 			t_compspec spec;
 			memset(matches, 0, sizeof(*matches));
 			if (compspec_copy(&spec, found)) return (0);
@@ -470,7 +507,7 @@
 
 			t_cleanup cleanup;
 			cleanup_push(&cleanup, release_spec, &spec);
-			compline_bind(buffer.value, buffer.position, words, (repeated) ? '?' : '\t');
+			compline_bind(line_text, cursor, words, (repeated) ? '?' : '\t');
 			compspec_set_current_options(&options);
 			char **names = compspec_generate(&spec, &line, &count);
 			compspec_set_current_options(NULL);
@@ -501,44 +538,54 @@
 			t_comp_words words;
 			if (compline_split(buffer.value, buffer.position, &words)) return (0);
 
+			// La palabra del cursor y su sitio son los de la línea que se edita, también si la
+			// especificación sale de un alias
+			size_t	word_start = words.word_start;
 			char				*command = NULL;
+			char				*line = NULL;
+			size_t				cursor = buffer.position;
 			const t_compspec	*found = find_compspec(&words, &command);
+			if (!found) found = alias_compspec(&words, &command, &line, &cursor);
 			if (!found) {
 				free(command);
+				free(line);
 				compline_free(&words);
 				return (0);
 			}
 
 			// La palabra es el texto tal cual sin la comilla de apertura, como el de readline
-			size_t	word_start = words.word_start;
 			size_t	text_start = word_start;
 			if (buffer.value[text_start] == '\'' || buffer.value[text_start] == '"') text_start++;
 			if (text_start > buffer.position) text_start = buffer.position;
 			char		*text = ft_strndup(buffer.value + text_start, buffer.position - text_start);
 			char		*word = compline_dequote(buffer.value + word_start, buffer.position - word_start);
 			t_matches	matches;
-			t_cleanup	line_cleanup, words_cleanup, command_cleanup, text_cleanup, word_cleanup;
+			t_cleanup	line_cleanup, words_cleanup, command_cleanup, text_cleanup, word_cleanup, alias_cleanup;
 			cleanup_push(&line_cleanup, release_line, NULL);
+			cleanup_push(&alias_cleanup, release_string, &line);
 			cleanup_push(&words_cleanup, release_words, &words);
 			cleanup_push(&command_cleanup, release_string, &command);
 			cleanup_push(&text_cleanup, release_string, &text);
 			cleanup_push(&word_cleanup, release_string, &word);
 			// Una función que devuelve 124 ha cargado otra especificación: se busca y se genera de
 			// nuevo, como en bash, hasta 32 veces
-			unsigned int options = generate(found, &words, (command) ? command : "", (text) ? text : "", repeated, &matches);
+			const char		*line_text = (line) ? line : buffer.value;
+			unsigned int	options = generate(found, &words, line_text, cursor, (command) ? command : "", (text) ? text : "", repeated, &matches);
 			for (int retries = 0; compspec_retry() && retries < 32; ++retries) {
 				free(command);
 				command = NULL;
 				matches_free(&matches);
 				if (!(found = find_compspec(&words, &command))) break;
-				options = generate(found, &words, (command) ? command : "", (text) ? text : "", repeated, &matches);
+				options = generate(found, &words, line_text, cursor, (command) ? command : "", (text) ? text : "", repeated, &matches);
 			}
 			cleanup_pop(&word_cleanup);
 			cleanup_pop(&text_cleanup);
 			cleanup_pop(&command_cleanup);
 			cleanup_pop(&words_cleanup);
+			cleanup_pop(&alias_cleanup);
 			cleanup_pop(&line_cleanup);
 			free(command);
+			free(line);
 			free(text);
 			compline_free(&words);
 

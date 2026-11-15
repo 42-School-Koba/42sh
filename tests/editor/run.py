@@ -588,6 +588,36 @@ def test_completar_programable(home):
 	return True, ""
 
 
+def test_progcomp(home):
+	"""progcomp desactivada no usa las especificaciones de complete; con progcomp_alias, un alias
+	sin especificación usa la de la primera palabra de su valor, con la línea rehecha en
+	COMP_WORDS y COMP_LINE, como bash. Un alias que empieza por su propio nombre no da vueltas."""
+	out = os.path.join(home, "comp.txt")
+	setup = [
+		f'g() {{ echo "$1|$2|$3|${{COMP_WORDS[*]}}|$COMP_CWORD|$COMP_LINE|$COMP_POINT" > {out}; COMPREPLY=(zz); }}',
+		"complete -F g real", "alias al='real -x'", "alias a2='al'", "alias self='self -y'",
+	]
+	prompt, _, line = completion_line(home, setup + ["shopt -u progcomp"], "real q\t")
+	if line != prompt + "real q":
+		return False, f"sin progcomp, la línea queda {line!r}"
+	completion_line(home, setup, "al b\t")
+	if os.path.exists(out):
+		return False, "sin progcomp_alias, se llama a la función del alias"
+	for keys in ("al b\t", "a2 b\t"):
+		prompt, _, line = completion_line(home, setup + ["shopt -s progcomp_alias"], keys)
+		if line != prompt + keys.split()[0] + " zz":
+			return False, f"{keys!r}: la línea queda {line!r}"
+		with open(out) as result:
+			got = result.read().strip()
+		if got != "real|b|-x|real -x b|2|real -x b|9":
+			return False, f"{keys!r}: la función recibe {got!r}"
+	os.remove(out)
+	prompt, lines, line = completion_line(home, setup + ["shopt -s progcomp_alias"], "self d\t")
+	if os.path.exists(out) or any("warning" in row for row in lines):
+		return False, f"self: la línea queda {line!r}"
+	return True, ""
+
+
 def test_completar_variables_comp(home):
 	"""La función de -F recibe la orden, la palabra y la anterior, y COMP_WORDS, COMP_CWORD,
 	COMP_LINE y COMP_POINT de la orden del cursor, como bash; al acabar ya no existen."""

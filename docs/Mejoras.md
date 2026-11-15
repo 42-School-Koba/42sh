@@ -390,6 +390,12 @@ $ 42sh -c 'v="a b"; set -x; for x in $v; do :; done'
 + :
 ```
 
+## `progcomp_alias` con un alias que empieza por su nombre
+
+**bash:** con `progcomp_alias`, si una orden sin especificación de `complete` es un alias, busca la de la primera palabra de su valor, y si esa también es un alias, sigue. Con un alias como `alias ls='ls -F'`, la primera palabra vuelve a ser el mismo alias: da 32 vueltas y escribe `warning: programmable_completion: ls: possible retry loop` en mitad de la línea que se edita.
+
+**42sh:** si la primera palabra del valor es el propio alias, deja de buscar en ese momento, sin aviso, y la palabra se completa como siempre. Los alias encadenados (`a2` → `al` → `real`) funcionan como en bash.
+
 ## Ausencias
 
 Lo que bash tiene y 42sh no, a propósito.
