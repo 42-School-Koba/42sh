@@ -123,6 +123,7 @@
 
 	// Redirecciones
 	void	redirect_begin(t_redirections *undo, int flags);
+	int		redirect_save(t_redirections *undo, int fd);
 	int		redirect_apply(const t_redir *redirs, t_redirections *undo);
 	void	redirect_restore(t_redirections *undo);
 	void	redirect_keep(t_redirections *undo);

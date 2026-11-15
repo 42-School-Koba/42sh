@@ -203,12 +203,17 @@
 		// Crea un hijo por comando, unidos por tuberías, todos en el mismo trabajo. Devuelve
 		// cuántos ha creado: si falla un pipe o un fork, los que ya corren se esperan igual. La
 		// trampa DEBUG va antes de cada comando simple, en el shell, como en bash
-		static int pipeline_start(const t_node *node, t_job *job, int async) {
+		// Con last, el último comando no se crea: se devuelve en *input la tubería de la que lee
+		static int pipeline_start(const t_node *node, t_job *job, int async, int *last_input) {
 			int job_control = job_control_active();
 			int input = -1;
 			int started = 0;
 
 			for (const t_pipe_item *item = node->pipeline.commands; item; item = item->next) {
+				if (last_input && !item->next) {
+					*last_input = input;
+					return (started);
+				}
 				int output[2] = { -1, -1 };
 				if (item->next && pipe_open(output)) break;
 				if (item->command->type == NODE_SIMPLE) {
@@ -237,19 +242,67 @@
 
 	#pragma endregion
 
-	// a | b |& c: todos los comandos en hijos, también el último, como bash sin lastpipe. En
+	#pragma region "Lastpipe"
+
+		// Con lastpipe y sin control de trabajos, como bash: el último comando de un pipeline en
+		// primer plano se ejecuta en el propio shell, leyendo de la tubería, así que lo que asigna
+		// se queda (echo a | read x deja x). Devuelve su código
+		static int pipeline_last_in_shell(const t_pipe_item *last, int input) {
+			t_redirections undo;
+
+			redirect_begin(&undo, 0);
+			if (redirect_save(&undo, STDIN_FILENO)) {
+				redirect_restore(&undo);
+				close(input);
+				return (1);
+			}
+			dup2(input, STDIN_FILENO);
+			close(input);
+
+			if (last->command->type == NODE_SIMPLE) {
+				bash_command_set(node_text(last->command));
+				trap_run_debug();
+			}
+			execute(last->command);
+			int exit_code = shell.exit_code;
+			redirect_restore(&undo);
+			return (exit_code);
+		}
+
+		// El código del pipeline: el del último comando, o con pipefail el del último que falla
+		static int pipeline_code(const int *codes, int count) {
+			int code = codes[count - 1];
+
+			if (!shell.options.pipefail) return (code);
+			for (int i = 0; i < count; ++i)
+				if (codes[i]) code = codes[i];
+			return (code);
+		}
+
+	#pragma endregion
+
+	// a | b |& c: todos los comandos en hijos, también el último, salvo con lastpipe. En
 	// primer plano deja PIPESTATUS y devuelve el código; en segundo plano, 0
 	int pipeline_run(const t_node *node, int async) {
 		int count = 0;
 		for (const t_pipe_item *item = node->pipeline.commands; item; item = item->next) count++;
+
+		int			lastpipe = (!async && count > 1 && shell.options.lastpipe && !job_control_active());
+		int			last_input = -1;
+		int			children = count - lastpipe;
+		const t_pipe_item *last = node->pipeline.commands;
+		while (last->next) last = last->next;
 
 		t_job *job = job_start(!async);
 		if (!job) return (1);
 
 		// Si falla un pipe o un fork, el error ya ha cortado la orden: los que han empezado se
 		// terminan, como terminate_current_pipeline de bash, y el código es el del error
-		int started = pipeline_start(node, job, async);
-		if (started < count) {
+		int *wanted_input = NULL;
+		if (lastpipe) wanted_input = &last_input;
+		int started = pipeline_start(node, job, async, wanted_input);
+		if (started < children) {
+			if (last_input >= 0) close(last_input);
 			if (started) job_kill(job, SIGTERM);
 			job_abandon(job);
 			return (shell.exit_code);
@@ -260,9 +313,15 @@
 		}
 
 		int *codes = calloc(count, sizeof(int));
+		int last_code = 0;
+		if (lastpipe) last_code = pipeline_last_in_shell(last, last_input);
 		int exit_code = job_wait(job, codes);
 		if (!codes) return (exit_code);
 
+		if (lastpipe) {
+			codes[count - 1] = last_code;
+			exit_code = pipeline_code(codes, count);
+		}
 		pipestatus_set(codes, count);
 		free(codes);
 		return (exit_code);

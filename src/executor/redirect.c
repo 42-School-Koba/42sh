@@ -135,6 +135,11 @@
 			return (save_state(undo, fd, 0));
 		}
 
+		// Para quien cambia un descriptor por su cuenta y lo devuelve con redirect_restore
+		int redirect_save(t_redirections *undo, int fd) {
+			return (save_fd(undo, fd));
+		}
+
 	#pragma endregion
 
 #pragma endregion

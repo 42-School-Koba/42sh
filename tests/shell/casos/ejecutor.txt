@@ -257,3 +257,19 @@ cd /nope
 $'g\nh' > /dev/null
 x=$'\x01'; $x
 type $'t\nu'
+
+@ salida script: lastpipe: el último comando de un pipeline se ejecuta en el shell
+shopt -s lastpipe
+echo a | read x; echo "1[$x]"
+printf '1\n2\n' | while read n; do s=$((s+n)); done; echo "2[$s]"
+echo b | cat; echo "3[${PIPESTATUS[*]}]"
+false | true; echo "4[$? ${PIPESTATUS[*]}]"
+true | false; echo "5[$? ${PIPESTATUS[*]}]"
+set -o pipefail; false | true; echo "6[$?]"; set +o pipefail
+echo c | { read y; echo "7[$y]"; }; echo "8[$y]"
+yes | head -1 | read z; echo "9[$z]"
+echo d | read w & wait; echo "10[$w]"
+echo e | x=1; echo "11[$x]"
+! echo f | read v; echo "12[$? $v]"
+shopt -u lastpipe; echo g | read u; echo "13[$u]"
+echo h | exit 7; echo "no"
