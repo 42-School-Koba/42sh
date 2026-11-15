@@ -67,6 +67,18 @@
 		return (0);
 	}
 
+	// wait PID en modo POSIX, como bgp_delete de bash
+	void saved_status_delete(pid_t pid) {
+		for (t_saved_status **link = &g_saved; *link; link = &(*link)->next) {
+			if ((*link)->pid != pid) continue;
+			t_saved_status *saved = *link;
+			*link = saved->next;
+			free(saved);
+			g_saved_count--;
+			return;
+		}
+	}
+
 	void saved_status_clear(void) {
 		while (g_saved) {
 			t_saved_status *next = g_saved->next;

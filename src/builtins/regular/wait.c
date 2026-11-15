@@ -240,7 +240,7 @@
 
 		// wait id...: espera a cada uno y devuelve el código del último. Lo recogido se avisa
 		// después, en el punto seguro, como bash
-		static int wait_ids(int argc, char **argv, const char *variable) {
+		static int wait_ids(int argc, char **argv, const char *variable, int *waited) {
 			int exit_code = 0;
 
 			for (int i = 0; i < argc; ++i) {
@@ -251,6 +251,7 @@
 					exit_code = wait_job(job);
 					set_pid_variable(variable, job_last_pid(job));
 					job_collected(job);
+					*waited = 1;
 					continue;
 				}
 				if (!pid) continue;
@@ -263,10 +264,32 @@
 				}
 				set_pid_variable(variable, pid);
 				t_job *owner = job_of_pid(pid);
-				if (owner) job_collected(owner);
+				if (!owner) continue;
+				job_collected(owner);
+				*waited = 1;
+				// En modo POSIX se olvida ya, también su estado, como bash: un segundo wait PID da
+				// error
+				if (shell.options.posix) {
+					jobs_notify_point();
+					jobs_collected_apply(1);
+					saved_status_delete(pid);
+				}
 			}
 
 			return (exit_code);
+		}
+
+		// Como el final de wait_for_any_job de bash: avisa de lo que haya, sin olvidar nada más,
+		// y olvida el que devuelve, guardando su estado para un wait PID
+		static int next_found(t_job *job, const char *variable) {
+			int code = job_exit_code(job);
+
+			set_pid_variable(variable, job_last_pid(job));
+			jobs_notify_status();
+			for (t_process *process = job->processes; process; process = process->next)
+				saved_status_add(process->pid, process->status);
+			job_delete(job);
+			return (code);
 		}
 
 		// wait -n [id...]: el primero que termine de los trabajos que seguían en marcha. Los ya
@@ -284,19 +307,11 @@
 				else if (pid) error_print("wait: %ld: no such job", (long)pid);
 			}
 			// Como wait_for_any_job de bash: antes de esperar, uno que ya ha terminado y del que no
-			// se ha avisado (en un script, los que se quedan en la tabla hasta jobs). Se avisa si
-			// lo ha matado una señal y se olvida, guardando su estado para un wait PID
+			// se ha avisado (en un script, los que se quedan en la tabla hasta jobs)
 			for (t_job *job = jobs_list(); job; job = job->next) {
 				if (job->foreground || job->inherited || job->internal || job->launching || job->notified) continue;
 				if ((argc && !job->pending) || !job_is_done(job)) continue;
-
-				int code = job_exit_code(job);
-				set_pid_variable(variable, job_last_pid(job));
-				jobs_notify_signaled();
-				for (t_process *process = job->processes; process; process = process->next)
-					saved_status_add(process->pid, process->status);
-				job_delete(job);
-				return (code);
+				return (next_found(job, variable));
 			}
 			for (t_job *job = jobs_list(); job; job = job->next) {
 				if (!argc && !job->foreground && !job->inherited && !job->launching) job->pending = 1;
@@ -309,8 +324,7 @@
 				for (t_job *job = jobs_list(); job; job = job->next) {
 					if (!job->pending || job_is_running(job)) continue;
 					job->pending = 0;
-					set_pid_variable(variable, job_last_pid(job));
-					return (job_exit_code(job));
+					return (next_found(job, variable));
 				}
 				int code = wait_change();
 				if (code > 0) return (code);
@@ -319,17 +333,22 @@
 		}
 
 		// wait sin argumentos: todos los que estén en marcha, y después se olvidan sus estados
-		static int wait_all(void) {
+		static int wait_all(int *waited) {
 			for (t_job *job = jobs_list(); job; job = job->next) {
 				if (job->foreground || job->inherited || job->launching) continue;
 				// Uno detenido no terminaría nunca: se avisa y no se espera, como bash
 				if (job_is_stopped(job) && job->processes)
 					error_print("wait: warning: job %d[%ld] stopped", job->number, (long)job->processes->pid);
+				int running = job_is_running(job);
+				if (running) *waited = 1;
 				while (job_is_running(job)) {
 					int code = wait_change();
 					if (code > 0) return (code);
 					if (code < 0) break;
 				}
+				// Fuera del modo interactivo, el del último & que ya había terminado se guarda, como
+				// mark_dead_jobs_as_notified de bash: true & sleep 1; wait; wait $! aún lo encuentra
+				if (!running && shell.mode != MD_INTERACTIVE && job_last_pid(job) == shell.last_background) continue;
 				job->waited = 1;
 				job_collected(job);
 			}
@@ -365,12 +384,16 @@
 		}
 
 		int exit_code = 0;
+		int waited = 0;
+		int all = (!has_option(result, 'n', 0) && !result->argc);
 		if (has_option(result, 'n', 0))	exit_code = wait_next(result->argc, result->argv, variable);
-		else if (result->argc)			exit_code = wait_ids(result->argc, result->argv, variable);
-		else							exit_code = wait_all();
+		else if (result->argc)			exit_code = wait_ids(result->argc, result->argv, variable, &waited);
+		else							exit_code = wait_all(&waited);
 		// Lo recogido se avisa aquí, con las redirecciones de wait, como bash: wait $! 2>/dev/null
-		// no escribe nada
-		jobs_notify_point();
+		// no escribe nada. Como wait_for, solo si se ha esperado a un trabajo: wait %9 sin ese
+		// trabajo no olvida nada. wait -n ya lo ha hecho sin olvidar nada más
+		if (waited) jobs_notify_point();
+		jobs_collected_apply(all);
 
 		return (free_options(result), exit_code);
 	}

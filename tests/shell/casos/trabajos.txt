@@ -162,7 +162,7 @@ sh -c 'sleep 1; exit 5' &
 wait $!; echo $?
 
 @ salida: wait sin argumentos olvida los estados
-sh -c 'exit 3' &
+sh -c 'sleep 0.3; exit 3' &
 p=$!
 wait
 wait $p 2>/dev/null; echo $?
@@ -345,3 +345,42 @@ f() { sleep .3; echo f; }; set -m; true & f
 @ salida: en un eval
 set -m; true & eval 'sleep .3
 echo a'
+
+@ salida script: dos wait %1 en la misma línea de un script dan los dos el código
+sh -c 'exit 3' & sleep 0.2; wait %1; echo $?; wait %1; echo $?
+sh -c 'exit 4' & sleep 0.2
+wait $!; echo $?; wait %1; echo $?
+wait %1
+echo $?
+
+@ salida script: jobs olvida lo ya avisado antes de listar, y lo listado sigue para wait
+true & true & sleep 0.2; wait %1; jobs; wait %2; echo $?
+jobs
+
+@ salida script: un trabajo nuevo aprovecha el número de uno ya avisado
+true & sleep 0.2; wait %1; true & sleep 0.2; jobs
+
+@ salida script: wait -n y un wait %n sin ese trabajo no olvidan nada
+true & sleep 0.2; wait %1; wait -n; wait %1; echo $?
+true & sleep 0.2; jobs; wait %3; wait %1; echo $?
+
+@ salida script: wait sin argumentos guarda el del último & que ya había terminado
+true & sleep 0.2; wait; wait %1; echo $?
+true & true & sleep 0.2; wait; jobs; wait %1; echo $?
+
+@ salida: en $(...) y <(...) no se avisa de nada y se guarda el del último &
+echo $(sleep 3 & p=$!; sleep 3 & kill -9 $p $!; sleep 0.2; echo x)
+echo $(true & true & sleep 0.2; wait %1; jobs)
+cat <(sleep 3 & kill -9 $!; sleep 0.2; echo y)
+
+@ salida script: en $(...) se olvida lo terminado aunque sea un script
+echo $(true & true & sleep 0.2; wait %1; jobs)
+
+@ salida: en modo POSIX con -c no se avisa de nada y se guarda el del último &
+set -o posix
+sleep 3 & p=$!; sleep 3 & kill -9 $p $!; sleep 0.2; echo a
+true & true & sleep 0.2; wait %1; jobs
+
+@ salida script: en modo POSIX, wait PID olvida el trabajo y su estado
+set -o posix
+true & sleep 0.2; wait $!; wait $! 2>/dev/null; echo $?; wait %1; echo $?

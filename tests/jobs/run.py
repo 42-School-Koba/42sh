@@ -309,6 +309,24 @@ def test_kill_de_un_detenido(home):
 	return finish(term, ok, "" if ok else f"pantalla: {screen(term)}")
 
 
+def test_sin_avisos_con_set_m_desactivado(home):
+	"""Como bash, en modo interactivo con set +m no se avisa de los trabajos que mata una señal,
+	tampoco en un subshell ni en una sustitución, y con set -m sí."""
+	term = start(home)
+	term.action("set +m\r", quiet=0.4)
+	term.action("sleep 4245 & kill -9 $!\r", quiet=0.5)
+	term.action("sleep 0.3; echo uno\r", quiet=0.8)
+	term.action("(sleep 4246 & kill -9 $!; sleep 0.3; echo dos)\r", quiet=0.8)
+	term.action("echo $(sleep 4247 & kill -9 $!; sleep 0.3; echo tres)\r", quiet=0.8)
+	silent = has_line(term, r"^tres$") and not has_line(term, r"Killed")
+	term.action("set -m\r", quiet=0.4)
+	term.action("sleep 4248 & kill -9 $!\r", quiet=0.5)
+	term.action("sleep 0.3\r", quiet=0.8)
+	reported = has_line(term, r"^\[1\]\+  Killed +sleep 4248$")
+	ok = silent and reported and alive_and_responds(term)
+	return finish(term, ok, "" if ok else f"callado={silent} avisado={reported}; pantalla: {screen(term)}")
+
+
 def test_aviso_inmediato_con_set_b(home):
 	"""Con set -b, el fin de un trabajo en segundo plano se avisa sin esperar al siguiente prompt."""
 	term = start(home)

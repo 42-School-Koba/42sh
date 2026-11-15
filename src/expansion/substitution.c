@@ -48,6 +48,7 @@
 	// en su grupo y no debe detenerse con las teclas del terminal
 	static void substitution_child(int job_control) {
 		subshell_enter();
+		shell.substitution = 1;
 		lex_quiet_unterminated();
 		if (!shell.options.posix && !shell.options.inherit_errexit) shell.options.errexit = 0;
 		if (job_control) {

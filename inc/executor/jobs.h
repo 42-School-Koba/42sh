@@ -49,6 +49,7 @@
 			int					kept;			// en un script, se queda en la tabla sin avisar hasta su próximo cambio
 			int					launching;		// en segundo plano y aún sin todos sus procesos: nadie más lo ve
 			int					no_hangup;		// disown -h
+			int					collected;		// recogido por el wait en curso: queda avisado al acabar
 			int					waited;			// recogido por wait sin argumentos: no guarda su estado
 			int					pending;		// en marcha al empezar un wait -n
 			int					inherited;		// de la tabla del padre, en un hijo: no es suyo
@@ -91,9 +92,11 @@
 	void	jobs_reap(void);
 	int		jobs_wait_change(void);
 	void	jobs_notify(void);
+	void	jobs_notify_status(void);
+	void	jobs_cleanup(void);
 	void	jobs_notify_point(void);
 	void	job_collected(t_job *job);
-	void	jobs_notify_signaled(void);
+	void	jobs_collected_apply(int cleanup);
 	int		jobs_need_notify(void);
 	void	job_print(t_job *job, t_job_format format, int fd);
 	char	job_marker(const t_job *job);
@@ -113,6 +116,7 @@
 	// Estados guardados de los procesos en segundo plano que ya se han recogido, para wait
 	void	saved_status_add(pid_t pid, int status);
 	int		saved_status_find(pid_t pid, int *status);
+	void	saved_status_delete(pid_t pid);
 	void	saved_status_clear(void);
 
 	// Control de trabajos: grupos de procesos y terminal

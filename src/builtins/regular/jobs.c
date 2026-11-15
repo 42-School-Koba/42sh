@@ -130,7 +130,8 @@
 
 	#pragma region "List"
 
-		// Lo que ya se ha listado queda avisado, y lo que había terminado se olvida, como bash
+		// Lo que ya se ha listado queda avisado, y lo que había terminado se olvida en el punto
+		// siguiente, como bash
 		static void list_job(t_job *job, t_job_format format, int running, int stopped, int changed) {
 			if (running && !job_is_running(job)) return;
 			if (stopped && !job_is_stopped(job)) return;
@@ -138,20 +139,6 @@
 
 			job_print(job, format, STDOUT_FILENO);
 			job->notified = 1;
-		}
-
-		static void forget_done(void) {
-			t_job *job = jobs_list();
-
-			while (job) {
-				t_job *next = job->next;
-				if (!job->foreground && !job->launching && job->notified && job_is_done(job)) {
-					for (t_process *process = job->processes; process; process = process->next)
-						saved_status_add(process->pid, process->status);
-					job_delete(job);
-				}
-				job = next;
-			}
 		}
 
 	#pragma endregion
@@ -186,8 +173,11 @@
 		int stopped = has_option(result, 's', 0);
 		int changed = has_option(result, 'n', 0);
 
+		// Como list_all_jobs de bash: antes de listar se olvidan los ya avisados, y lo listado se
+		// olvida en el punto siguiente (jobs; wait %1 lo encuentra). Con trabajos, detrás de cada uno
 		int exit_code = 0;
 		if (!result->argc) {
+			jobs_cleanup();
 			for (t_job *job = jobs_list(); job; job = job->next) {
 				if (!job->foreground && !job->internal && !job->launching) list_job(job, format, running, stopped, changed);
 			}
@@ -202,8 +192,8 @@
 				continue;
 			}
 			list_job(job, format, running, stopped, changed);
+			jobs_cleanup();
 		}
-		forget_done();
 
 		return (free_options(result), exit_code);
 	}

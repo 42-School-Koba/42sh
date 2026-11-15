@@ -226,7 +226,10 @@
 	#pragma region "Start"
 
 		// Un trabajo nuevo, con el número siguiente al más alto, como bash
+		// Antes se olvidan los terminados ya avisados, como stop_pipeline de bash: su número queda
+		// libre para el nuevo
 		t_job *job_start(int foreground) {
+			jobs_cleanup();
 			t_job *job = calloc(1, sizeof(t_job));
 			if (!job) return (NULL);
 
@@ -533,16 +536,6 @@
 
 	#pragma endregion
 
-	// Los trabajos que ha matado una señal y que acaba de recoger wait se avisan dentro de wait,
-	// con sus redirecciones (wait $! 2>/dev/null no escribe nada), como bash. jobs_notify ya
-	// solo los olvida
-	void jobs_notify_signaled(void) {
-		for (t_job *job = g_jobs; job; job = job->next) {
-			if (job->foreground || job->internal || job->launching || job->notified || job->inherited || !job_is_done(job)) continue;
-			if (signaled_report(job)) job->notified = 1;
-		}
-	}
-
 	// Hay algún trabajo en segundo plano terminado o detenido del que avisar
 	int jobs_need_notify(void) {
 		jobs_reap();
@@ -553,16 +546,54 @@
 		return (0);
 	}
 
-	// En un script o por la entrada estándar (startup_state 0 en bash), los que terminan sin
-	// señal y los detenidos no se avisan: se quedan en la tabla sin avisar hasta que los
-	// muestra jobs o los recoge wait, y los números siguen subiendo. POSIX pide guardar sus
-	// estados para un wait posterior
+	// startup_state 0 de bash: un script o la entrada estándar, fuera de una sustitución. Con -c y
+	// en los hijos de las sustituciones es 2
+	static int reading_script(void) {
+		if (shell.substitution) return (0);
+		return (shell.mode == MD_FILE || shell.mode == MD_STDIN);
+	}
+
+	// En un script (reading_script), los que terminan sin señal y los detenidos no se avisan:
+	// se quedan en la tabla sin avisar hasta que los muestra jobs o los recoge wait, y los
+	// números siguen subiendo. POSIX pide guardar sus estados para un wait posterior
 	static int kept_for_jobs(t_job *job) {
-		if (shell.mode != MD_FILE && shell.mode != MD_STDIN) return (0);
+		if (!reading_script()) return (0);
 		if (job_is_stopped(job)) return (1);
 
 		const t_process *deciding = deciding_process(job);
 		return (!deciding || !WIFSIGNALED(deciding->status));
+	}
+
+	// Como notify_of_job_status de bash, cuándo no se avisa de nada: en modo interactivo sin
+	// control de trabajos (también en sus subshells y sustituciones), en un hijo de $(...) o de
+	// <(...) y, en modo POSIX, con -c. Los terminados se olvidan; fuera del modo interactivo,
+	// salvo el del último & ($!), que se guarda hasta que lo muestra jobs o lo recoge wait. Los
+	// detenidos se quedan
+	typedef enum e_silent {
+		SILENT_NONE,
+		SILENT_ALL,							// se olvidan todos los terminados
+		SILENT_KEEP_LAST					// todos menos el de $!
+	} t_silent;
+
+	static t_silent silent_notify(void) {
+		if (shell.mode == MD_INTERACTIVE) {
+			if (job_control_active()) return (SILENT_NONE);
+			return (SILENT_ALL);
+		}
+		if (reading_script()) return (SILENT_NONE);
+		if (shell.substitution || shell.options.posix) return (SILENT_KEEP_LAST);
+		return (SILENT_NONE);
+	}
+
+	// Olvida los terminados de los que ya se ha avisado, como cleanup_dead_jobs de bash
+	void jobs_cleanup(void) {
+		t_job *job = g_jobs;
+
+		while (job) {
+			t_job *next = job->next;
+			if (!job->foreground && !job->inherited && !job->launching && job->notified && job_is_done(job)) job_forget(job);
+			job = next;
+		}
 	}
 
 	// Los puntos en los que bash avisa: al acabar de esperar un trabajo en primer plano
@@ -574,16 +605,37 @@
 		jobs_notify();
 	}
 
-	// Lo que recoge wait en un script se olvida sin avisar, como bash: jobs ya no lo lista. Los
-	// que ha matado una señal se avisan en wait (jobs_notify_signaled)
+	// Lo que recoge wait queda avisado, como en wait_for_job de bash, pero después del punto de
+	// aviso de wait (jobs_collected_apply): se olvida en el punto siguiente, así que dos wait %1
+	// en la misma línea de un script dan los dos su código. Los que ha matado una señal se avisan
+	// en ese punto, con las redirecciones de wait
 	void job_collected(t_job *job) {
-		if (job_is_done(job) && kept_for_jobs(job)) job->notified = 1;
+		job->collected = 1;
+	}
+
+	// Detrás del punto de aviso de wait. cleanup: se olvidan ya, como hace bash con wait sin
+	// argumentos y, en modo POSIX, con wait PID
+	void jobs_collected_apply(int cleanup) {
+		for (t_job *job = g_jobs; job; job = job->next) {
+			if (job->collected && job_is_done(job)) job->notified = 1;
+			job->collected = 0;
+		}
+		if (cleanup) jobs_cleanup();
 	}
 
 	// Avisa de los trabajos en segundo plano que han cambiado y olvida los que han terminado.
 	// Con control de trabajos, con la lista de bash; sin él, solo los que ha matado una señal.
 	// En modo interactivo se llama antes de cada prompt, y si no, después de cada orden
 	void jobs_notify(void) {
+		jobs_notify_status();
+		// Se olvidan después de avisar de todos, para que las marcas + y - no cambien a mitad
+		jobs_cleanup();
+	}
+
+	// Lo de jobs_notify sin olvidar nada, como notify_of_job_status de bash
+	void jobs_notify_status(void) {
+		t_silent silent = silent_notify();
+
 		for (t_job *job = g_jobs; job; job = job->next) {
 			// Como bash, solo se avisa de los terminados y los detenidos
 			if (job->internal) job->notified = 1;
@@ -592,6 +644,11 @@
 			if (job->kept || job->launching || job->foreground || job->notified || job->inherited || job_is_running(job)) continue;
 			if (kept_for_jobs(job)) {
 				job->kept = 1;
+				continue;
+			}
+			if (silent != SILENT_NONE) {
+				int last = (silent == SILENT_KEEP_LAST && job_last_pid(job) == shell.last_background);
+				if (job_is_done(job) && !last) job->notified = 1;
 				continue;
 			}
 
@@ -603,14 +660,6 @@
 				if (shell.mode != MD_INTERACTIVE) write(STDERR_FILENO, "\n", 1);
 				job_print(job, JOB_FORMAT_STANDARD, STDERR_FILENO);
 			}
-		}
-
-		// Se olvidan después de avisar de todos, para que las marcas + y - no cambien a mitad
-		t_job *job = g_jobs;
-		while (job) {
-			t_job *next = job->next;
-			if (!job->foreground && !job->inherited && !job->launching && job->notified && job_is_done(job)) job_forget(job);
-			job = next;
 		}
 	}
 
