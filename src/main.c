@@ -43,13 +43,8 @@
 		if (shell.mode == MD_ARGUMENT)		read_input((char *)shell.startup.command);
 		else if (shell.mode == MD_FILE)		read_input((char *)shell.startup.script);
 		else if (shell.mode == MD_STDIN)	read_input(NULL);
-		else {
-			// Con -i y la entrada desde un fichero no hay terminal donde mostrar el banner
-			// El banner es un builtin: no tiene que ver los argumentos del shell
-			char *banner[] = {"banner", NULL};
-			if (isatty(STDIN_FILENO)) bt_banner(1, banner);
-			while (!shell.exit && !read_input(NULL)) ;
-		}
+		// El banner no sale al arrancar: quien lo quiera, pone banner en ~/.42shrc
+		else while (!shell.exit && !read_input(NULL)) ;
 
 		exit_error(E_END, 0, NULL, NULL, EE_FREE_NONE, EE_EXIT);
 	}
