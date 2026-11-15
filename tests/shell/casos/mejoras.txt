@@ -212,6 +212,26 @@ case
 --- stderr
 --- ficheros
 
+@ mejora: extglob con repeticiones que pueden partir la cadena de muchas formas no se cuelga
+shopt -s extglob
+s=$(printf 'l%.0s' {1..200})x
+[[ $s == +(*|l)y ]]; echo $?
+[[ $s == +(*|l)x ]]; echo $?
+[[ $s == !(+(l|*))x ]]; echo $?
+case $s in *(@(l|)|l*)y) echo no;; +(*(l)|)x) echo case;; esac
+s=$(printf 'ab%.0s' {1..300})
+y=${s//@(a)/Y}; v=${s//!(a)b/V}; q=${s//?(a)b/Q}; echo ${#y} ${#v} ${#q} ${y:0:6} ${q:0:3}
+@@
+rc: 0
+--- stdout
+1
+0
+1
+case
+600 1 300 YbYbYb QQQ
+--- stderr
+--- ficheros
+
 @ mejora: local -an sobre una referencia local hace un array, como fuera de una función
 g(){ local -n m=a; local -an m=q; echo $?; declare -p m; }; g; declare -p a
 @@

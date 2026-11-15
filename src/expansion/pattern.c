@@ -5,6 +5,7 @@
 	#include "executor/function.h"
 	#include "utils/utils.h"
 
+	#include <stdint.h>
 	#include <stdlib.h>
 	#include <string.h>
 	#include <wctype.h>
@@ -34,12 +35,43 @@
 		MATCH_ABORT					// la cadena se ha acabado: un * anterior no puede arreglarlo
 	} t_result;
 
+	// Comparaciones de extglob sin memoria antes de empezar a guardar resultados: las de casi
+	// todos los patrones acaban antes y no reservan nada
+	#define MEMO_AFTER			256
+	// Resultados guardados como mucho en una comparación, en una tabla del doble (24 MB). Con
+	// la tabla llena se sigue comparando sin guardar más
+	#define MEMO_MAX			(1 << 19)
+
+	// El resultado de un patrón de extglob con lo que le sigue contra un trozo de la cadena. El
+	// patrón y la cadena van como posiciones, y type es el del patrón o el * que repite un +()
+	typedef struct s_memo_entry {
+		uint32_t	alts;
+		uint32_t	pend;
+		uint32_t	s;
+		uint32_t	send;
+		wchar_t		type;
+		uint8_t		used;
+		uint8_t		result;
+	} t_memo_entry;
+
+	// Lo que cambia durante una comparación: si se ha acabado la pila, que la para entera sin
+	// buscar más, y los resultados de extglob ya calculados. Sin ellos, +(*|a) contra una
+	// cadena que no coincide prueba todas las formas de partirla, 2^n (bash también, y con
+	// 24 caracteres tarda más de un minuto)
+	typedef struct s_match_state {
+		int				stopped;
+		size_t			calls;
+		t_memo_entry	*memo;
+		size_t			memo_size;
+		size_t			memo_count;
+	} t_match_state;
+
 	// Una comparación en curso: el patrón compilado, el principio de la cadena, para el punto,
-	// y si se ha acabado la pila, que para toda la comparación sin buscar más
+	// y su estado
 	typedef struct s_matcher {
 		const t_pattern	*pattern;
 		const wchar_t	*start;
-		int				*stopped;
+		t_match_state	*state;
 	} t_matcher;
 
 #pragma endregion
@@ -311,7 +343,7 @@
 			const wchar_t	*p = start;
 			int				depth = 0;
 
-			if (*m->stopped) return (0);
+			if (m->state->stopped) return (0);
 			while (1) {
 				if (p == end || (*p == L'|' && !depth)) {
 					if (match_here(m, alt, p, s, send) == MATCH_YES) return (1);
@@ -335,16 +367,51 @@
 
 	#pragma endregion
 
+	#pragma region "Length"
+
+		// Los caracteres que ocupa siempre el patrón p..pend, o -1 si no es fijo porque tiene *
+		// o patrones de extglob
+		static long fixed_length(const t_matcher *m, const wchar_t *p, const wchar_t *pend) {
+			long count = 0;
+
+			while (p < pend) {
+				if (*p == L'*' || ext_at(m, p, pend)) return (-1);
+
+				const wchar_t *bracket = NULL;
+				if (*p == L'[') bracket = bracket_end(p, pend);
+
+				if (bracket)							p = bracket;
+				else if (*p == L'\\' && p + 1 < pend)	p += 2;
+				else									p++;
+				count++;
+			}
+			return (count);
+		}
+
+	#pragma endregion
+
 	#pragma region "Match"
+
+		static t_result ext_match(const t_matcher *m, wchar_t type, const wchar_t *alts, const wchar_t *close, const wchar_t *pend, const wchar_t *s, const wchar_t *send);
 
 		// type( alternativas ) seguido de rest. *() y +() repiten: después de una coincidencia
 		// que avanza, lo que queda es otra vez *() seguido de rest
-		static t_result ext_match(const t_matcher *m, wchar_t type, const wchar_t *alts, const wchar_t *close, const wchar_t *pend, const wchar_t *s, const wchar_t *send) {
-			const wchar_t *rest = close + 1;
+		static t_result ext_try(const t_matcher *m, wchar_t type, const wchar_t *alts, const wchar_t *close, const wchar_t *pend, const wchar_t *s, const wchar_t *send) {
+			const wchar_t	*rest = close + 1;
+			const wchar_t	*first = s;
+			const wchar_t	*last = send;
+
+			// Si lo que sigue ocupa siempre lo mismo, la parte de !(), @() o ?() solo puede
+			// acabar en un sitio: ${s//@(a)/b} no prueba todos los cortes de cada trozo
+			if (type == L'!' || type == L'@' || type == L'?') {
+				long length = fixed_length(m, rest, pend);
+				if (length > send - s) return (MATCH_NO);
+				if (length >= 0) first = last = send - length;
+			}
 
 			if (type == L'!') {
 				if (leading_period(m, s, send)) return (MATCH_NO);
-				for (const wchar_t *t = s; t <= send && !*m->stopped; ++t)
+				for (const wchar_t *t = first; t <= last && !m->state->stopped; ++t)
 					if (!alternative_matches(m, alts, close, s, t) && match_here(m, rest, pend, t, send) == MATCH_YES) return (MATCH_YES);
 				return (MATCH_NO);
 			}
@@ -352,7 +419,7 @@
 			// ?() y *() también valen sin nada
 			if ((type == L'?' || type == L'*') && match_here(m, rest, pend, s, send) == MATCH_YES) return (MATCH_YES);
 
-			for (const wchar_t *t = s; t <= send && !*m->stopped; ++t) {
+			for (const wchar_t *t = first; t <= last && !m->state->stopped; ++t) {
 				if (!alternative_matches(m, alts, close, s, t)) continue;
 
 				if (type == L'@' || type == L'?' || t == s) {
@@ -363,6 +430,79 @@
 			}
 
 			return (MATCH_NO);
+		}
+
+	#pragma endregion
+
+	#pragma region "Memo"
+
+		static size_t memo_hash(const t_memo_entry *key) {
+			size_t hash = 14695981039346656037ULL;
+			const size_t values[] = { key->alts, key->pend, key->s, key->send, (size_t)key->type };
+
+			for (size_t i = 0; i < sizeof(values) / sizeof(*values); ++i) {
+				hash ^= values[i];
+				hash *= 1099511628211ULL;
+				hash ^= hash >> 29;
+			}
+			return (hash);
+		}
+
+		// La casilla de key en la tabla: la suya si ya está o la vacía donde iría
+		static t_memo_entry *memo_slot(t_match_state *state, const t_memo_entry *key) {
+			size_t mask = state->memo_size - 1;
+
+			for (size_t i = memo_hash(key) & mask; ; i = (i + 1) & mask) {
+				t_memo_entry *entry = &state->memo[i];
+				if (!entry->used) return (entry);
+				if (entry->alts == key->alts && entry->pend == key->pend && entry->s == key->s && entry->send == key->send && entry->type == key->type) return (entry);
+			}
+		}
+
+		// Dobla la tabla, o la crea, y vuelve a colocar lo guardado
+		static void memo_grow(t_match_state *state) {
+			t_memo_entry	*old = state->memo;
+			size_t			old_size = state->memo_size;
+
+			state->memo_size = old_size ? old_size * 2 : 1024;
+			state->memo = calloc(state->memo_size, sizeof(t_memo_entry));
+			for (size_t i = 0; i < old_size; ++i)
+				if (old[i].used) *memo_slot(state, &old[i]) = old[i];
+			free(old);
+		}
+
+		static void memo_store(t_match_state *state, const t_memo_entry *key, t_result result) {
+			if (state->memo_count >= MEMO_MAX) return;
+			if ((state->memo_count + 1) * 2 > state->memo_size) memo_grow(state);
+
+			t_memo_entry *entry = memo_slot(state, key);
+			if (entry->used) return;
+			*entry = *key;
+			entry->used = 1;
+			entry->result = result;
+			state->memo_count++;
+		}
+
+		// ext_try con memoria: el resultado depende solo del patrón y del trozo de la cadena, así
+		// que cada uno se calcula una vez. Lo que da una comparación cortada por la pila no se guarda
+		static t_result ext_match(const t_matcher *m, wchar_t type, const wchar_t *alts, const wchar_t *close, const wchar_t *pend, const wchar_t *s, const wchar_t *send) {
+			t_match_state *state = m->state;
+
+			if (++state->calls <= MEMO_AFTER) return (ext_try(m, type, alts, close, pend, s, send));
+
+			const wchar_t	*text = m->pattern->text;
+			// Posiciones de 32 bits: con algo más largo, sin memoria
+			if (pend - text > UINT32_MAX || send - m->start > UINT32_MAX) return (ext_try(m, type, alts, close, pend, s, send));
+			t_memo_entry	key = { (uint32_t)(alts - text), (uint32_t)(pend - text), (uint32_t)(s - m->start), (uint32_t)(send - m->start), type, 0, MATCH_NO };
+
+			if (state->memo) {
+				const t_memo_entry *entry = memo_slot(state, &key);
+				if (entry->used) return ((t_result)entry->result);
+			}
+
+			t_result result = ext_try(m, type, alts, close, pend, s, send);
+			if (!state->stopped) memo_store(state, &key, result);
+			return (result);
 		}
 
 	#pragma endregion
@@ -381,7 +521,7 @@
 			// Una \ suelta al final detrás de * no coincide con nada en bash
 			if (*p == L'\\' && p + 1 == pend) return (MATCH_NO);
 
-			for (const wchar_t *t = s; t <= send && !*m->stopped; ++t) {
+			for (const wchar_t *t = s; t <= send && !m->state->stopped; ++t) {
 				t_result result = match_here(m, p, pend, t, send);
 				if (result == MATCH_YES) return (MATCH_YES);
 				// Sin extglob, si el resto se queda sin cadena, más adelante tampoco coincide
@@ -463,9 +603,9 @@
 		// corta si se acaba la pila
 		static t_result match_here(const t_matcher *m, const wchar_t *p, const wchar_t *pend, const wchar_t *s, const wchar_t *send) {
 			if (p >= m->pattern->text + m->pattern->plain_from) return (match_plain(m, p, pend, s, send));
-			if (*m->stopped) return (MATCH_NO);
+			if (m->state->stopped) return (MATCH_NO);
 			if (executor_stack_exhausted()) {
-				*m->stopped = 1;
+				m->state->stopped = 1;
 				return (MATCH_NO);
 			}
 
@@ -532,8 +672,8 @@
 		const wchar_t	*end = text + pattern->len;
 		const wchar_t	*closes[PATTERN_MAX_NESTING];
 		int				depth = 0;
-		int				stopped = 0;
-		t_matcher		matcher = { pattern, text, &stopped };
+		t_match_state	state = {0};
+		t_matcher		matcher = { pattern, text, &state };
 
 		pattern->plain_from = 0;
 		if (!pattern->extended) return;
@@ -577,11 +717,13 @@
 
 	// Los caracteres start..end del sujeto coinciden enteros con el patrón
 	int pattern_test_range(const t_pattern *pattern, const t_subject *subject, size_t start, size_t end) {
-		int			stopped = 0;
-		t_matcher	matcher = { pattern, subject->text + start, &stopped };
+		t_match_state	state = {0};
+		t_matcher		matcher = { pattern, subject->text + start, &state };
 
 		if (pattern->too_deep) return (0);
-		return (match_here(&matcher, pattern->text, pattern->text + pattern->len, subject->text + start, subject->text + end) == MATCH_YES);
+		int matches = (match_here(&matcher, pattern->text, pattern->text + pattern->len, subject->text + start, subject->text + end) == MATCH_YES);
+		free(state.memo);
+		return (matches);
 	}
 
 	// La cadena de len bytes coincide entera con el patrón

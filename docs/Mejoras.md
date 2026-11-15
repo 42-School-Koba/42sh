@@ -85,6 +85,17 @@ $ 42sh -O extglob -c '[[ ab == *+(|) ]]; echo $?; s=b; echo "[${s#*!(b)b}]"'
 []
 ```
 
+## Repeticiones de extglob que se pueden partir de muchas formas
+
+**bash:** `+(...)` y `*(...)` prueban todas las formas de partir la cadena en trozos que coincidan con alguna alternativa. Con una alternativa que toma cualquier cosa o nada, como en `+(*|l)`, una cadena que al final no coincide se parte de 2^n formas: `[[ $s == +(*|l)y ]]` con 20 caracteres tarda 17 s, y con 24, más de un minuto. Además, en `@()` y `?()` se prueban todos los cortes de cada trozo aunque lo que sigue ocupe siempre lo mismo: con 2000 caracteres, `${s//@(a)/Y}` tarda 0,6 s, y `${s//?(a)b/Q}`, 2,7 s.
+
+**42sh:** cada comparación guarda el resultado de cada patrón de extglob contra cada trozo de la cadena, así que cada uno se calcula una sola vez y el coste deja de ser exponencial (como mucho 512 K resultados, unos 24 MB; con la tabla llena sigue comparando sin guardar más). Y si lo que sigue a un `@()`, `?()` o `!()` no tiene `*` ni extglob, su longitud es fija y el patrón solo puede acabar en un sitio. Con 2000 caracteres, cada una de esas órdenes tarda menos de 0,15 s.
+
+```
+$ 42sh -O extglob -c 's=$(printf "l%.0s" {1..2000})x; [[ $s == +(*|l)y ]]; echo $?'
+1
+```
+
 ## Expresiones regulares con miles de paréntesis
 
 **bash:** `[[ x =~ $r ]]` compila la expresión con `regcomp`, que baja un nivel de recursión por cada paréntesis anidado: con unos 12000 agota la pila y muere con `SIGSEGV`.
