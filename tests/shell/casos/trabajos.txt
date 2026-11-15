@@ -354,32 +354,39 @@ wait %1
 echo $?
 
 @ salida script: jobs olvida lo ya avisado antes de listar, y lo listado sigue para wait
-true & true & sleep 0.2; wait %1; jobs; wait %2; echo $?
+fin() { for p; do while [ -e /proc/$p ] && [ "$(cut -d" " -f3 /proc/$p/stat 2>/dev/null)" != Z ]; do sleep 0.05; done; done; }
+sleep 0.1 & a=$!; true & fin $a $!; sleep 0; wait %1; jobs; wait %2; echo $?
 jobs
 
 @ salida script: un trabajo nuevo aprovecha el número de uno ya avisado
-true & sleep 0.2; wait %1; true & sleep 0.2; jobs
+fin() { for p; do while [ -e /proc/$p ] && [ "$(cut -d" " -f3 /proc/$p/stat 2>/dev/null)" != Z ]; do sleep 0.05; done; done; }
+true & fin $!; sleep 0; wait %1; true & fin $!; sleep 0; jobs
 
 @ salida script: wait -n y un wait %n sin ese trabajo no olvidan nada
-true & sleep 0.2; wait %1; wait -n; wait %1; echo $?
-true & sleep 0.2; jobs; wait %3; wait %1; echo $?
+fin() { for p; do while [ -e /proc/$p ] && [ "$(cut -d" " -f3 /proc/$p/stat 2>/dev/null)" != Z ]; do sleep 0.05; done; done; }
+true & fin $!; sleep 0; wait %1; wait -n; wait %1; echo $?
+true & fin $!; sleep 0; jobs; wait %3; wait %1; echo $?
 
 @ salida script: wait sin argumentos guarda el del último & que ya había terminado
-true & sleep 0.2; wait; wait %1; echo $?
-true & true & sleep 0.2; wait; jobs; wait %1; echo $?
+fin() { for p; do while [ -e /proc/$p ] && [ "$(cut -d" " -f3 /proc/$p/stat 2>/dev/null)" != Z ]; do sleep 0.05; done; done; }
+true & fin $!; sleep 0; wait; wait %1; echo $?
+sleep 0.1 & a=$!; true & fin $a $!; sleep 0; wait; jobs; wait %1; echo $?
 
 @ salida: en $(...) y <(...) no se avisa de nada y se guarda el del último &
+fin() { for p; do while [ -e /proc/$p ] && [ "$(cut -d" " -f3 /proc/$p/stat 2>/dev/null)" != Z ]; do sleep 0.05; done; done; }
 echo $(sleep 3 & p=$!; sleep 3 & kill -9 $p $!; sleep 0.2; echo x)
-echo $(true & true & sleep 0.2; wait %1; jobs)
+echo $(sleep 0.1 & a=$!; true & fin $a $!; sleep 0; wait %1; jobs)
 cat <(sleep 3 & kill -9 $!; sleep 0.2; echo y)
 
 @ salida script: en $(...) se olvida lo terminado aunque sea un script
-echo $(true & true & sleep 0.2; wait %1; jobs)
+fin() { for p; do while [ -e /proc/$p ] && [ "$(cut -d" " -f3 /proc/$p/stat 2>/dev/null)" != Z ]; do sleep 0.05; done; done; }
+echo $(sleep 0.1 & a=$!; true & fin $a $!; sleep 0; wait %1; jobs)
 
 @ salida: en modo POSIX con -c no se avisa de nada y se guarda el del último &
+fin() { for p; do while [ -e /proc/$p ] && [ "$(cut -d" " -f3 /proc/$p/stat 2>/dev/null)" != Z ]; do sleep 0.05; done; done; }
 set -o posix
 sleep 3 & p=$!; sleep 3 & kill -9 $p $!; sleep 0.2; echo a
-true & true & sleep 0.2; wait %1; jobs
+sleep 0.1 & a=$!; true & fin $a $!; sleep 0; wait %1; jobs
 
 @ salida script: en modo POSIX, wait PID olvida el trabajo y su estado
 set -o posix
