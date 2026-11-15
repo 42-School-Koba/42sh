@@ -978,7 +978,7 @@
 		// dobles, que además se quitan, y se evalúa. Devuelve -1 si falla la expansión
 		int arith_expand(const char *text, size_t len, const char *command, long *value) {
 			*value = 0;
-			char *expanded = expand_text(text, len, SEGMENT_DOUBLE, 0);
+			char *expanded = expand_text(text, len, SEGMENT_ARITH, 0);
 			if (!expanded) return (-1);
 
 			int failed = arith_evaluate(expanded, command, value);

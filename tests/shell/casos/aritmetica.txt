@@ -252,3 +252,12 @@ echo no
 @ salida: referencias y la pila de funciones
 declare -n ref=target; target=4; echo $(( ref * 2 )); (( ref += 1 )); echo $target
 f() { echo $(( ${#FUNCNAME[@]} )) ${FUNCNAME[0]}; g; }; g() { echo $(( FUNCNAME[1] )); }; f
+
+@ salida script: en la aritmética, el $ de $'...' y $"..." se quita, con extquote o sin ella
+echo $(( $"1" + 1 ))
+(( x = $"3" )); echo $x
+for (( i=$"0"; i<2; i++ )); do echo $i; done
+echo $(( $'1' + 1 ))
+shopt -u extquote
+echo $(( $"5" + 1 ))
+echo $(( $'2' ))

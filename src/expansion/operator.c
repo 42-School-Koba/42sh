@@ -160,7 +160,7 @@
 			int				error = 0;
 			t_segment_mode	mode = SEGMENT_WORD;
 
-			if (quoted) mode = SEGMENT_DOUBLE;
+			if (quoted) mode = SEGMENT_BRACE;
 			t_part *parts = lex_segments(word, strlen(word), mode, &error);
 			if (error) {
 				error_print("%s: bad substitution", word);
@@ -193,7 +193,7 @@
 			}
 
 			t_segment_mode mode = SEGMENT_WORD;
-			if (quoted) mode = SEGMENT_DOUBLE;
+			if (quoted) mode = SEGMENT_BRACE;
 			char *text = expand_text(word, strlen(word), mode, !quoted);
 			if (!text) return (-1);
 
@@ -254,14 +254,16 @@
 
 	#pragma region "Error"
 
-		// ${x:?palabra}: avisa con la palabra, o con el mensaje de bash, y termina un shell no interactivo
+		// ${x:?palabra}: avisa con la palabra, o con el mensaje de bash, y termina un shell no interactivo.
+		// Como bash, la palabra se expande como si no llevara comillas, también entre comillas
+		// dobles ("${x:?'a'}" avisa con a), con la tilde y sin dividirla
 		static int default_error(const char *name, const char *subscript, const char *word, int colon, int quoted) {
 			char *message = NULL;
 
 			if (word[0]) {
 				t_segment_mode mode = SEGMENT_WORD;
-				if (quoted) mode = SEGMENT_DOUBLE;
-				message = expand_text(word, strlen(word), mode, !quoted);
+				if (quoted) mode = SEGMENT_MESSAGE;
+				message = expand_text(word, strlen(word), mode, 1);
 				if (!message) return (-1);
 			}
 			else if (colon)	message = lex_strdup("parameter null or not set");

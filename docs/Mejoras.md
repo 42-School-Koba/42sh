@@ -131,6 +131,17 @@ $ 42sh -c 'echo {1..3000000}; echo sigue $?'
 sigue 1
 ```
 
+## `$'...'` dentro de `"${x:-...}"`
+
+**bash:** con `extquote`, que viene activada, traduce `$'...'` al leer la línea y después vuelve a buscar dónde acaba el `${...}` sobre el texto ya traducido. Una `}` o una comilla dentro de `$'...'` cortan entonces la palabra: `"${x:-$'a}b'}"` da `ab}`, y `"${x:-$'\''}"` da `bad substitution: no closing '}'`.
+
+**42sh:** lo que va dentro de `$'...'` es parte de la palabra, como fuera de comillas: da `a}b` y `'`.
+
+```
+$ 42sh -c 'x=; echo "[${x:-$'"'"'a}b'"'"'}]"'
+[a}b]
+```
+
 ## Descriptores de las sustituciones de procesos
 
 **bash:** el descriptor de `<(...)` o `>(...)` se cierra cuando se recoge al hijo, que puede ser después de terminar la orden. El número que sale (`/dev/fd/63` o `62`) y los descriptores abiertos en la orden siguiente dependen de cuándo termine el hijo.

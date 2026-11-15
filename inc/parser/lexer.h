@@ -95,6 +95,12 @@
 		typedef enum e_segment_mode {
 			SEGMENT_WORD,				// como una palabra, pero los blancos y los operadores son texto
 			SEGMENT_DOUBLE,				// dentro de comillas dobles: ' es texto y " no hace nada
+			SEGMENT_BRACE,				// ${x:-palabra} entre comillas dobles: como SEGMENT_DOUBLE, y
+										// $'...' y $"..." según extquote
+			SEGMENT_ARITH,				// $(( )), (( )) y for (( )): como SEGMENT_DOUBLE, pero el $ de
+										// $'...' y $"..." se quita ($'1' es '1' y $"1" es 1)
+			SEGMENT_MESSAGE,			// ${x:?palabra} entre comillas dobles: como una palabra, pero sin
+										// extquote el $ de $'...' y $"..." es texto
 			SEGMENT_HEREDOC				// cuerpo de un heredoc: solo $, ` y la barra delante de $, ` o barra
 		} t_segment_mode;
 
@@ -292,6 +298,7 @@
 	int			lex_take(t_lexer *lexer);
 	t_lex_mark	lex_mark(t_lexer *lexer);
 	void		lex_unread(t_lexer *lexer, t_lex_mark mark);
+	void		lex_push_text(t_lexer *lexer, const char *text);
 	void		lex_push_alias(t_lexer *lexer, const char *name, const char *value);
 	int			lex_alias_active(t_lexer *lexer, const char *name);
 	size_t		lex_line_column(const t_lexer *lexer);

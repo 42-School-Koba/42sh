@@ -675,9 +675,35 @@
 		// Donde acaba de verdad un ${...}: el primer } que no es de otro ${, de una sustitución o
 		// de unas comillas, como extract_dollar_brace_string de bash. El lexer cuenta todas las
 		// llaves, así que ${x:-{a,b}} llega entero, pero bash lo expande como ${x:-{a,b} y }
-		static size_t brace_end(const t_part *part) {
+		// Como dolbrace_state de bash: en qué parte del ${...} se está. Solo cuenta en modo POSIX
+		// y entre comillas dobles, donde ' es texto salvo en el patrón de #, %, ^ y ,
+		typedef enum e_brace_state { BRACE_PARAM, BRACE_OP, BRACE_WORD, BRACE_QUOTE, BRACE_QUOTE2 } t_brace_state;
+
+		static t_brace_state brace_state_next(t_brace_state state, char c, size_t i) {
+			const char *operators = "#%^,~:-=?+/";
+
+			if (state == BRACE_PARAM && i > 1 && (c == '%' || c == '#' || c == '^' || c == ','))	return (BRACE_QUOTE);
+			if (state == BRACE_PARAM && i > 1 && c == '/')										return (BRACE_QUOTE2);
+			if (state == BRACE_PARAM && c && strchr(operators, c))								return (BRACE_OP);
+			if (state == BRACE_OP && !(c && strchr(operators, c)))								return (BRACE_WORD);
+			return (state);
+		}
+
+		// Salta lo que va entre comillas desde la que abre en i. Devuelve la posición de la que
+		// cierra. En $'...' la barra escapa también la comilla
+		static size_t skip_quoted(const t_part *part, size_t i, int ansi) {
 			const char	*value = part->value;
-			int			nesting = 1;
+			char		quote = value[i];
+
+			for (i++; i < part->len && value[i] != quote; ++i)
+				if (value[i] == '\\' && (quote != '\'' || ansi)) i++;
+			return (i);
+		}
+
+		static size_t brace_end(const t_part *part) {
+			const char		*value = part->value;
+			int				nesting = 1;
+			t_brace_state	state = BRACE_PARAM;
 
 			for (size_t i = 0; i < part->len; ++i) {
 				char c = value[i];
@@ -699,10 +725,18 @@
 					}
 					continue;
 				}
-				if (c == '`' || c == '"' || (c == '\'' && part->quote == QUOTE_NONE)) {
-					for (i++; i < part->len && value[i] != c; ++i)
-						if (value[i] == '\\' && c != '\'') i++;
+				// $'...' es ANSI-C sin comillas fuera, y dentro con extquote
+				if (c == '$' && value[i + 1] == '\'' && (part->quote == QUOTE_NONE || shell.options.extquote)) {
+					i = skip_quoted(part, i + 1, 1);
+					continue;
 				}
+				// Como bash: ' entrecomilla también dentro de comillas dobles, salvo en modo POSIX
+				int single_quotes = (part->quote == QUOTE_NONE || !shell.options.posix || state == BRACE_QUOTE);
+				if (c == '`' || c == '"' || (c == '\'' && single_quotes)) {
+					i = skip_quoted(part, i, 0);
+					continue;
+				}
+				if (nesting == 1) state = brace_state_next(state, c, i);
 			}
 			return (part->len);
 		}

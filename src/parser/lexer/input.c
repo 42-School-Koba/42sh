@@ -420,6 +420,21 @@
 		lexer->input = input;
 	}
 
+	// Pone un texto delante de lo que queda por leer, como si estuviera en la entrada
+	void lex_push_text(t_lexer *lexer, const char *text) {
+		size_t	len = strlen(text);
+		char	*value = lex_alloc(len + 1);
+
+		memcpy(value, text, len + 1);
+		while (lexer->input && lexer->input->position >= lexer->input->len)
+			input_pop(lexer);
+
+		t_input *input = input_new(value, len, NULL);
+		input->replay = 1;
+		input->next = lexer->input;
+		lexer->input = input;
+	}
+
 #pragma endregion
 
 #pragma region "Line Column"

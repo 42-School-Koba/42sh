@@ -649,13 +649,51 @@
 				word_add_char(word, base, '\\');
 				return;
 			}
-			int escapes = (mode == SEGMENT_WORD || next == '$' || next == '`' || next == '\\' || (next == '"' && mode == SEGMENT_DOUBLE));
+			int escapes = (mode == SEGMENT_WORD || mode == SEGMENT_MESSAGE || next == '$' || next == '`' || next == '\\' || (next == '"' && (mode == SEGMENT_DOUBLE || mode == SEGMENT_BRACE || mode == SEGMENT_ARITH)));
 			if (!escapes) {
 				word_add_char(word, base, '\\');
 				return;
 			}
 			word->flags |= TOKEN_FLAG_QUOTED;
 			word_add_char(word, QUOTE_SINGLE, lex_advance(lexer));
+		}
+
+	#pragma endregion
+
+	#pragma region "Extquote"
+
+		// $'...' y $"..." en la palabra de ${x:-palabra} entre comillas dobles. Con extquote,
+		// como fuera de comillas: $'...' es ANSI-C, y en $"..." sobra el $, porque aquí las
+		// comillas dobles ya no hacen nada. Sin extquote, como bash: $'...' es texto, y en
+		// $"..." se pierde la comilla y el $ se junta con lo que sigue ($"x" es $x)
+		static int segment_dollar_quote(t_lexer *lexer, t_word_builder *word) {
+			int next = lex_peek_at(lexer, 1);
+
+			if (shell.options.extquote) {
+				if (next == '\'') return (scan_ansi(lexer, word));
+				lex_take(lexer);
+				return (0);
+			}
+			if (next == '\'') {
+				word_add_char(word, QUOTE_DOUBLE, lex_take(lexer));
+				return (0);
+			}
+			lex_take(lexer);
+			lex_take(lexer);
+			lex_push_text(lexer, "$");
+			return (0);
+		}
+
+		// Si el $ que va a leerse empieza un $'...' o un $"..." que no se lee como en una palabra:
+		// en las comillas dobles de ${x:-palabra} (según extquote) y en la aritmética (se quita el $),
+		// salvo dentro de otras comillas dobles anidadas, y en el mensaje de ${x:?palabra} sin
+		// extquote, donde el $ es texto y la comilla se lee como siempre
+		static int dollar_quote_special(t_lexer *lexer, t_segment_mode mode, int nested_double) {
+			int next = lex_peek_at(lexer, 1);
+
+			if (next != '\'' && next != '"') return (0);
+			if (mode == SEGMENT_BRACE || mode == SEGMENT_ARITH) return (!nested_double);
+			return (mode == SEGMENT_MESSAGE && !shell.options.extquote);
 		}
 
 	#pragma endregion
@@ -671,7 +709,10 @@
 			t_word_builder	word = {0};
 			t_quote			base = QUOTE_NONE;
 
-			if (mode != SEGMENT_WORD) base = QUOTE_DOUBLE;
+			int				nested_double = 0;
+			int				as_word = (mode == SEGMENT_WORD || mode == SEGMENT_MESSAGE);
+
+			if (!as_word) base = QUOTE_DOUBLE;
 			*error = 0;
 
 			// Con un parser, para que $(case x in x) ...) se lea entero, como en la palabra original
@@ -687,11 +728,17 @@
 
 				if (c == LEX_END) break;
 				if (c == '\\')									segment_escape(lexer, &word, mode, base);
-				else if (c == '\'' && mode == SEGMENT_WORD)		failed = scan_single(lexer, &word);
-				else if (c == '"' && mode == SEGMENT_WORD)		failed = scan_double(lexer, &word);
-				else if (c == '"' && mode == SEGMENT_DOUBLE) {
+				else if (c == '\'' && as_word)					failed = scan_single(lexer, &word);
+				else if (c == '"' && as_word)					failed = scan_double(lexer, &word);
+				else if (c == '"' && !as_word && mode != SEGMENT_HEREDOC) {
 					lex_advance(lexer);
 					word_add_empty(&word, QUOTE_DOUBLE);
+					nested_double = !nested_double;
+				}
+				else if (c == '$' && dollar_quote_special(lexer, mode, nested_double)) {
+					if (mode == SEGMENT_MESSAGE)	word_add_char(&word, QUOTE_SINGLE, lex_take(lexer));
+					else if (mode == SEGMENT_ARITH)	lex_take(lexer);
+					else							failed = segment_dollar_quote(lexer, &word);
 				}
 				else if (c == '$')								failed = scan_dollar(lexer, &word, base);
 				else if (c == '`')								failed = scan_backtick(lexer, &word, base);

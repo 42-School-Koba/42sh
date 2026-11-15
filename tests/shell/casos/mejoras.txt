@@ -278,3 +278,15 @@ fin 9
 42sh: line 5: 1/0: division by 0 (error token is "0")
 42sh: line 7: nope: command not found
 --- ficheros
+
+@ mejora script: con extquote, una } o una comilla dentro de $'...' en "${x:-...}" no cortan la palabra
+x=
+echo "[${x:-$'a}b'}]"
+echo "[${x:-$'\''}]"
+@@
+rc: 0
+--- stdout
+[a}b]
+[']
+--- stderr
+--- ficheros

@@ -218,3 +218,52 @@ f
 [ $BASHPID = $$ ] && echo igual; (b=$BASHPID; [ $b != $$ ] && echo distinto)
 BASHPID=3; echo $?; declare -p BASHPID LINENO | sed 's/=.*//'
 unset BASHPID LINENO; echo "[$BASHPID] [$LINENO]"; BASHPID=4; echo $BASHPID
+
+@ salida script: extquote activa: $'...' y $"..." en la palabra de ${x:-...} entre comillas dobles
+x= y=abc
+echo "1[${x:-$'a\tb'}]"
+echo "2[${x:-$"hola"}]"
+echo "3[${x:=$'k\x41'}]" "[$x]"; x=
+echo "4[${y:+$'p\nq'}]"
+echo "5[${x:-a$"b c"d}]"
+echo "6[${x:-$"$y"}]"
+echo "7[${x:-$"a"$"b"}]"
+echo "8[${y#$'a'}]" "[${y/$'b'/X}]"
+
+@ salida script: extquote: dentro de unas comillas dobles anidadas $'...' es texto
+x=
+echo "[${x:-"$'n'"}]"
+echo "[${x:-'q'}]"
+echo [${z:-$'a\tb'}] "[$'a']"
+
+@ salida script: extquote desactivada: $'...' es texto y en $"..." el $ se junta con lo que sigue
+shopt -u extquote
+x= y=abc
+echo "1[${x:-$'a\tb'}]"
+echo "2[${x:-$"hola"}]"
+echo "3[${x:-a$"b c"d}]"
+echo "4[${x:-$"HO"}]" "[${x:-$"y"}]"
+echo "5[${x:-$'a}b'}]"
+echo "6[${y#$'a'}]"
+echo "7[${x:=$'k'}]" "[$x]"
+
+@ salida script: el mensaje de ${x:?palabra} se expande como sin comillas, también entre comillas dobles
+x=
+(echo "${x:?'q'}") 2>&1
+(echo "${x:?"a  b"}") 2>&1
+(echo "${x:?a  b}") 2>&1
+(echo "${x:?$'e\tf'}") 2>&1
+(echo "${x:?$"ho la"}") 2>&1
+(echo "${x:?a*}") 2>&1
+shopt -u extquote
+(echo "${x:?$'e\tf'}") 2>&1
+(echo "${x:?$"ho la"}") 2>&1
+(echo "${x:?a$"b"c}") 2>&1
+
+@ salida script: las comillas simples dentro de "${...}" no dejan cerrar la llave, salvo en modo POSIX
+x= y=abc
+echo "[${x:-'a}b'}]"
+echo "[${x:-a'b"c'd}]"
+set -o posix
+echo "[${x:-'a}b'}]"
+echo "[${y#'a'}]" "[${y/'b'/X}]" "[${x:-'q'}]"

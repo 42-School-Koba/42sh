@@ -282,7 +282,7 @@
 			if (!expression) return (0);
 
 			// Se expande y, con set -x, se escribe ya expandida, como bash, antes de evaluarla
-			char *expanded = expand_text(expression, strlen(expression), SEGMENT_DOUBLE, 0);
+			char *expanded = expand_text(expression, strlen(expression), SEGMENT_ARITH, 0);
 			if (!expanded) {
 				shell.exit_code = expansion_status();
 				return (-1);
