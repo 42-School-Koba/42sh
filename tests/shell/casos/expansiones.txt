@@ -267,3 +267,11 @@ echo "[${x:-a'b"c'd}]"
 set -o posix
 echo "[${x:-'a}b'}]"
 echo "[${y#'a'}]" "[${y/'b'/X}]" "[${x:-'q'}]"
+
+@ salida: las dinámicas en el listado antes y después de leerlas
+for v in SECONDS RANDOM SRANDOM EPOCHSECONDS EPOCHREALTIME BASHPID LINENO BASH_COMMAND HISTCMD; do
+	declare -p | grep -E "^declare -[^ ]+ $v(=|\$)" | sed -E 's/"[0-9.]+"/N/'; set | grep -cE "^$v="
+	eval "x=\$$v"; declare -p | grep -E "^declare -[^ ]+ $v=" | sed -E 's/"[0-9.]+"/N/'; set | grep -cE "^$v="
+done
+declare -p SHELLOPTS BASHOPTS; set | grep -E '^(SHELLOPTS|BASHOPTS)='; readonly | grep OPTS; declare -i | grep -E 'RANDOM|SECONDS' | sed -E 's/"[0-9]+"/N/'
+SECONDS=" 7"; echo "$SECONDS"; SECONDS=abc; echo "$SECONDS"; declare -p SECONDS

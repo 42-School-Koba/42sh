@@ -1562,7 +1562,12 @@
 				else if (var->data.scalar && reuse)		value = format_for_shell(var->data.scalar);
 				else if (var->data.scalar)				value = format_for_set(var->data.scalar);
 
-				// Un array declarado y sin asignar sale sin =(), como en bash tras declare -a
+				// Un array declarado y sin asignar sale sin =(), como en bash tras declare -a, y una
+				// dinámica que no se ha leído, sin valor
+				if (value && (var->flags & VAR_FRESH)) {
+					free(value);
+					value = NULL;
+				}
 				if (value && (var->flags & VAR_UNASSIGNED) && !strcmp(value, "()")) {
 					free(value);
 					value = NULL;
@@ -1579,8 +1584,12 @@
 				return (declaration_text(var, 1));
 			}
 
+			// set no muestra las dinámicas que no se han leído, y SHELLOPTS y BASHOPTS salen con las
+			// opciones de ese momento, como en bash
 			static int array_value(unsigned int type, char **array, size_t i, t_var *var, int reuse) {
 				if (type && (var->flags & type) != type) return (0);
+				if (!reuse && (var->flags & VAR_FRESH)) return (0);
+				if ((var->flags & VAR_DYNAMIC) && (!strcmp(var->key, "SHELLOPTS") || !strcmp(var->key, "BASHOPTS"))) dynamic_refresh(var);
 
 				array[i] = declaration_text(var, reuse);
 				return (array[i] != NULL);

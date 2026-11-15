@@ -28,7 +28,8 @@
 			VAR_TRACE			= 1 << 8,	// declare -t
 			VAR_UNASSIGNED		= 1 << 9,	// array de declare -a o -A que no se ha asignado
 			VAR_DYNAMIC			= 1 << 10,	// SECONDS, RANDOM...: el valor se calcula al leerla (dynamic.c)
-			VAR_CAPITAL			= 1 << 11	// declare -c: la primera letra en mayúscula y el resto en minúscula
+			VAR_CAPITAL			= 1 << 11,	// declare -c: la primera letra en mayúscula y el resto en minúscula
+			VAR_FRESH			= 1 << 12	// dinámica que no se ha leído ni asignado: el listado la muestra sin valor
 		} t_var_type;
 
 		// Set:					var->flags |= VAR_EXPORTED

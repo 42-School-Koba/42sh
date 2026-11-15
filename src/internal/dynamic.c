@@ -4,6 +4,7 @@
 	#include "terminal/readinput/history.h"
 	#include "utils/utils.h"
 
+	#include <errno.h>
 	#include <stdint.h>
 	#include <stdio.h>
 	#include <stdlib.h>
@@ -19,7 +20,11 @@
 // con VAR_DYNAMIC, así que unset les quita lo especial y después se comportan como cualquier
 // otra. El valor vive en un bloque de tamaño fijo que se reescribe en su sitio: quien tenga
 // todavía el puntero de una lectura anterior no lee memoria liberada
-//	SECONDS			segundos desde el arranque, o desde que se asignó, más lo asignado
+// Hasta que se leen o se asignan, el listado de declare las muestra sin valor y set no las
+// muestra, como en bash (VAR_FRESH). SHELLOPTS y BASHOPTS tienen siempre su valor
+//	SECONDS			segundos desde el arranque, o desde que se asignó, más lo asignado. El
+//					listado no la muestra entera hasta que se lee, como en bash, pero asignarla
+//					evalúa siempre la expresión (en bash, SECONDS=1+1 antes de leerla vale 0)
 //	RANDOM			el generador de bash (Park-Miller); asignarlo lo siembra
 //	SRANDOM			32 bits de getrandom
 //	EPOCHSECONDS	segundos desde la época; las asignaciones no cuentan
@@ -112,6 +117,8 @@
 
 	void dynamic_refresh(t_var *var) {
 		if (!var || !(var->flags & VAR_DYNAMIC)) return;
+		var->flags &= ~VAR_FRESH;
+		if (!strcmp(var->key, "SECONDS")) var->flags |= VAR_INTEGER;
 		if (!strcmp(var->key, "DIRSTACK") && (var->flags & VAR_ARRAY)) return (dirstack_refresh(var));
 		if (!var->data.scalar) return;
 		if (var->flags & (VAR_ARRAY | VAR_ASSOCIATIVE)) return;
@@ -175,11 +182,23 @@
 
 	// Después de asignar: SECONDS cuenta desde ahí con lo asignado y RANDOM se siembra. El
 	// valor ya viene evaluado, porque son enteras
+	// Un número como legal_number de bash: espacios delante y detrás, y nada más
+	static long legal_number(const char *value) {
+		char *end = NULL;
+
+		if (!value) return (0);
+		errno = 0;
+		long number = strtol(value, &end, 10);
+		if (end == value || errno) return (0);
+		while (*end == ' ' || *end == '\t' || *end == '\n') end++;
+		return ((*end) ? 0 : number);
+	}
+
 	void dynamic_assigned(t_var *var) {
 		if (!var || !(var->flags & VAR_DYNAMIC)) return;
+		var->flags &= ~VAR_FRESH;
 
-		long number = 0;
-		if (var->data.scalar) number = strtol(var->data.scalar, NULL, 10);
+		long number = legal_number(var->data.scalar);
 		if (!strcmp(var->key, "SECONDS")) {
 			g_seconds_base = number;
 			g_seconds_start = time(NULL);
@@ -211,12 +230,13 @@
 		shell.error = 0;
 		if (!var || fixed_block(var)) return;
 		var->flags |= VAR_DYNAMIC;
+		if (strcmp(key, "SHELLOPTS") && strcmp(key, "BASHOPTS")) var->flags |= VAR_FRESH;
 	}
 
 	void dynamic_initialize(t_env *env) {
 		g_seconds_start = (time_t)shell.started;
 		random_seed_time();
-		dynamic_add(env, "SECONDS", VAR_INTEGER);
+		dynamic_add(env, "SECONDS", VAR_NONE);
 		dynamic_add(env, "RANDOM", VAR_INTEGER);
 		dynamic_add(env, "SRANDOM", VAR_INTEGER);
 		dynamic_add(env, "EPOCHSECONDS", VAR_NONE);
