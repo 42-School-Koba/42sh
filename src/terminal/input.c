@@ -120,6 +120,13 @@
 				source->start = source->end;
 			}
 			if (!line.len) return (text_free(&line), NULL);
+
+			// Los bytes nulos no cuentan, como en shell_getc de bash: echo a\0b da ab
+			size_t kept = 0;
+			for (size_t i = 0; i < line.len; ++i)
+				if (line.value[i]) line.value[kept++] = line.value[i];
+			line.len = kept;
+			line.value[kept] = '\0';
 			return (text_take(&line));
 		}
 
@@ -408,8 +415,22 @@
 
 	#pragma region "File"
 
-		// Punto de entrada de los scripts, de stdin con path a NULL y de . y source.
-		// Devuelve el código de salida de la última orden, o -1 si no se puede abrir
+		// Un script con un byte nulo antes del primer salto de línea en sus primeros 80 bytes es
+		// un binario, como check_binary_file de bash. Solo si se puede volver al principio
+		static int script_is_binary(int fd) {
+			char	sample[80];
+			ssize_t	len = read(fd, sample, sizeof(sample));
+
+			lseek(fd, 0, SEEK_SET);
+			for (ssize_t i = 0; i < len; ++i) {
+				if (sample[i] == '\n') return (0);
+				if (!sample[i]) return (1);
+			}
+			return (0);
+		}
+
+		// Punto de entrada de los scripts y de stdin, con path a NULL. Devuelve el código de
+		// salida de la última orden, o -1 con errno si no se puede abrir: ENOEXEC si es un binario
 		// La fuente va en la pila de C: un hijo que sale en mitad del fichero no tiene nada que
 		// liberar. El descriptor del fichero se aparta lo más alto posible, al 255 como bash, para
 		// que exec 3>f no pise la fuente, y va al registro de internos: se cierra en execve o al salir
@@ -428,6 +449,11 @@
 				return (-1);
 			}
 			file_source.seekable = (lseek(file_source.fd, 0, SEEK_CUR) != -1);
+			if (path && file_source.seekable && script_is_binary(file_source.fd)) {
+				close(file_source.fd);
+				errno = ENOEXEC;
+				return (-1);
+			}
 			if (path) {
 				file_source.fd = fd_move_high(file_source.fd);
 				fd_guard_push(&guard, &file_source.fd);
@@ -519,10 +545,11 @@
 
 		if (run_file(value, SOURCE_FILE) == -1) {
 			int error = errno;
-			if (error == EISDIR)	dprintf(2, "%s: %s: Is a directory\n", value, value);
-			else					dprintf(2, "%s: %s: %s\n", shell.name, value, strerror(error));
+			if (error == EISDIR)		dprintf(2, "%s: %s: Is a directory\n", value, value);
+			else if (error == ENOEXEC)	dprintf(2, "%s: %s: cannot execute binary file\n", value, value);
+			else						dprintf(2, "%s: %s: %s\n", shell.name, value, strerror(error));
 			shell.exit_code = 127;
-			if (error == EISDIR || error == EACCES) shell.exit_code = 126;
+			if (error == EISDIR || error == EACCES || error == ENOEXEC) shell.exit_code = 126;
 		}
 		return (0);
 	}

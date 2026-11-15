@@ -192,6 +192,14 @@ printf "echo sin salto" > nonl; . ./nonl
 mkdir dir; . ./dir; echo rc=$?
 . ./no; echo rc=$?
 
+@ salida: un script con bytes nulos: se quitan, y uno con un nulo en la primera línea es un binario
+printf 'echo a\necho \0c\necho d\0\0e\n' > nul2; printf 'echo pri\n\0echo seg\n' > nul3; printf 'echo fin\0' > nul4
+printf 'echo a\0b\necho c\n' > bin1; printf '%080d\0\necho tarde\n' 0 | tr 0 ' ' > tarde
+chmod +x nul2 nul3 nul4 bin1 tarde
+./nul2; ./nul3; ./nul4; ./tarde; echo rc=$?
+./bin1; echo rc=$?
+sh=$(readlink /proc/$$/exe); "$sh" bin1; echo rc=$?; "$sh" nul2; "$sh" < bin1; "$sh" tarde
+
 @ salida: . con argumentos
 printf 'shift; set -- z; echo "in: $@"\n' > sh1; set -- a b; . ./sh1 x y; echo "out: $@"; . ./sh1; echo "out2: $@"
 printf 'shift; echo "in: $@"\n' > sh2; set -- a b; . ./sh2 x y; echo "out: $@"
