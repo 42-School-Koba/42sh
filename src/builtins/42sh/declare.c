@@ -339,6 +339,31 @@
 
 	#pragma endregion
 
+	#pragma region "Stack"
+
+		// Atributos de una de la pila, como declare_flags; no son arrays asociativos ni referencias
+		static int declare_stack(const char *name, int set, int unset, int has_value, int local, const char *builtin) {
+			const int	simple = VAR_INTEGER | VAR_TRACE | VAR_EXPORTED;
+			const int	casing = VAR_LOWER | VAR_UPPER | VAR_CAPITAL;
+			const int	wanted = set & casing;
+			int			quiet = (!strcmp(builtin, "export") || !strcmp(builtin, "readonly"));
+			int			flags = function_stack_flags(name);
+
+			if (set & VAR_REFERENCE)								return (declare_error(builtin, name, "reference variable cannot be an array"));
+			if (set & VAR_ASSOCIATIVE)								return (declare_error(builtin, name, "cannot convert indexed to associative array"));
+			if ((unset & VAR_READONLY) && (flags & VAR_READONLY))	return (declare_error(builtin, name, "readonly variable"));
+			if (unset & VAR_ARRAY)									return (declare_error(builtin, name, "cannot destroy array variables in this way"));
+			if (!quiet && (has_value || local))						return (declare_error(builtin, name, "variable may not be assigned value"));
+			if (has_value && (flags & VAR_READONLY))				return (declare_error(builtin, name, "readonly variable"));
+
+			if (wanted) function_stack_set_flags(name, 0, casing);
+			if (wanted && !(wanted & (wanted - 1))) function_stack_set_flags(name, wanted, 0);
+			function_stack_set_flags(name, (set & (simple | VAR_READONLY)), unset & (simple | casing));
+			return (0);
+		}
+
+	#pragma endregion
+
 	#pragma region "Follow"
 
 		// Una referencia que ya apunta a algo, en una orden sin -n ni +n: los atributos y el valor
@@ -399,6 +424,16 @@
 				arg = followed;
 				local = 0;
 				if (array) set |= VAR_ARRAY;
+			}
+
+			// Las de la pila (FUNCNAME, BASH_SOURCE...), como en bash: declare, typeset y local
+			// no pueden darles valor ni hacerlas locales, y export y readonly con valor no se lo
+			// dan. Los atributos sí se quedan
+			if (function_stack_variable(name)) {
+				int failed = declare_stack(name, set, unset, has_value, local, builtin);
+				free(name);
+				free(followed);
+				return (failed);
 			}
 
 			// -n con -a o -A no hace una referencia, como en bash: la referencia no se sigue y el
@@ -472,6 +507,17 @@
 				name = declare_name_of(followed, &has_value);
 				if (!name) return (free(followed), 1);
 				arg = followed;
+			}
+
+			// Sobre las de la pila solo cambia el atributo, como en bash
+			if (function_stack_variable(name)) {
+				int failed = 0;
+				if (has_value && (function_stack_flags(name) & VAR_READONLY)) failed = declare_error(builtin, name, "readonly variable");
+				else if (undo)	function_stack_set_flags(name, 0, attribute);
+				else			function_stack_set_flags(name, attribute, 0);
+				free(name);
+				free(followed);
+				return (failed);
 			}
 
 			int failed = 0;

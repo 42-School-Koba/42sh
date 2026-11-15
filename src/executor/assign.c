@@ -3,6 +3,7 @@
 	#include "executor/xtrace.h"
 	#include "executor/executor.h"
 	#include "executor/assign.h"
+	#include "executor/function.h"
 	#include "expansion/expansion.h"
 	#include "internal/shell.h"
 	#include "utils/utils.h"
@@ -395,6 +396,19 @@
 		if (!target) return (free(copy), 1);
 		if (strcmp(target, assignment.name)) local = 0;
 
+		// Asignar a una de la pila (FUNCNAME, BASH_ARGV...) no hace nada, como dice el manual de
+		// bash, también con una lista (bash termina el shell sin avisar). Con readonly, el error
+		if (function_stack_variable(target)) {
+			int readonly = (function_stack_flags(target) & VAR_READONLY) != 0;
+			if (readonly) {
+				shell.error = E_VAR_READONLY;
+				assignment_error(builtin, assignment.name, assignment.subscript);
+			}
+			free(target);
+			free(copy);
+			return (readonly);
+		}
+
 		size_t		len = strlen(assignment.value);
 		int			failed = 0;
 		int			is_list = (compound && len >= 2 && assignment.value[0] == '(' && assignment.value[len - 1] == ')');
@@ -442,6 +456,14 @@
 	char *assign_array_prepare(const char *name, const char *builtin, int clear) {
 		char *target = reference_target(name);
 		if (!target) return (NULL);
+
+		// En una de la pila, los elementos no se guardan y no es un error, salvo con readonly
+		if (function_stack_variable(target) && !(function_stack_flags(target) & VAR_READONLY)) return (target);
+		if (function_stack_variable(target)) {
+			shell.error = E_VAR_READONLY;
+			assignment_error(NULL, name, NULL);
+			return (free(target), NULL);
+		}
 
 		t_var *var = variable_get(shell.env, target, 1);
 		shell.error = 0;
@@ -641,6 +663,16 @@
 			if (assignment.subscript) {
 				error_print("`%.*s': not a valid identifier", (int)target_length(word->text), word->text);
 				return (free(text), 1);
+			}
+
+			// Una de la pila no cambia ni va al entorno del comando; con readonly, el error
+			if (function_stack_variable(assignment.name)) {
+				int readonly = (function_stack_flags(assignment.name) & VAR_READONLY) != 0;
+				if (readonly) {
+					shell.error = E_VAR_READONLY;
+					assignment_error(NULL, assignment.name, NULL);
+				}
+				return (free(text), readonly);
 			}
 
 			shell.error = 0;

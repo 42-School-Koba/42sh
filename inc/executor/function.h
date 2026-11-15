@@ -79,8 +79,13 @@
 	// FUNCNAME, BASH_SOURCE, BASH_LINENO, BASH_ARGV y BASH_ARGC
 	void		function_args_init(void);
 	void		function_args_clear(void);
+	int			function_stack_variable(const char *key);
+	int			function_stack_flags(const char *key);
+	void		function_stack_set_flags(const char *key, int set, int unset);
+	int			function_stack_unset(const char *key);
 	char		*function_stack_get(const char *key, int index);
 	char		*function_stack_declaration(const char *key);
+	char		*function_stack_listing(const char *key, int reuse, int type);
 	void		function_source_push(t_call *call, const char *path);
 	void		function_source_pop(t_call *call);
 	int			function_stack_count(const char *key);

@@ -589,6 +589,7 @@
 		static char	**g_args_base;
 		static int	g_args_base_count;
 		static int	g_args_initialized;
+		static int	g_args_listing;			// el listado de declare y set no las llena, como en bash
 
 		void function_args_init(void) {
 			if (g_args_initialized) return;
@@ -606,7 +607,7 @@
 		}
 
 		static int args_count(const char *key) {
-			if (!shell.call_depth && !shell.options.extdebug) function_args_init();
+			if (!shell.call_depth && !shell.options.extdebug && !g_args_listing) function_args_init();
 
 			int count = (g_args_initialized) ? 1 : 0;
 			if (!strcmp(key, "BASH_ARGV")) count = g_args_base_count;
@@ -651,10 +652,54 @@
 		return (frames);
 	}
 
+	#pragma region "Variables"
+
+		// Como las variables noassign y nounset de bash: asignarlas no hace nada, declare y local
+		// no pueden darles valor ni hacerlas locales y unset no las borra. FUNCNAME sí se puede
+		// borrar, y desde entonces es una variable normal, también dentro de las funciones
+		// Como en bash, guardan los atributos que les pone declare, export o readonly: salen en
+		// el listado, y con readonly asignarlas es un error
+		static const char	*g_stack_names[] = {"FUNCNAME", "BASH_SOURCE", "BASH_LINENO", "BASH_ARGV", "BASH_ARGC", NULL};
+		static int			g_stack_flags[5];
+		static int			g_funcname_unset;
+
+		static int stack_index(const char *key) {
+			for (int i = 0; key && g_stack_names[i]; ++i)
+				if (!strcmp(key, g_stack_names[i])) return ((i || !g_funcname_unset) ? i : -1);
+			return (-1);
+		}
+
+		int function_stack_variable(const char *key) {
+			return (stack_index(key) >= 0);
+		}
+
+		int function_stack_flags(const char *key) {
+			int index = stack_index(key);
+			return ((index < 0) ? 0 : g_stack_flags[index]);
+		}
+
+		void function_stack_set_flags(const char *key, int set, int unset) {
+			int index = stack_index(key);
+			if (index < 0) return;
+			g_stack_flags[index] |= set;
+			g_stack_flags[index] &= ~unset;
+		}
+
+		// unset de una de ellas: 0 si se ha borrado (FUNCNAME) y 1 si no se puede
+		int function_stack_unset(const char *key) {
+			if (strcmp(key, "FUNCNAME")) return (1);
+			g_funcname_unset = 1;
+			g_stack_flags[0] = 0;
+			return (0);
+		}
+
+	#pragma endregion
+
 	int function_stack_count(const char *key) {
 		int bottom = script_bottom();
 
 		if (!strcmp(key, "FUNCNAME")) {
+			if (g_funcname_unset) return (-1);
 			if (!shell.call_depth) return (0);
 			return (stack_frames() + bottom);
 		}
@@ -695,8 +740,12 @@
 		int count = function_stack_count(key);
 		if (count < 0) return (NULL);
 
-		char *text = ft_strjoin("declare -a ", key, J_FREE_NONE);
-		if (!count && !strcmp(key, "FUNCNAME")) return (text);
+		t_var	attributes = { .flags = VAR_ARRAY | function_stack_flags(key) };
+		char	letters[16];
+		variable_attribute_letters(&attributes, letters);
+		char *text = ft_strjoin_sep("declare -", letters, " ", J_FREE_NONE);
+		text = ft_strjoin(text, key, J_FREE_VAL_1);
+		if (!text || (!count && !strcmp(key, "FUNCNAME"))) return (text);
 
 		text = ft_strjoin(text, "=(", J_FREE_VAL_1);
 		for (int i = 0; i < count && text; ++i) {
@@ -707,6 +756,25 @@
 		}
 		if (text) text = ft_strjoin(text, ")", J_FREE_VAL_1);
 		return (text);
+	}
+
+	// La línea de una de ellas en el listado de declare (reuse) o de set, o NULL si no sale:
+	// FUNCNAME sin elementos no tiene valor y set no la muestra. type son los atributos que
+	// tiene que tener (declare -a, -x, readonly...)
+	char *function_stack_listing(const char *key, int reuse, int type) {
+		if (!function_stack_variable(key)) return (NULL);
+		if (((VAR_ARRAY | function_stack_flags(key)) & type) != type) return (NULL);
+
+		g_args_listing = 1;
+		int		count = function_stack_count(key);
+		char	*text = function_stack_declaration(key);
+		g_args_listing = 0;
+		if (!text || reuse) return (text);
+		if (!count && !strcmp(key, "FUNCNAME")) return (free(text), NULL);
+
+		char *plain = ft_strdup(strchr(text + strlen("declare "), ' ') + 1);
+		free(text);
+		return (plain);
 	}
 
 #pragma endregion

@@ -155,6 +155,22 @@
 			return (1);
 		}
 
+		// Las de la pila no se pueden borrar, salvo FUNCNAME, como en bash. Un elemento de
+		// FUNCNAME no se borra (los calcula la pila), como una asignación
+		if (!only_function && function_stack_variable(arg)) {
+			if (function_stack_flags(arg) & VAR_READONLY) {
+				error_print("unset: %s: cannot unset%s", arg, (!strcmp(arg, "FUNCNAME")) ? ": readonly variable" : "");
+				ret = 1;
+			} else if (subscript && !strcmp(arg, "FUNCNAME")) ret = 0;
+			else if (subscript || function_stack_unset(arg)) {
+				error_print("unset: %s: cannot unset", arg);
+				ret = 1;
+			}
+			free(name);
+			free(subscript);
+			return (ret);
+		}
+
 		t_function	*function = NULL;
 		t_var		*var = NULL;
 

@@ -326,3 +326,53 @@ RET
 f=0
 --- stderr
 --- ficheros
+
+@ mejora: asignar las variables de la pila no hace nada, por cualquier vía
+read BASH_ARGV <<< x; echo "r=$? [${BASH_ARGV[@]}]"
+read -a BASH_ARGC <<< "1 2"; echo "ra=$? [${BASH_ARGC[@]}]"
+printf -v BASH_ARGC %s 5; echo "p=$? [${BASH_ARGC[@]}]"
+mapfile BASH_ARGV <<< q; echo "m=$? [${BASH_ARGV[@]}]"
+(( BASH_ARGC[0]=4 )); echo "a=$?"; let BASH_ARGC=3; echo "l=$?"
+for BASH_SOURCE in a; do echo "[$BASH_SOURCE]"; done; echo "for=$?"
+getopts a BASH_SOURCE -a; echo "g=$?"
+BASH_SOURCE+=(x); echo "c=$?"; f(){ BASH_LINENO=(9); echo "f=$? ${BASH_LINENO[@]}"; }; f
+: ${BASH_LINENO:=9}; echo "[${BASH_LINENO[@]}]"
+declare BASH_SOURCE=7; echo "d=$?"
+f(){ unset 'FUNCNAME[0]'; echo "u=$? ${FUNCNAME[@]}"; }; f
+@@
+rc: 0
+--- stdout
+r=0 []
+ra=0 [0]
+p=0 [0]
+m=0 []
+a=0
+l=0
+[]
+for=0
+g=0
+c=0
+f=0 8
+[]
+d=1
+u=0 f
+--- stderr
+42sh: line 10: declare: BASH_SOURCE: variable may not be assigned value
+--- ficheros
+
+@ mejora: set -x escribe la lista expandida de for y select en cada vuelta
+v="a b"; set -x; for x in $v; do :; done
+select y in $v; do break; done <<< 1
+@@
+rc: 0
+--- stdout
+--- stderr
++ for x in a b
++ :
++ for x in a b
++ :
++ select y in a b
+1) a
+2) b
+#? + break
+--- ficheros

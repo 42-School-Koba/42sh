@@ -182,7 +182,9 @@
 		static t_var *variable_find(t_env *env, const char *key) {
 			if (!env || !key) return (NULL);
 
-			// Check specials first
+			// Check specials first. Las de la pila (FUNCNAME...) no son variables de verdad: van de
+			// solo lectura para que nada escriba en ellas, pero asignarlas no da error, como en bash,
+			// porque las funciones que guardan y las asignaciones las saltan antes
 			static t_var special;
 			special.data.scalar = specials_get(env, key);
 			if (special.data.scalar) {
@@ -621,6 +623,16 @@
 
 #pragma region "Integer"
 
+	// Las de la pila (FUNCNAME, BASH_ARGV...): guardar en ellas no hace nada, como en bash, salvo
+	// con readonly, que es el error de siempre. Devuelve -1 si no es una de ellas, y si no, lo que
+	// tiene que devolver quien guarda: 0, o error con E_VAR_READONLY
+	static int stack_store(const char *key, int error) {
+		if (!function_stack_variable(key)) return (-1);
+		if (function_stack_flags(key) & VAR_READONLY) return (shell.error = E_VAR_READONLY, error);
+		shell.error = 0;
+		return (0);
+	}
+
 	// La variable en la que se va a guardar: con local, la del entorno actual; si no, la visible
 	static t_var *store_target(t_env *env, const char *key, int local) {
 		shell.error = 0;
@@ -748,6 +760,8 @@
 
 			int variable_scalar_set(t_env *env, const char *key, const char *value, int append, int type, int local) {
 				if (!env || !key) return (0);
+				int stack = stack_store(key, 1);
+				if (stack >= 0) return (stack);
 
 				t_var	*var = store_target(env, key, local);
 				char	*number = NULL;
@@ -908,6 +922,8 @@
 
 			int variable_array_set(t_env *env, const char *key, long index, const char *value, int append, int local) {
 				if (!env || !key) return (0);
+				int stack = stack_store(key, E_VAR_READONLY);
+				if (stack >= 0) return (stack);
 
 				t_var		*var = store_target(env, key, local);
 				char		*number = NULL;
@@ -1146,6 +1162,8 @@
 
 			int variable_assoc_set(t_env *env, const char *key, const char *assoc_key, const char *value, int append, int local) {
 				if (!env || !key) return (0);
+				int stack = stack_store(key, E_VAR_READONLY);
+				if (stack >= 0) return (stack);
 
 				t_var	*var = store_target(env, key, local);
 				char	*number = NULL;
@@ -1595,6 +1613,31 @@
 				return (compare_keys(b, a));
 			}
 
+			// El nombre de una línea del listado: declare -X nombre=... o nombre=...
+			static size_t line_key(const char *line, const char **key) {
+				if (!strncmp(line, "declare ", 8)) {
+					line += 8;
+					line += strcspn(line, " ");
+					if (*line) line++;
+				}
+				*key = line;
+				return (strcspn(line, "="));
+			}
+
+			static int compare_lines(const void *a, const void *b) {
+				const char	*key_a, *key_b;
+				size_t		len_a = line_key(*(char *const *)a, &key_a);
+				size_t		len_b = line_key(*(char *const *)b, &key_b);
+				int			result = strncmp(key_a, key_b, (len_a < len_b) ? len_a : len_b);
+
+				if (result) return (result);
+				return ((len_a > len_b) - (len_a < len_b));
+			}
+
+			static int compare_lines_reverse(const void *a, const void *b) {
+				return (compare_lines(b, a));
+			}
+
 		#pragma endregion
 
 		#pragma region "Print"
@@ -1644,14 +1687,13 @@
 					if (current == last) break;
 					current = current->parent;
 				}
-				if (!count) {
-					free(seen);
-					shell.error = E_NO_MEMORY;
-					return;
-				}
+				// Las de la pila (FUNCNAME, BASH_SOURCE...) no están en las tablas: salen en el listado
+				// completo y en el de los arrays, como en bash
+				static const char *stack_names[] = {"BASH_ARGC", "BASH_ARGV", "BASH_LINENO", "BASH_SOURCE", "FUNCNAME", NULL};
+				int with_stack = !local;
 
 				// Create string array for printing
-				char **array = malloc((count + 1) * sizeof(char *));
+				char **array = malloc((count + 6) * sizeof(char *));
 				if (!array) {
 					free(seen);
 					shell.error = E_NO_MEMORY;
@@ -1659,19 +1701,26 @@
 				}
 
 				// Por nombre, antes de dar formato: el texto empieza por "declare" y sus atributos
-				if (sort) qsort(seen, count, sizeof(t_var *), (sort == SORT_REVERSE) ? compare_keys_reverse : compare_keys);
+				if (sort && !with_stack) qsort(seen, count, sizeof(t_var *), (sort == SORT_REVERSE) ? compare_keys_reverse : compare_keys);
 
 				// Third pass: format variables
 				int i = 0;
 				for (int j = 0; j < count; ++j) {
 					i += array_value(type, array, i, seen[j], reuse);
 					if (shell.error) {
+						array[i] = NULL;
 						array_free(array);
+						free(seen);
 						shell.error = E_NO_MEMORY;
 						return ;
 					}
 				}
+				for (int j = 0; with_stack && stack_names[j]; ++j) {
+					char *line = function_stack_listing(stack_names[j], reuse, type);
+					if (line) array[i++] = line;
+				}
 				array[i] = NULL;
+				if (sort && with_stack) qsort(array, i, sizeof(char *), (sort == SORT_REVERSE) ? compare_lines_reverse : compare_lines);
 
 
 				// Print
@@ -1744,6 +1793,8 @@
 		// Deja un array sin elementos, o convierte en uno vacío una escalar, sin perder los
 		// atributos: a=(...) sustituye los elementos y conserva -A, -i o la exportación
 		int variable_array_clear(t_env *env, const char *key) {
+			int stack = stack_store(key, 1);
+			if (stack >= 0) return (stack);
 			t_var *var = variable_get(env, key, 1);
 			if (!var) return (0);
 			if (var->flags & VAR_READONLY) return (shell.error = E_VAR_READONLY, 1);
@@ -1769,6 +1820,8 @@
 		// declare -a y -A sobre una variable: una escalar pasa a ser el elemento 0. Un array del
 		// otro tipo no se puede convertir, como en bash
 		int variable_array_convert(t_env *env, const char *key, int associative) {
+			int stack = stack_store(key, 1);
+			if (stack >= 0) return (stack);
 			t_var *var = variable_get(env, key, 1);
 			if (!var) return (0);
 

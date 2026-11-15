@@ -364,6 +364,32 @@ $ 42sh -O extdebug -c 'f(){ echo "${BASH_ARGV[@]}"; }; f a' x y z
 a z y
 ```
 
+## Asignar las variables de la pila
+
+**bash:** el manual dice que asignar `FUNCNAME`, `BASH_ARGV` o `BASH_ARGC` no tiene efecto, y `BASH_SOURCE` y `BASH_LINENO` se comportan igual. Pero el código de salida depende de por dónde llegue la asignación: `x=v` y `x[i]=v` dan 0; `read`, `printf -v`, `mapfile`, `let` y `(( ))` dan 1 sin avisar; `for` da 1 sin ejecutar el cuerpo; `getopts` da 2; y `x=(...)`, `x+=(...)` o `${x:=v}` terminan el shell sin ningún mensaje. `declare x=v` avisa `variable may not be assigned value` dentro de una función y fuera da 1 sin decir por qué.
+
+**42sh:** aplica la regla del manual por todas las vías: la asignación no hace nada y el código es 0, también con una lista o con `${x:=v}`, y el script sigue. `declare` avisa siempre, dentro y fuera de una función. Un elemento de `FUNCNAME` no se borra con `unset 'FUNCNAME[0]'`, como no se asigna (bash vacía la variable). Lo demás es como en bash: `unset` avisa `cannot unset` salvo con `FUNCNAME`, que deja de ser especial, y con `readonly` asignarlas sí es el error de siempre.
+
+```
+$ 42sh -c 'read BASH_ARGV <<< x; echo "read: $?"; BASH_SOURCE=(a); echo "lista: $?"'
+read: 0
+lista: 0
+```
+
+## `set -x` en `for` y `select`
+
+**bash:** la cabecera de un `for` o un `select` se escribe como está en el script, sin expandir: `+ for x in $v`. En los comandos simples, en cambio, `set -x` escribe las palabras ya expandidas, y en `select` la cabecera sale una sola vez, antes del menú.
+
+**42sh:** la cabecera se escribe con la lista ya expandida y entrecomillada como en los comandos simples, en cada vuelta: se ven los valores por los que pasa el bucle, que es para lo que sirve la traza. La traza va a la salida de errores y no la lee ningún script, así que no cambia nada de lo que funciona en bash.
+
+```
+$ 42sh -c 'v="a b"; set -x; for x in $v; do :; done'
++ for x in a b
++ :
++ for x in a b
++ :
+```
+
 ## Ausencias
 
 Lo que bash tiene y 42sh no, a propósito.

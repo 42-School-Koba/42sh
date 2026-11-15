@@ -351,3 +351,44 @@ printf 'k(){\n:\n}\n' > v.sh; . ./v.sh; declare -F k
 x=$(m(){ :; }; declare -F m); echo "$x"
 declare -F | head -2
 shopt -u extdebug; declare -F f
+
+@ salida: asignar las variables de la pila no hace nada
+for v in FUNCNAME BASH_SOURCE BASH_LINENO BASH_ARGV BASH_ARGC; do
+	eval "$v=3; echo \"a=\$? [\${$v[@]}]\"; $v[2]=4; echo \"b=\$? [\${$v[@]}]\""
+	eval "f(){ $v=5; echo \"c=\$? [\${$v[@]}]\"; }; f a; echo \"d [\${$v[@]}]\""
+done
+f(){ BASH_LINENO=9 true; echo "${BASH_LINENO[@]}"; declare -n r=BASH_SOURCE; r=4; echo "n=$? [${BASH_SOURCE[@]}]"; }; f
+BASH_ARGV=1 env | grep -c BASH_ARGV
+
+@ salida: unset de las variables de la pila
+for v in BASH_SOURCE BASH_LINENO BASH_ARGV BASH_ARGC; do unset $v; echo "u=$?"; done
+f(){ unset BASH_SOURCE; echo "u=$? ${BASH_SOURCE[@]}"; }; f; unset 'BASH_ARGV[0]'; echo "ue=$?"
+f(){ unset FUNCNAME; echo "u=$? [${FUNCNAME[@]}]"; }; f
+g(){ echo "[${FUNCNAME[@]}]"; FUNCNAME=x; echo "[$FUNCNAME]"; }; g; declare -p FUNCNAME
+
+@ salida: declare, local, export y readonly con las variables de la pila
+f(){ declare BASH_SOURCE; echo "a=$?"; declare -i BASH_LINENO; echo "b=$?"; local -a BASH_ARGV; echo "c=$?"; typeset BASH_ARGC; echo "d=$?"; declare -g BASH_SOURCE; echo "e=$?"; local FUNCNAME; echo "l=$? ${FUNCNAME[@]}"; declare BASH_SOURCE=7; echo "fd=$?"; local FUNCNAME=z; echo "lz=$? $FUNCNAME"; }; f
+declare FUNCNAME; echo "t=$?"; export FUNCNAME=2; echo "x=$?"; readonly BASH_ARGC=1; echo "r=$?"; declare +x BASH_SOURCE; echo "px=$?"
+declare -a BASH_SOURCE; echo "da=$?"; export BASH_LINENO; echo "xe=$?"; declare -p BASH_SOURCE BASH_LINENO
+
+@ salida: las variables de la pila en el listado de declare y set
+P='^(declare -[a-z-]+ )?(FUNCNAME|BASH_SOURCE|BASH_LINENO|BASH_ARGV|BASH_ARGC)\b'
+set | grep -E "$P"; declare -a | grep -E "$P"; declare -p | grep -E "$P"
+f(){ declare -p | grep -E "$P"; set | grep -E "$P"; }; f a
+echo "${BASH_ARGV[@]}"; declare -p | grep -E "$P"
+shopt -s extdebug; f b c; declare -x | grep -cE "$P"
+unset FUNCNAME; declare -p | grep -E "$P"
+
+@ salida: atributos y readonly en las variables de la pila
+declare -i BASH_LINENO; declare -l BASH_SOURCE; declare -t BASH_ARGV; declare -p BASH_LINENO BASH_SOURCE BASH_ARGV
+declare +i BASH_LINENO; declare -p BASH_LINENO; declare -n BASH_ARGC; echo "n=$?"; declare -A BASH_ARGC; echo "A=$?"
+declare +a BASH_LINENO; echo "a=$?"; declare -lu BASH_ARGV; declare -c BASH_ARGC; declare -p BASH_ARGV BASH_ARGC
+export BASH_SOURCE; f(){ declare -p BASH_SOURCE; }; f; declare -x | grep BASH_; export -n BASH_SOURCE; declare -p BASH_SOURCE
+readonly BASH_ARGV; unset BASH_ARGV; echo "u=$?"; read BASH_ARGV <<< x; echo "r=$?"; printf -v BASH_ARGV x; echo "p=$?"
+declare +r BASH_ARGV; echo "pr=$?"; readonly | grep BASH_ARG; export FUNCNAME=2; readonly BASH_ARGC=1; declare -p FUNCNAME BASH_ARGC
+
+@ salida: readonly en las variables de la pila corta la orden
+readonly BASH_LINENO; f(){ BASH_LINENO=3; echo "f=$?"; }; f; echo no
+
+@ salida: readonly FUNCNAME
+readonly FUNCNAME; unset FUNCNAME; echo $?; f(){ FUNCNAME=2; echo "x=$?"; }; f; echo no
