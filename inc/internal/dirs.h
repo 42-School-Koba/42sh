@@ -22,12 +22,15 @@
 #pragma region "Methods"
 
 	int		dirs_add(char *path);
-	char	*dirs_rotate(int offset);
-	int		dirs_push(char *path);
-	char	*dirs_pop(int offset);
+	const char	*dirs_get(int index);
+	void	dirs_set(int index, char *path);
+	char	*dirs_take(int index);
+	void	dirs_add_bottom(char *path);
+	void	dirs_assign_element(long index, const char *value);
 	void	dirs_clear();
-	int		dirs_print(int offset, int line_mode, int no_tilde, int no_offset);
+	void	dirs_print(int index_flag, int desired, int vflag, int longform);
 	int		dirs_length();
+	int		dirs_legal_number(const char *text, long *number);
 
 #pragma endregion
 

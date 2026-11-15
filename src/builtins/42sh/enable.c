@@ -103,28 +103,28 @@
 		if (find_long_option(result, "help"))		return (free_options(result), bt_enable_help(HELP_NORMAL, 0));
 		if (find_long_option(result, "version"))	return (free_options(result), version());
 
-
-		if (has_option(result, 'a', 0))																						return (free_options(result), builtin_print(2, 0, 1), builtin_write_check("enable", 0));
-		if (has_option(result, 'n', 0) && has_option(result, 's', 0))														return (free_options(result), builtin_print(1, 1, 1), builtin_write_check("enable", 0));
-		if (has_option(result, 's', 0))																						return (free_options(result), builtin_print(2, 1, 1), builtin_write_check("enable", 0));
-		if ((has_option(result, 'n', 0) && (!result->argv)) || (has_option(result, 'n', 0) && has_option(result, 'p', 0)))	return (free_options(result), builtin_print(1, 0, 1), builtin_write_check("enable", 0));
-		if (has_option(result, 'p', 0))																						return (free_options(result), builtin_print(0, 0, 1), builtin_write_check("enable", 0));
+		// Como bash: sin nombres o con -p, la lista; -a todos, -n los deshabilitados y si no los
+		// habilitados, y -s solo los especiales
+		if (!result->argc || has_option(result, 'p', 0)) {
+			int all = has_option(result, 'a', 0);
+			int disabled = has_option(result, 'n', 0);
+			builtin_print(all || !disabled, all || disabled, has_option(result, 's', 0));
+			return (free_options(result), builtin_write_check("enable", 0));
+		}
 
 		int		ret = 0;
 		char	*invalues = NULL;
-		if (result->argv) {
-			for (int i = 0; result->argv[i]; ++i) {
-				t_builtin *builtin = builtin_find(result->argv[i]);
-				if (builtin) {
-					if (has_option(result, 'n', 0))	builtin->disabled = 1;
-					else 							builtin->disabled = 0;
-				} else {
-					char *value = ft_strjoin_sep(": enable: ", result->argv[i], ": not a shell builtin\n", J_FREE_NONE);
-					if (value) invalues = ft_strjoin_sep(invalues, error_prefix(), value, J_FREE_VAL_1_3);
-					ret = 1;
-				}
+		for (int i = 0; result->argv[i]; ++i) {
+			t_builtin *builtin = builtin_find(result->argv[i]);
+			if (builtin) {
+				if (has_option(result, 'n', 0))	builtin->disabled = 1;
+				else 							builtin->disabled = 0;
+			} else {
+				char *value = ft_strjoin_sep(": enable: ", result->argv[i], ": not a shell builtin\n", J_FREE_NONE);
+				if (value) invalues = ft_strjoin_sep(invalues, error_prefix(), value, J_FREE_VAL_1_3);
+				ret = 1;
 			}
-		} else builtin_print(0, 0, 1);
+		}
 
 		if (invalues) print(STDERR_FILENO, invalues, P_FREE_RESET_PRINT);
 

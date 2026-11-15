@@ -30,6 +30,8 @@
 //	BASH_COMMAND	la orden que se ejecuta (shell.bash_command)
 //	SHELLOPTS		las opciones de set activadas; de solo lectura. Si llega en el entorno, las activa
 //	BASHOPTS		lo mismo con las de shopt
+//	DIRSTACK		array con el directorio actual y la pila de pushd; asignar un elemento que ya
+//					está en la pila lo cambia, como en bash
 
 #pragma region "Variables"
 
@@ -96,8 +98,22 @@
 	}
 
 	// El valor actual de una variable dinámica, escrito en su bloque
+	// DIRSTACK: el directorio actual y la pila, del más reciente al fondo, como get_directory_stack
+	static void dirstack_refresh(t_var *var) {
+		int			count = dirs_length() + 1;
+		const char	**values = calloc((size_t)count, sizeof(char *));
+
+		values[0] = "";
+		if (shell.dirs.cwd) values[0] = shell.dirs.cwd;
+		for (int i = 1; i < count; ++i) values[i] = dirs_get(count - 1 - i);
+		variable_array_replace(var, values, count);
+		free(values);
+	}
+
 	void dynamic_refresh(t_var *var) {
-		if (!var || !(var->flags & VAR_DYNAMIC) || !var->data.scalar) return;
+		if (!var || !(var->flags & VAR_DYNAMIC)) return;
+		if (!strcmp(var->key, "DIRSTACK") && (var->flags & VAR_ARRAY)) return (dirstack_refresh(var));
+		if (!var->data.scalar) return;
 		if (var->flags & (VAR_ARRAY | VAR_ASSOCIATIVE)) return;
 
 		char	*value = var->data.scalar;
@@ -172,6 +188,11 @@
 		fixed_block(var);
 	}
 
+	// Después de asignar un elemento de un array dinámico
+	void dynamic_element_assigned(t_var *var, long index, const char *value) {
+		if (!strcmp(var->key, "DIRSTACK")) dirs_assign_element(index, value);
+	}
+
 	// Cuando vuelve a ser dinámica, al deshacer una asignación temporal (SECONDS=1 cmd): su
 	// valor vuelve a un bloque de tamaño fijo, sin contar de nuevo ni sembrar
 	void dynamic_restored(t_var *var) {
@@ -204,6 +225,13 @@
 		dynamic_add(env, "LINENO", VAR_NONE);
 		dynamic_add(env, "BASH_COMMAND", VAR_NONE);
 		dynamic_add(env, "HISTCMD", VAR_INTEGER);
+
+		// DIRSTACK es un array, vacío hasta que se lee, como en bash (set lo muestra así)
+		if (!variable_array_set(env, "DIRSTACK", 0, "", 0, 0) && !variable_array_remove(env, "DIRSTACK", 0)) {
+			t_var *var = variable_get(env, "DIRSTACK", 0);
+			if (var) var->flags |= VAR_DYNAMIC;
+		}
+		shell.error = 0;
 
 		// SHELLOPTS y BASHOPTS del entorno activan sus opciones, como en bash, y siguen exportadas
 		const char *names[2] = {"SHELLOPTS", "BASHOPTS"};

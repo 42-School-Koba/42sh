@@ -465,11 +465,23 @@
 		return (failure);
 	}
 
-	int		print(int fd, const char *str, int mode) {
-		static char		*msg[PRINT_TOTAL_FD];			//	Pointer to the buffer storing content for each file descriptor
-		static size_t	len[1024];						//	Current size of the content stored for each file descriptor
-		static size_t	cap[1024];						//	Total allocated capacity of the buffer for each file descriptor
+	static char		*msg[PRINT_TOTAL_FD];			//	Pointer to the buffer storing content for each file descriptor
+	static size_t	len[PRINT_TOTAL_FD];			//	Current size of the content stored for each file descriptor
+	static size_t	cap[PRINT_TOTAL_FD];			//	Total allocated capacity of the buffer for each file descriptor
 
+	// Lo que hay en el búfer de fd, sin escribirlo: pasa a ser de quien llama y el búfer queda
+	// vacío. NULL si no hay nada. help lo usa para sacar la sintaxis de cada builtin
+	char	*print_take(int fd) {
+		if (fd < 0 || fd >= PRINT_TOTAL_FD) return (NULL);
+
+		char *content = msg[fd];
+		msg[fd] = NULL;
+		len[fd] = 0;
+		cap[fd] = 0;
+		return (content);
+	}
+
+	int		print(int fd, const char *str, int mode) {
 		if (fd < 0 || fd >= PRINT_TOTAL_FD) return (0);
 
 		if (mode == P_RESET_ALL) {

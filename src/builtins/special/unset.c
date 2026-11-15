@@ -15,7 +15,7 @@
 		int bt_unset_help(int format, int no_print) {
 			char *name = "unset";
 			char *syntax = "unset [-f] [-v] [-n] [name ...]";
-			char *description = "Unset values and attributes of shell variables.";
+			char *description = "Unset values and attributes of shell variables and functions.";
 			char *msg =
 			"    For each NAME, remove the corresponding variable.\n\n"
 

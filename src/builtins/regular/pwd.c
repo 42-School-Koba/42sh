@@ -12,7 +12,7 @@
 
 		int bt_pwd_help(int format, int no_print) {
 			char *name = "pwd";
-			char *syntax = "pwd: pwd [-LP]";
+			char *syntax = "pwd [-LP]";
 			char *description = "Print the name of the current working directory.";
 			char *msg =
 				"    opts:\n"

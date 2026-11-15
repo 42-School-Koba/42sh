@@ -27,10 +27,6 @@
 			// FUNCNAME, BASH_SOURCE y BASH_LINENO salen de la pila de llamadas: sin índice, el 0
 			if (function_stack_count(key) > 0) return (function_stack_get(key, 0));
 
-			if (!strcmp(key, "DIRSTACK")) {
-				return (shell.dirs.cwd);
-			}
-
 			return (NULL);
 		}
 
@@ -521,6 +517,38 @@
 
 	#pragma endregion
 
+	#pragma region "Replace"
+
+		// Los elementos de un array indexado pasan a ser values, del 0 al count - 1. Si ya lo son, no
+		// se toca nada: una variable dinámica como DIRSTACK se rehace al leerla, y quien tenga el
+		// puntero de un elemento de una lectura anterior no lee memoria liberada
+		void variable_array_replace(t_var *var, const char **values, int count) {
+			if (!var || !(var->flags & VAR_ARRAY)) return;
+
+			int same = (var->data.array && (int)var->count == count);
+			for (int i = 0; same && i < count; ++i) {
+				char key[32];
+				snprintf(key, sizeof(key), "%d", i);
+				const t_var *elem = table_find(var, key);
+				same = (elem && elem->data.scalar && !strcmp(elem->data.scalar, values[i]));
+			}
+			if (same) return;
+
+			if (!var->data.array && table_create(var)) return;
+			table_empty(var);
+			for (int i = 0; i < count; ++i) {
+				t_var *elem = calloc(1, sizeof(t_var));
+				char key[32];
+				snprintf(key, sizeof(key), "%d", i);
+				elem->key = ft_strdup(key);
+				elem->data.scalar = ft_strdup(values[i]);
+				table_insert(var, elem);
+			}
+			var->flags &= ~VAR_UNASSIGNED;
+		}
+
+	#pragma endregion
+
 	#pragma region "Count"
 
 		int variable_array_count(const t_var *var) {
@@ -849,6 +877,7 @@
 					if (!new_value) return (shell.error);
 					free(elem->data.scalar);
 					elem->data.scalar = new_value;
+					if (var->flags & VAR_DYNAMIC) dynamic_element_assigned(var, index, elem->data.scalar);
 					return (0);
 				}
 				
@@ -872,6 +901,7 @@
 				elem->flags = 0;
 				table_insert(var, elem);
 				var->flags &= ~VAR_UNASSIGNED;
+				if (var->flags & VAR_DYNAMIC) dynamic_element_assigned(var, index, elem->data.scalar);
 
 				return (0);
 			}

@@ -9,11 +9,11 @@
 
 	#pragma region "Help"
 
-		static int help() {
+		int bt_getopts_help(int format, int no_print) {
+			char *name = "getopts";
+			char *syntax = "getopts optstring name [arg ...]";
+			char *description = "Parse option arguments.";
 			char *msg =
-				"getopts: getopts optstring name [arg ...]\n"
-				"    Parse option arguments.\n\n"
-
 				"    Getopts is used by shell procedures to parse positional parameters\n"
 				"    as options.\n\n"
 
@@ -50,7 +50,38 @@
 				"      Returns success if an option is found; fails if the end of options is\n"
 				"      encountered or an error occurs.\n";
 
-			print(STDOUT_FILENO, msg, P_RESET_PRINT);
+			if (!no_print) print(STDOUT_FILENO, NULL, P_RESET);
+
+				if (format == HELP_SYNTAX) {
+					print(STDOUT_FILENO, ft_strjoin(name, ": ",   J_FREE_NONE), P_FREE_JOIN);
+					print(STDOUT_FILENO, ft_strjoin(syntax, "\n", J_FREE_NONE), P_FREE_JOIN);
+				}
+
+				if (format == HELP_DESCRIPTION) {
+					print(STDOUT_FILENO, ft_strjoin(name, " - ",       J_FREE_NONE), P_FREE_JOIN);
+					print(STDOUT_FILENO, ft_strjoin(description, "\n", J_FREE_NONE), P_FREE_JOIN);
+				}
+
+				if (format == HELP_NORMAL) {
+					print(STDOUT_FILENO, ft_strjoin(name, ": ",                      J_FREE_NONE), P_FREE_JOIN);
+					print(STDOUT_FILENO, ft_strjoin(syntax, "\n",                    J_FREE_NONE), P_FREE_JOIN);
+					print(STDOUT_FILENO, ft_strjoin_sep("    ", description, "\n\n", J_FREE_NONE), P_FREE_JOIN);
+					print(STDOUT_FILENO, ft_strjoin(msg, "\n",                       J_FREE_NONE), P_FREE_JOIN);
+				}
+
+				if (format == HELP_MANPAGE) {
+					print(STDOUT_FILENO, "NAME\n",                                                 P_JOIN);
+					print(STDOUT_FILENO, ft_strjoin_sep("    ", name, " - ",         J_FREE_NONE), P_FREE_JOIN);
+					print(STDOUT_FILENO, ft_strjoin(description, "\n\n",             J_FREE_NONE), P_FREE_JOIN);
+					print(STDOUT_FILENO, "SYNOPSYS\n",                                             P_JOIN);
+					print(STDOUT_FILENO, ft_strjoin_sep("    ", syntax, "\n\n",      J_FREE_NONE), P_FREE_JOIN);
+					print(STDOUT_FILENO, "DESCRIPTION\n",                                          P_JOIN);
+					print(STDOUT_FILENO, ft_strjoin_sep("    ", description, "\n\n", J_FREE_NONE), P_FREE_JOIN);
+					print(STDOUT_FILENO, ft_strjoin(msg, "\n\n",                     J_FREE_NONE), P_FREE_JOIN);
+					print(STDOUT_FILENO, "SEE ALSO\n    42sh(1)\n\n",                              P_JOIN);
+				}
+
+			if (!no_print) print(STDOUT_FILENO, NULL, P_PRINT);
 
 			return (0);
 		}
@@ -220,7 +251,7 @@
 
 	// Como getopts_builtin y dogetopts de bash
 	int bt_getopts(int argc, char **argv) {
-		if (argc > 1 && !strcmp(argv[1], "--help"))		return (help());
+		if (argc > 1 && !strcmp(argv[1], "--help"))		return (bt_getopts_help(HELP_NORMAL, 0));
 		if (argc > 1 && !strcmp(argv[1], "--version"))	return (version());
 
 		int first = 1;

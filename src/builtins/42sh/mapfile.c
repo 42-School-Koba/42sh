@@ -93,7 +93,7 @@
 
 			int bt_mapfile_help(int format, int no_print) {
 				char *name = "mapfile";
-				char *syntax = "mapfile [-d delim] [-n count] [-O origin] [-s count] [-t] [-u fd] [-C callback] [-c quantum] [array";
+				char *syntax = "mapfile [-d delim] [-n count] [-O origin] [-s count] [-t] [-u fd] [-C callback] [-c quantum] [array]";
 				char *description = "Read lines from the standard input into an indexed array variable.";
 				char *msg =
 					"    Read lines from the standard input into the indexed array variable ARRAY, or\n"

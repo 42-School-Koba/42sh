@@ -21,7 +21,7 @@
 		int bt_eval_help(int format, int no_print) {
 			char *name = "eval";
 			char *syntax = "eval [arg ...]";
-			char *description = " Execute arguments as a shell command.";
+			char *description = "Execute arguments as a shell command.";
 			char *msg =
 				"    Combine ARGs into a single string, use the result as input to the shell,\n"
 				"    and execute the resulting commands.\n\n"

@@ -148,49 +148,41 @@
 
 	#pragma region "Print"
 
-		int builtin_print(int disabled, int special, int sort) {
-			size_t i = 0;
+		// Como list_some_builtins de bash, en orden alfabético: los habilitados como enable NOMBRE y
+		// los deshabilitados como enable -n NOMBRE, que se pueden volver a ejecutar. special: solo
+		// los especiales
+		static int builtin_listed(const t_builtin *builtin, int enabled, int disabled, int special) {
+			if (!builtin->name) return (0);
+			if (special && !builtin->special) return (0);
+			if (builtin->disabled) return (disabled);
+			return (enabled);
+		}
 
-			for (unsigned int index = 0; index < HASH_SIZE; index++) {
-				t_builtin *builtin = shell.builtin[index];
-				while (builtin) {
-					if (builtin->name && (builtin->disabled == disabled || disabled == 2) && (!special || builtin->special == special)) i++;
-					builtin = builtin->next;
-				}
+		void builtin_print(int enabled, int disabled, int special) {
+			size_t count = 0;
+
+			for (unsigned int index = 0; index < HASH_SIZE; index++)
+				for (t_builtin *builtin = shell.builtin[index]; builtin; builtin = builtin->next)
+					count += builtin_listed(builtin, enabled, disabled, special);
+			if (!count) return;
+
+			char	**names = malloc((count + 1) * sizeof(char *));
+			size_t	i = 0;
+			for (unsigned int index = 0; index < HASH_SIZE; index++)
+				for (t_builtin *builtin = shell.builtin[index]; builtin; builtin = builtin->next)
+					if (builtin_listed(builtin, enabled, disabled, special)) names[i++] = builtin->name;
+			names[i] = NULL;
+			array_nsort(names, SORT_NORMAL, 0);
+
+			print(STDOUT_FILENO, NULL, P_RESET);
+			for (i = 0; names[i]; ++i) {
+				if (builtin_find(names[i])->disabled)	print(STDOUT_FILENO, "enable -n ", P_JOIN);
+				else									print(STDOUT_FILENO, "enable ", P_JOIN);
+				print(STDOUT_FILENO, names[i], P_JOIN);
+				print(STDOUT_FILENO, "\n", P_JOIN);
 			}
-
-			if (i == 0) return (1);
-			char **array = malloc((i + 1) * sizeof(char *));
-
-			i = 0;
-			for (unsigned int index = 0; index < HASH_SIZE; index++) {
-				t_builtin *builtin = shell.builtin[index];
-				while (builtin) {
-				
-					if (builtin->name && (builtin->disabled == disabled || disabled == 2) && (!special || builtin->special == special)) {
-						if ( builtin->disabled && (disabled == 1 || disabled == 2))
-							array[i] = ft_strjoin("disable ", builtin->name, J_FREE_NONE);
-						if (!builtin->disabled && (disabled == 0 || disabled == 2))
-							array[i] = ft_strjoin("enable  ", builtin->name, J_FREE_NONE);
-						i++;
-					}
-					builtin = builtin->next;
-				}
-			} array[i] = NULL;
-
-			if (sort) array_nsort(array, sort, 8);
-
-			if (array && array[0]) {
-				print(STDOUT_FILENO, NULL, P_RESET);
-				for (size_t i = 0; array[i]; ++i) {
-					print(STDOUT_FILENO, array[i], P_JOIN);
-					print(STDOUT_FILENO, "\n", P_JOIN);
-				}
-				print(STDOUT_FILENO, NULL, P_PRINT);
-			}
-			if (array) array_free(array);
-
-			return (0);
+			print(STDOUT_FILENO, NULL, P_PRINT);
+			free(names);
 		}
 
 	#pragma endregion
@@ -307,7 +299,7 @@
 		builtin_add("false",		0,	0,	&bt_false,		&bt_false_help);
 		builtin_add("fc",			0,	0,	&bt_fc,			&bt_fc_help);
 		builtin_add("fg",			0,	0,	&bt_fg,			&bt_fg_help);
-		builtin_add("getopts",		0,	0,	&bt_getopts,	&bt_builtin_help);
+		builtin_add("getopts",		0,	0,	&bt_getopts,	&bt_getopts_help);
 		builtin_add("hash",			0,	0,	&bt_hash,		&bt_hash_help);
 		builtin_add("jobs",			0,	0,	&bt_jobs,		&bt_jobs_help);
 		builtin_add("kill",			0,	0,	&bt_kill,		&bt_kill_help);

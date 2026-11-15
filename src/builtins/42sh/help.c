@@ -3,6 +3,8 @@
 	#include "internal/shell.h"
 	#include "utils/utils.h"
 	#include "utils/getopt.h"
+	#include "parser/lexer.h"
+	#include "expansion/pattern.h"
 
 #pragma endregion
 
@@ -91,6 +93,162 @@
 
 #pragma region "Help"
 
+	#pragma region "List"
+
+		static int compare_builtins(const void *a, const void *b) {
+			return (strcmp((*(t_builtin *const *)a)->name, (*(t_builtin *const *)b)->name));
+		}
+
+		// Todos los builtins, ordenados por nombre como la tabla de bash. count recibe cuántos
+		static t_builtin **builtins_sorted(int *count) {
+			*count = 0;
+			for (unsigned int index = 0; index < HASH_SIZE; index++)
+				for (t_builtin *builtin = shell.builtin[index]; builtin; builtin = builtin->next)
+					if (builtin->name) (*count)++;
+
+			t_builtin	**list = calloc((size_t)*count + 1, sizeof(t_builtin *));
+			int			i = 0;
+			for (unsigned int index = 0; index < HASH_SIZE; index++)
+				for (t_builtin *builtin = shell.builtin[index]; builtin; builtin = builtin->next)
+					if (builtin->name) list[i++] = builtin;
+			qsort(list, (size_t)*count, sizeof(t_builtin *), compare_builtins);
+			return (list);
+		}
+
+		// La sintaxis de un builtin, la que escribe help -s sin el nombre delante
+		static char *builtin_syntax(t_builtin *builtin) {
+			print(STDOUT_FILENO, NULL, P_RESET);
+			builtin->help(HELP_SYNTAX, 1);
+
+			char	*line = print_take(STDOUT_FILENO);
+			if (!line) return (ft_strdup(""));
+			size_t	skip = strlen(builtin->name) + 2;
+			if (strncmp(line, builtin->name, skip - 2) || strncmp(line + skip - 2, ": ", 2)) skip = 0;
+			char	*syntax = ft_strdup(line + skip);
+			free(line);
+			size_t	len = strlen(syntax);
+			if (len && syntax[len - 1] == '\n') syntax[len - 1] = '\0';
+			return (syntax);
+		}
+
+		// Una columna, como dispcolumn de bash: un asterisco si está deshabilitado y la sintaxis
+		// cortada con > a la anchura
+		static void append_column(t_text *out, t_builtin *builtin, int width) {
+			char	*syntax = builtin_syntax(builtin);
+			size_t	room = (size_t)width;
+			size_t	len = strlen(syntax);
+
+			text_append_char(out, ' ');
+			if (builtin->disabled) out->value[out->len - 1] = '*';
+			// Como el strncpy de bash: con len de room - 3 o más, también sale el >
+			if (len + 3 >= room) {
+				text_append(out, syntax, room - 3);
+				text_append_char(out, '>');
+			} else text_append(out, syntax, len);
+			free(syntax);
+		}
+
+		// help sin argumentos, como show_builtin_command_help de bash: dos columnas con la mitad
+		// de COLUMNS cada una
+		static int show_list(void) {
+			t_text out = {0};
+			const char *header =
+				PROYECTNAME ", version " VERSION "\n"
+				"These shell commands are defined internally.  Type `help' to see this list.\n"
+				"Type `help name' to find out more about the function `name'.\n"
+				"Use `man -k' or `info' to find out more about commands not in this list.\n"
+				"\n"
+				"A star (*) next to a name means that the command is disabled.\n"
+				"\n";
+			text_append(&out, header, strlen(header));
+
+			long		columns = 80;
+			const char	*value = variable_scalar_get(shell.env, "COLUMNS");
+			if (value && *value && ft_isdigit_s(value) && atol(value) > 0) columns = atol(value);
+			int width = (int)(columns / 2);
+			if (width > 128) width = 128;
+			if (width <= 3) width = 40;
+
+			int			count = 0;
+			t_builtin	**list = builtins_sorted(&count);
+			int			height = (count + 1) / 2;
+			for (int i = 0; i < height; ++i) {
+				size_t line_start = out.len;
+				append_column(&out, list[i], width);
+				if ((i << 1) >= count || i + height >= count) {
+					text_append_char(&out, '\n');
+					continue;
+				}
+				while ((int)(out.len - line_start) < width) text_append_char(&out, ' ');
+				append_column(&out, list[i + height], width - 1);
+				text_append_char(&out, '\n');
+			}
+			free(list);
+
+			print(STDOUT_FILENO, out.value, P_RESET_PRINT);
+			text_free(&out);
+			return (builtin_write_check("help", 0));
+		}
+
+	#pragma endregion
+
+	#pragma region "Topics"
+
+		static void show_topic(t_builtin *builtin, int description, int manpage, int syntax) {
+			if (description)	builtin->help(HELP_DESCRIPTION, 1);
+			else if (manpage)	builtin->help(HELP_MANPAGE, 1);
+			else if (syntax)	builtin->help(HELP_SYNTAX, 1);
+			else				builtin->help(HELP_NORMAL, 1);
+		}
+
+		// Como help_builtin de bash: cada palabra es un nombre o un patrón, y si no coincide con
+		// ninguno, el principio de un nombre (help ec es echo)
+		static int show_topics(char **words, int count, int description, int manpage, int syntax) {
+			int			builtins = 0;
+			t_builtin	**list = builtins_sorted(&builtins);
+			int			found = 0;
+			int			flags = PATTERN_DEFAULT;
+			if (shell.options.extglob) flags = PATTERN_EXTGLOB;
+
+			print(STDOUT_FILENO, NULL, P_RESET);
+			// La cabecera sale también con @(...), aunque sin extglob no sea un patrón, como bash
+			if (pattern_has_magic(words[0], 1)) {
+				if (count > 1)	print(STDOUT_FILENO, "Shell commands matching keywords `", P_JOIN);
+				else			print(STDOUT_FILENO, "Shell commands matching keyword `", P_JOIN);
+				for (int i = 0; i < count; ++i) {
+					if (i) print(STDOUT_FILENO, ", ", P_JOIN);
+					print(STDOUT_FILENO, words[i], P_JOIN);
+				}
+				print(STDOUT_FILENO, "'\n\n", P_JOIN);
+			}
+
+			for (int i = 0; i < count; ++i) {
+				size_t len = strlen(words[i]);
+				for (int pass = 1, this_found = 0; pass < 3 && !this_found; ++pass) {
+					for (int j = 0; j < builtins; ++j) {
+						const char *name = list[j]->name;
+						int matches = !strncmp(words[i], name, len);
+						if (pass == 1) matches = (!strcmp(words[i], name) || pattern_match(words[i], name, flags));
+						if (!matches) continue;
+						this_found = 1;
+						found++;
+						show_topic(list[j], description, manpage, syntax);
+					}
+				}
+			}
+			free(list);
+			print(STDOUT_FILENO, NULL, P_PRINT);
+
+			if (!found) {
+				const char *last = words[count - 1];
+				error_print("help: no help topics match `%s'.  Try `help help' or `man -k %s' or `info %s'.", last, last, last);
+				return (1);
+			}
+			return (builtin_write_check("help", 0));
+		}
+
+	#pragma endregion
+
 	int bt_help(int argc, char **argv) {
 		t_long_option long_opts[] = {
 			{"help",	NO_ARGUMENT, 0},
@@ -104,41 +262,10 @@
 		if (find_long_option(result, "help"))		return (free_options(result), bt_help_help(HELP_NORMAL, 0));
 		if (find_long_option(result, "version"))	return (free_options(result), version());
 
-
-		int ret = 0;
-
-		if (!result->argc) {
-			print(STDOUT_FILENO, "main\n", P_RESET_PRINT);
-		}
-
-		if (result->argv) {
-			int add_newline = 0;
-			print(STDOUT_FILENO, NULL, P_RESET);
-			print(STDERR_FILENO, NULL, P_RESET);
-			for (int i = 0; i < result->argc; ++i) {
-				t_builtin *builtin = builtin_find(result->argv[i]);
-				if (builtin) {
-					if		(has_option(result, 'd', 0))	builtin->help(HELP_DESCRIPTION, 1);
-					else if	(has_option(result, 'm', 0)) {
-						if (add_newline) print(STDOUT_FILENO, "\n", P_JOIN);
-						builtin->help(HELP_MANPAGE, 1);
-					} else if	(has_option(result, 's', 0))	builtin->help(HELP_SYNTAX, 1);
-					else {
-						if (add_newline) print(STDOUT_FILENO, "\n", P_JOIN);
-						builtin->help(HELP_NORMAL, 1);
-					}
-					add_newline = 1;
-				} else {
-					print(STDERR_FILENO, error_prefix(),                                                                            P_JOIN);
-					print(STDERR_FILENO, ft_strjoin_sep(": help: no help topics match `", result->argv[i], "'.",  J_FREE_NONE), P_FREE_JOIN);
-					print(STDERR_FILENO, ft_strjoin_sep("  Try `help help' or `man -k ", result->argv[i], "'.\n", J_FREE_NONE), P_FREE_JOIN);
-				}
-			}
-			print(STDOUT_FILENO, NULL, P_PRINT);
-			print(STDERR_FILENO, NULL, P_PRINT);
-		}
-
-		return (free_options(result), builtin_write_check("help", ret));
+		int status = 0;
+		if (!result->argc)	status = show_list();
+		else				status = show_topics(result->argv, result->argc, has_option(result, 'd', 0), has_option(result, 'm', 0), has_option(result, 's', 0));
+		return (free_options(result), status);
 	}
 
 #pragma endregion

@@ -1,6 +1,3 @@
-// ulimit -xvalue1 -v -cd value2	(funciona, -x usa value1 y -vcd usan value2)
-// ulimit -x value1 -v value2		(no funciona, -x usa value1, -v y value2 se ignoran)
-
 #pragma region "Includes"
 
 	#include "internal/shell.h"
@@ -9,36 +6,54 @@
 	#include "internal/sandbox.h"
 
 	#include <sys/resource.h>
+	#include <limits.h>
 
 #pragma endregion
 
 #pragma region "Variables"
 
-	static struct {
+	#define LIMIT_SOFT		1
+	#define LIMIT_HARD		2
+	#define POSIX_BLOCKS	-2						// 1024 bytes, o 512 en modo POSIX, como POSIXBLK de bash
+	#define PIPE_SIZE		-1						// -p: no es un límite, es PIPE_BUF
+
+	#define ULIMIT_USAGE	"ulimit [-SHabcdefiklmnpqrstuvxPRT] [limit]"
+
+	// Los de bash en Linux, en su orden: el de ulimit -a
+	typedef struct s_limit {
+		char		option;
 		int			resource;
-		const char	*name;
-		const char	*unit;
-		char		opt;
-		int			divisor;
-	} limits[] = {
-		{	RLIMIT_RTTIME,		"real-time non-blocking time",	"us",		'R',	1		},
-		{	RLIMIT_CORE,		"core file size",				"blocks",	'c',	512		},
-		{	RLIMIT_DATA,		"data seg size",				"KB",		'd',	1024	},
-		{	RLIMIT_NICE,		"scheduling priority",			"",			'e',	1		},
-		{	RLIMIT_FSIZE,		"file size",					"blocks",	'f',	512		},
-		{	RLIMIT_SIGPENDING,	"pending signals",				"",			'i',	1		},
-		{	RLIMIT_MEMLOCK,		"max locked memory",			"KB",		'l',	1024	},
-		{	RLIMIT_RSS,			"max memory size",				"KB",		'm',	1024	},
-		{	RLIMIT_NOFILE,		"open files",					"",			'n',	1		},
-		{	RLIMIT_MSGQUEUE,	"POSIX message queues",			"bytes",	'q',	1		},
-		{	RLIMIT_RTPRIO,		"real-time priority",			"",			'r',	1		},
-		{	RLIMIT_STACK,		"stack size",					"KB",		's',	1024	},
-		{	RLIMIT_CPU,			"cpu time",						"seconds",	't',	1		},
-		{	RLIMIT_NPROC,		"max user processes",			"",			'u',	1		},
-		{	RLIMIT_AS,			"virtual memory",				"KB",		'v',	1024	},
-		{	RLIMIT_LOCKS,		"file locks",					"",			'x',	1		},
-		{	-1, NULL, NULL, 0, 0}
+		int			factor;
+		const char	*description;
+		const char	*units;
+	} t_limit;
+
+	static const t_limit g_limits[] = {
+		{	'R',	RLIMIT_RTTIME,		1,				"real-time non-blocking time",	"microseconds"	},
+		{	'c',	RLIMIT_CORE,		POSIX_BLOCKS,	"core file size",				"blocks"		},
+		{	'd',	RLIMIT_DATA,		1024,			"data seg size",				"kbytes"		},
+		{	'e',	RLIMIT_NICE,		1,				"scheduling priority",			NULL			},
+		{	'f',	RLIMIT_FSIZE,		POSIX_BLOCKS,	"file size",					"blocks"		},
+		{	'i',	RLIMIT_SIGPENDING,	1,				"pending signals",				NULL			},
+		{	'l',	RLIMIT_MEMLOCK,		1024,			"max locked memory",			"kbytes"		},
+		{	'm',	RLIMIT_RSS,			1024,			"max memory size",				"kbytes"		},
+		{	'n',	RLIMIT_NOFILE,		1,				"open files",					NULL			},
+		{	'p',	PIPE_SIZE,			512,			"pipe size",					"512 bytes"		},
+		{	'q',	RLIMIT_MSGQUEUE,	1,				"POSIX message queues",			"bytes"			},
+		{	'r',	RLIMIT_RTPRIO,		1,				"real-time priority",			NULL			},
+		{	's',	RLIMIT_STACK,		1024,			"stack size",					"kbytes"		},
+		{	't',	RLIMIT_CPU,			1,				"cpu time",						"seconds"		},
+		{	'u',	RLIMIT_NPROC,		1,				"max user processes",			NULL			},
+		{	'v',	RLIMIT_AS,			1024,			"virtual memory",				"kbytes"		},
+		{	'x',	RLIMIT_LOCKS,		1,				"file locks",					NULL			},
+		{	0,		0,					0,				NULL,							NULL			}
 	};
+
+	// Una opción de recurso con su valor, o NULL para mostrarlo
+	typedef struct s_command {
+		const t_limit	*limit;
+		const char		*value;
+	} t_command;
 
 #pragma endregion
 
@@ -48,7 +63,7 @@
 
 		int bt_ulimit_help(int format, int no_print) {
 			char *name = "ulimit";
-			char *syntax = "ulimit [-SHabcdefiklmnpqrstuvxPRT] [limit]";
+			char *syntax = ULIMIT_USAGE;
 			char *description = "Modify shell resource limits.";
 			char *msg =
 				"    Provides control over the resources available to the shell and processes\n"
@@ -66,6 +81,7 @@
 				"      -l    the maximum size a process may lock into memory\n"
 				"      -m    the maximum resident set size\n"
 				"      -n    the maximum number of open file descriptors\n"
+				"      -p    the pipe buffer size\n"
 				"      -q    the maximum number of bytes in POSIX message queues\n"
 				"      -r    the maximum real-time scheduling priority\n"
 				"      -s    the maximum stack size\n"
@@ -150,209 +166,235 @@
 
 #pragma region "Limits"
 
-	#pragma region "Show Limits"
+	#pragma region "Find"
 
-		static int show_limits(int hard, int resource) {
-			if (resource != -1) {
-				struct rlimit rlim;
-				if (getrlimit(resource, &rlim) == -1) return (1);
+		static const t_limit *limit_find(char option) {
+			for (int i = 0; g_limits[i].option; ++i)
+				if (g_limits[i].option == option) return (&g_limits[i]);
+			return (NULL);
+		}
 
-				rlim_t value = hard ? rlim.rlim_max : rlim.rlim_cur;
+		static rlim_t limit_factor(const t_limit *limit) {
+			if (limit->factor != POSIX_BLOCKS) return ((rlim_t)limit->factor);
+			if (shell.options.posix) return (512);
+			return (1024);
+		}
 
-				int i = 0;
-				for (; limits[i].resource != -1; ++i) {
-					if (limits[i].resource == resource) break;
-				}
+	#pragma endregion
 
-				char header[64];
-				snprintf(header, sizeof(header), "(%-c) %-35s ", limits[i].opt, limits[i].name);
-				print(STDOUT_FILENO, header, P_JOIN);
+	#pragma region "Get"
 
-				if (value == RLIM_INFINITY) {
-					print(STDOUT_FILENO, "unlimited\n", P_JOIN);
-				} else {
-					char buf[64];
-					long scaled_value = (long)(value / limits[i].divisor);
-					
-					if (*limits[i].unit)	snprintf(buf, sizeof(buf), "%ld %s\n", scaled_value, limits[i].unit);
-					else					snprintf(buf, sizeof(buf), "%ld\n", scaled_value);
-					
-					print(STDOUT_FILENO, buf, P_JOIN);
-				}
-
+		// -1 con errno si no se puede leer. La de -p es PIPE_BUF, como pipesize de bash
+		static int limit_get(const t_limit *limit, rlim_t *soft, rlim_t *hard) {
+			if (limit->resource == PIPE_SIZE) {
+				*soft = PIPE_BUF;
+				*hard = PIPE_BUF;
 				return (0);
 			}
 
-			print(STDOUT_FILENO, NULL, P_RESET);
-
-			int ret = 0;
-
-			for (int i = 0; limits[i].resource != -1; ++i) {
-				struct rlimit rlim;
-				if (getrlimit(limits[i].resource, &rlim) == -1) {
-					ret = 1;
-					continue;
-				}
-
-				rlim_t value = hard ? rlim.rlim_max : rlim.rlim_cur;
-
-				char header[64];
-				snprintf(header, sizeof(header), "(%-c) %-35s ", limits[i].opt, limits[i].name);
-				print(STDOUT_FILENO, header, P_JOIN);
-
-				if (value == RLIM_INFINITY) {
-					print(STDOUT_FILENO, "unlimited\n", P_JOIN);
-				} else {
-					char buf[64];
-					long scaled_value = (long)(value / limits[i].divisor);
-					
-					if (*limits[i].unit)	snprintf(buf, sizeof(buf), "%ld %s\n", scaled_value, limits[i].unit);
-					else					snprintf(buf, sizeof(buf), "%ld\n", scaled_value);
-
-					print(STDOUT_FILENO, buf, P_JOIN);
-				}
-			}
-
-			print(STDOUT_FILENO, NULL, P_PRINT);
-
-			return (ret);
+			struct rlimit rlim;
+			if (getrlimit(limit->resource, &rlim) < 0) return (-1);
+			*soft = rlim.rlim_cur;
+			*hard = rlim.rlim_max;
+			return (0);
 		}
 
 	#pragma endregion
 
-	#pragma region "Parse Limit"
+	#pragma region "Print"
 
-		static int get_divisor(int resource) {
-			for (int i = 0; limits[i].resource != -1; i++) {
-				if (limits[i].resource == resource)
-					return limits[i].divisor;
+		// Como printone de bash: con varias, cada una con su descripción y sus unidades
+		static void limit_print(const t_limit *limit, rlim_t value, int described) {
+			if (described) {
+				char units[64];
+				if (limit->units)	snprintf(units, sizeof(units), "(%s, -%c) ", limit->units, limit->option);
+				else				snprintf(units, sizeof(units), "(-%c) ", limit->option);
+				printf("%-20s %20s", limit->description, units);
 			}
-			return 1;
+			if (value == RLIM_INFINITY)	printf("unlimited\n");
+			else						printf("%llu\n", (unsigned long long)(value / limit_factor(limit)));
 		}
 
-		static rlim_t parse_limit(const char *value, int resource, int *ret) {
-			if (!strcmp(value, "unlimited"))				return (RLIM_INFINITY);
-			if (!strcmp(value, "hard"))			{ *ret = 2; return (0); }
-			if (!strcmp(value, "soft"))			{ *ret = 3; return (0); }
-
-			char *endptr;
-			shell.error = 0;
-			unsigned long val = strtoul(value, &endptr, 10);
-
-			if (shell.error == ERANGE || val == ULONG_MAX)	{ *ret = 1; return (0); };
-			if (endptr == value || *endptr != '\0')			{ *ret = 1; return (0); };
-
-			return ((rlim_t)(val * get_divisor(resource)));
+		// ulimit -a. Los argumentos que sobran no cuentan, como en bash
+		static int limits_print_all(int mode) {
+			for (int i = 0; g_limits[i].option; ++i) {
+				rlim_t soft = 0, hard = 0;
+				if (!limit_get(&g_limits[i], &soft, &hard))	limit_print(&g_limits[i], (mode & LIMIT_SOFT) ? soft : hard, 1);
+				else if (errno != EINVAL)					error_print("ulimit: %s: cannot get limit: %s", g_limits[i].description, strerror(errno));
+			}
+			return (builtin_write_check("ulimit", 0));
 		}
 
 	#pragma endregion
 
-#pragma endregion
+	#pragma region "Parse"
 
-#pragma region "Process Resource"
-
-	static int process_resource(const char *limit_str, const char *option_str, int hard, int resource) {
-		const char *value = (option_str) ? option_str : limit_str;
-
-		struct rlimit rlim;
-		if (getrlimit(resource, &rlim) == -1) {
-			print(STDERR_FILENO, ft_strjoin(error_prefix(), ": ulimit: ",                               J_FREE_NONE), P_FREE_RESET);
-			print(STDERR_FILENO, ft_strjoin_sep(": cannot retrieve limit: ", strerror(errno), "\n", J_FREE_NONE), P_FREE_PRINT);
+		// Como all_digits de bash: también la cadena vacía, que vale 0
+		static int all_digits(const char *text) {
+			for (; *text; ++text)
+				if (!isdigit((unsigned char)*text)) return (0);
 			return (1);
 		}
 
-		if (value) {
-			int ret = 0;
-			rlim_t new_limit = parse_limit(value, resource, &ret);
-			if		(ret == 3)	new_limit = rlim.rlim_cur;
-			else if (ret == 2)	new_limit = rlim.rlim_max;
-			else if (ret == 1) {
-				print(STDERR_FILENO, ft_strjoin(error_prefix(), ": ulimit: ",    J_FREE_NONE), P_FREE_RESET);
-				print(STDERR_FILENO, ft_strjoin(value, ": invalid number\n", J_FREE_NONE), P_FREE_PRINT);
-				return (1);
-			}
+		static void invalid_number(const char *text) {
+			const char *message = "invalid number";
 
-			if (hard)	rlim.rlim_max = new_limit;
-			else		rlim.rlim_cur = new_limit;
-			sandbox_rlimit(resource, &rlim);
-
-			if (!sandbox_rlimit_allowed(resource) || setrlimit(resource, &rlim) == -1) {
-				print(STDERR_FILENO, ft_strjoin(error_prefix(), ": ulimit: ", J_FREE_NONE), P_FREE_JOIN);
-
-				for (int i = 0; limits[i].resource != -1; i++) {
-					if (limits[i].resource == resource) {
-						print(STDERR_FILENO, limits[i].name, P_JOIN);
-						break;
-					}
-				}
-
-				print(STDERR_FILENO, ": cannot modify limit: ", P_JOIN);
-
-				if (shell.error == EINVAL && (resource == RLIMIT_RTPRIO || resource == RLIMIT_NICE || resource == RLIMIT_MEMLOCK)) {
-					print(STDERR_FILENO, "Operation not permitted\n", P_JOIN);
-				} else {
-					print(STDERR_FILENO, ft_strjoin(strerror(errno), "\n", J_FREE_NONE), P_FREE_JOIN);
-				}
-
-				return (1);
-			}
-		} else {
-			return (show_limits(hard, resource));
+			if (text[0] == '0' && isdigit((unsigned char)text[1]))	message = "invalid octal number";
+			else if (text[0] == '0' && text[1] == 'x')				message = "invalid hex number";
+			error_print("ulimit: %s: %s", text, message);
 		}
 
-		return (0);
-	}
+		// El valor nuevo, en las unidades del recurso. Sin comprobar el desbordamiento de las
+		// cifras, como string_to_rlimtype; sí el de multiplicar por las unidades. -1 si no vale
+		static int limit_parse(const t_limit *limit, const char *text, rlim_t soft, rlim_t hard, rlim_t *value) {
+			if (!strcmp(text, "hard"))		return (*value = hard, 0);
+			if (!strcmp(text, "soft"))		return (*value = soft, 0);
+			if (!strcmp(text, "unlimited"))	return (*value = RLIM_INFINITY, 0);
+			if (!all_digits(text)) {
+				invalid_number(text);
+				return (-1);
+			}
+
+			rlim_t number = 0;
+			for (const char *digit = text; *digit; ++digit) number = number * 10 + (rlim_t)(*digit - '0');
+
+			rlim_t factor = limit_factor(limit);
+			*value = number * factor;
+			if (*value / factor != number) {
+				error_print("ulimit: %s: limit out of range", text);
+				return (-1);
+			}
+			return (0);
+		}
+
+	#pragma endregion
+
+	#pragma region "Set"
+
+		// Como set_limit de bash: sin ser root, unlimited sin -H sube el blando hasta el duro
+		static int limit_set(const t_limit *limit, rlim_t value, int mode) {
+			if (limit->resource == PIPE_SIZE) return (errno = EINVAL, -1);
+
+			struct rlimit rlim;
+			if (getrlimit(limit->resource, &rlim) < 0) return (-1);
+			if (geteuid() != 0 && value == RLIM_INFINITY && !(mode & LIMIT_HARD) && rlim.rlim_cur <= rlim.rlim_max)
+				value = rlim.rlim_max;
+			if (mode & LIMIT_SOFT) rlim.rlim_cur = value;
+			if (mode & LIMIT_HARD) rlim.rlim_max = value;
+
+			sandbox_rlimit(limit->resource, &rlim);
+			if (!sandbox_rlimit_allowed(limit->resource)) return (-1);
+			return (setrlimit(limit->resource, &rlim));
+		}
+
+	#pragma endregion
+
+	#pragma region "Command"
+
+		// Muestra o cambia un recurso, como ulimit_internal de bash. Sin -S ni -H, se muestra el
+		// blando y se cambian los dos
+		static int limit_command(const t_command *command, int mode, int described) {
+			const t_limit *limit = command->limit;
+
+			if (!mode && command->value)	mode = LIMIT_SOFT | LIMIT_HARD;
+			if (!mode)						mode = LIMIT_SOFT;
+
+			rlim_t soft = 0, hard = 0;
+			if (limit_get(limit, &soft, &hard) < 0) {
+				error_print("ulimit: %s: cannot get limit: %s", limit->description, strerror(errno));
+				return (1);
+			}
+			if (!command->value) {
+				limit_print(limit, (mode & LIMIT_SOFT) ? soft : hard, described);
+				return (0);
+			}
+
+			rlim_t value = 0;
+			if (limit_parse(limit, command->value, soft, hard, &value)) return (1);
+			if (limit_set(limit, value, mode) < 0) {
+				error_print("ulimit: %s: cannot modify limit: %s", limit->description, strerror(errno));
+				return (1);
+			}
+			return (0);
+		}
+
+	#pragma endregion
 
 #pragma endregion
 
 #pragma region "Ulimit"
 
+	#pragma region "Options"
+
+		// Una opción no válida: el error y el uso de bash, y 2
+		static int invalid_option(char option) {
+			error_print("ulimit: -%c: invalid option", option);
+			dprintf(STDERR_FILENO, "ulimit: usage: %s\n", ULIMIT_USAGE);
+			return (2);
+		}
+
+		// Como internal_getopt con las opciones de recurso seguidas de ;: el valor puede ir pegado
+		// (-n100) o en la palabra siguiente si no parece otra opción, y si no falta. -a, -S y -H
+		// son modificadores. Devuelve el índice del primer operando, o -1 con *status si acaba
+		static int parse_arguments(char **argv, t_command *commands, int *count, int *mode, int *all, int *status) {
+			int i = 1;
+
+			while (argv[i] && argv[i][0] == '-' && argv[i][1]) {
+				const char *word = argv[i];
+				if (!strcmp(word, "--"))		return (i + 1);
+				if (!strcmp(word, "--help"))	return (*status = bt_ulimit_help(HELP_NORMAL, 0), -1);
+				if (!strcmp(word, "--version"))	return (*status = version(), -1);
+
+				i++;
+				for (int sp = 1; word[sp]; ++sp) {
+					char option = word[sp];
+					if (option == 'a') { *all = 1; continue; }
+					if (option == 'S') { *mode |= LIMIT_SOFT; continue; }
+					if (option == 'H') { *mode |= LIMIT_HARD; continue; }
+
+					const t_limit *limit = limit_find(option);
+					if (!limit) return (*status = invalid_option(option), -1);
+
+					const char *value = NULL;
+					if (word[sp + 1])											value = word + sp + 1;
+					else if (argv[i] && (argv[i][0] != '-' || !argv[i][1]))	value = argv[i++];
+					commands[*count].limit = limit;
+					commands[(*count)++].value = value;
+					break;
+				}
+			}
+			return (i);
+		}
+
+	#pragma endregion
+
 	int bt_ulimit(int argc, char **argv) {
-		t_long_option long_opts[] = {
-			{"help",	NO_ARGUMENT, 0},
-			{"version",	NO_ARGUMENT, 0},
-			{NULL, 0, 0}
-		};
+		t_command	*commands = calloc((size_t)argc + 1, sizeof(t_command));
+		int			count = 0, mode = 0, all = 0, status = 0;
 
-		t_parse_result *result = parse_options(argc, argv, "SHac.d.e.f.i.l.m.n.q.r.s.t.u.v.x.R.", NULL, long_opts, "ulimit [-SHabcdefiklmnpqrstuvxPRT] [limit]", IGNORE_OFF);
-		if (!result) return (free_options(result), (shell.error == E_OPT_MAX || shell.error == E_OPT_INVALID || shell.error == E_OPT_NO_ARGUMENT) ? 2 : 1);
+		int first = parse_arguments(argv, commands, &count, &mode, &all, &status);
+		if (first < 0) return (free(commands), status);
+		if (all) {
+			if (!mode) mode = LIMIT_SOFT;
+			return (free(commands), limits_print_all(mode));
+		}
 
-		if (find_long_option(result, "help"))		return (free_options(result), bt_ulimit_help(HELP_NORMAL, 0));
-		if (find_long_option(result, "version"))	return (free_options(result), version());
+		// ulimit algo es ulimit -f algo. Y como pide POSIX, si la última opción no tiene valor
+		// y queda un operando, es su valor
+		if (!count) {
+			commands[count].limit = limit_find('f');
+			if (argv[first]) commands[count].value = argv[first++];
+			count++;
+		}
+		if (argv[first] && !commands[count - 1].value) commands[count - 1].value = argv[first];
 
+		for (int i = 0; i < count && !status; ++i) status = limit_command(&commands[i], mode, count > 1);
 
-		int			ret = 0, hard = 0;
-		const char	*limit_str = (result->argc) ? result->argv[0] : NULL;
-
-		if (has_option(result,'H', 0)) hard = 1;
-		if (has_option(result,'S', 0)) hard = 0;
-		if (has_option(result,'a', 0)) return (free_options(result), builtin_write_check("ulimit", show_limits(hard, -1)));
-
-		print(STDOUT_FILENO, NULL, P_RESET);
-		print(STDERR_FILENO, NULL, P_RESET);
-
-		if (!result->options       && process_resource(limit_str, NULL, hard, RLIMIT_FSIZE))									ret = 1;	// file size
-		if (has_option(result,'c', 0) && process_resource(limit_str, get_option_value(result, 'c', 0), hard, RLIMIT_CORE))			ret = 1;	// core file size
-		if (has_option(result,'d', 0) && process_resource(limit_str, get_option_value(result, 'd', 0), hard, RLIMIT_DATA))			ret = 1;	// data segment
-		if (has_option(result,'e', 0) && process_resource(limit_str, get_option_value(result, 'e', 0), hard, RLIMIT_NICE))			ret = 1;	// scheduling priority
-		if (has_option(result,'f', 0) && process_resource(limit_str, get_option_value(result, 'f', 0), hard, RLIMIT_FSIZE))			ret = 1;	// file size
-		if (has_option(result,'i', 0) && process_resource(limit_str, get_option_value(result, 'i', 0), hard, RLIMIT_SIGPENDING))	ret = 1;	// pending signals
-		if (has_option(result,'l', 0) && process_resource(limit_str, get_option_value(result, 'l', 0), hard, RLIMIT_MEMLOCK))		ret = 1;	// locked memory
-		if (has_option(result,'m', 0) && process_resource(limit_str, get_option_value(result, 'm', 0), hard, RLIMIT_RSS))			ret = 1;	// resident set size
-		if (has_option(result,'n', 0) && process_resource(limit_str, get_option_value(result, 'n', 0), hard, RLIMIT_NOFILE))		ret = 1;	// file descriptors
-		if (has_option(result,'q', 0) && process_resource(limit_str, get_option_value(result, 'q', 0), hard, RLIMIT_MSGQUEUE))		ret = 1;	// POSIX message queues
-		if (has_option(result,'r', 0) && process_resource(limit_str, get_option_value(result, 'r', 0), hard, RLIMIT_RTPRIO))		ret = 1;	// real-time priority
-		if (has_option(result,'s', 0) && process_resource(limit_str, get_option_value(result, 's', 0), hard, RLIMIT_STACK))			ret = 1;	// stack size
-		if (has_option(result,'t', 0) && process_resource(limit_str, get_option_value(result, 't', 0), hard, RLIMIT_CPU))			ret = 1;	// CPU time
-		if (has_option(result,'u', 0) && process_resource(limit_str, get_option_value(result, 'u', 0), hard, RLIMIT_NPROC))			ret = 1;	// number of processes
-		if (has_option(result,'v', 0) && process_resource(limit_str, get_option_value(result, 'v', 0), hard, RLIMIT_AS))			ret = 1;	// virtual memory
-		if (has_option(result,'x', 0) && process_resource(limit_str, get_option_value(result, 'x', 0), hard, RLIMIT_LOCKS))			ret = 1;	// file locks
-		if (has_option(result,'R', 0) && process_resource(limit_str, get_option_value(result, 'R', 0), hard, RLIMIT_RTTIME))		ret = 1;	// real-time timeout
-
-		print(STDOUT_FILENO, NULL, P_PRINT);
-		print(STDERR_FILENO, NULL, P_PRINT);
-
-		return (free_options(result), ret);
+		// Como bash, solo ulimit -a avisa de un error de escritura
+		fflush(stdout);
+		clearerr(stdout);
+		print_take_failure();
+		return (free(commands), status);
 	}
 
 #pragma endregion

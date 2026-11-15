@@ -65,7 +65,7 @@
 	int			builtin_write_check(const char *name, int status);
 	int			builtin_isactive(const char *name);
 	char		**builtin_to_array(int disabled, int special, int sort);
-	int			builtin_print(int disabled, int special, int sort);
+	void		builtin_print(int enabled, int disabled, int special);
 	size_t		builtin_length(int disabled, int special);
 	void		builtin_clear();
 	int			builtin_delete(const char *name);
@@ -164,6 +164,7 @@
 	int			bt_bracket_help(int format, int no_print);
 	int			bt_true(int argc, char **argv);
 	int			bt_true_help(int format, int no_print);
+	int			bt_getopts_help(int format, int no_print);
 	int			bt_type(int argc, char **argv);
 	int			bt_type_help(int format, int no_print);
 	int			bt_ulimit(int argc, char **argv);

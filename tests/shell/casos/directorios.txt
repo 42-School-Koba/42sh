@@ -74,3 +74,41 @@ pwd -x; echo $?
 pwd >&-; echo $?
 cd /tmp >&-; echo $?
 mkdir -p x/sub; CDPATH=x; cd sub >&-; echo $?
+
+@ salida: pushd, popd y dirs con +N y -N
+cd /; pushd /tmp; pushd /usr; pushd +2; pushd -0; dirs -p -l; popd -1; popd +0; dirs
+cd /; pushd /tmp >/dev/null; pushd /usr >/dev/null; pushd /etc >/dev/null
+dirs -0; dirs -1; dirs -2; dirs +1; dirs -3; dirs +2 -v; dirs -0 -v; dirs -l +1 -v
+dirs -9; dirs +9; echo $?
+
+@ salida: dirs, pushd y popd sin pila y con errores
+dirs -5; echo $?
+popd; echo $?
+pushd; echo $?
+pushd -n; echo $?
+popd -n; echo $?
+dirs -x; echo $?
+dirs -1x; echo $?
+dirs x; echo $?
+dirs +x; echo $?
+pushd -x; echo $?
+pushd +x; echo $?
+popd -1x; echo $?
+popd x; echo $?
+pushd /no/existe; echo $?
+pushd /tmp /usr; echo $?
+
+@ salida: pushd - y --, pushd -n y dirs -v con muchos
+cd /tmp; cd /usr; pushd -; dirs
+pushd -- -x; echo $?
+cd /; pushd -n /tmp; pushd -n rel; dirs; pushd +1; dirs
+cd /; for d in /tmp /usr /etc /var /opt /bin /lib /srv /mnt /home /root; do pushd -n $d >/dev/null; done; dirs -v
+HOME=/tmp; cd; pushd /usr >/dev/null; dirs; dirs -l; HOME=/; dirs
+
+@ salida: DIRSTACK es un array con el directorio actual y la pila
+cd /; pushd /tmp >/dev/null; pushd /etc >/dev/null
+echo ${DIRSTACK[@]}; echo ${#DIRSTACK[@]} ${DIRSTACK[1]} ${!DIRSTACK[@]}; declare -p DIRSTACK
+DIRSTACK[1]=/var; dirs; DIRSTACK[5]=x; DIRSTACK[0]=/q; dirs
+DIRSTACK=(a b c d); dirs; DIRSTACK[2]+=z; dirs
+unset "DIRSTACK[1]"; dirs
+unset DIRSTACK; dirs; echo "[${DIRSTACK[@]}]"; pushd / >/dev/null; echo "[${DIRSTACK[*]}]"

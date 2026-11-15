@@ -258,7 +258,12 @@
 
 	// Interactivo si no hay orden ni script y stdin y stderr son terminales, o con -i
 	static void choose_mode(void) {
-		if (shell.startup.command)		shell.mode = MD_ARGUMENT;
+		// BASH_EXECUTION_STRING es la orden de -c, como en bash
+		if (shell.startup.command) {
+			shell.mode = MD_ARGUMENT;
+			variable_scalar_set(shell.env, "BASH_EXECUTION_STRING", shell.startup.command, 0, VAR_NONE, 0);
+			shell.error = 0;
+		}
 		else if (shell.startup.script)	shell.mode = MD_FILE;
 		else if (shell.startup.interactive || (isatty(STDIN_FILENO) && isatty(STDERR_FILENO)))
 										shell.mode = MD_INTERACTIVE;

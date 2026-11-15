@@ -12,7 +12,7 @@
 
 		int bt_dots_help(int format, int no_print) {
 			char *name = ":";
-			char *syntax = ": :";
+			char *syntax = ":";
 			char *description = "Null command.";
 			char *msg =
 				"    Exit Status:\n"

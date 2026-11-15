@@ -70,6 +70,7 @@
 	void	variable_env_link(t_env *env, t_env *parent);
 	int		variable_validate(const char *key);
 	int		variable_elements(const t_var *var, t_var ***elements);
+	void	variable_array_replace(t_var *var, const char **values, int count);
 	int		variable_array_count(const t_var *var);
 	long	variable_array_max_index(t_var *var);
 
@@ -115,6 +116,7 @@
 	void	dynamic_initialize(t_env *env);
 	void	dynamic_refresh(t_var *var);
 	void	dynamic_assigned(t_var *var);
+	void	dynamic_element_assigned(t_var *var, long index, const char *value);
 	void	dynamic_restored(t_var *var);
 
 #pragma endregion

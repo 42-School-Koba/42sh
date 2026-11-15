@@ -99,56 +99,80 @@
 
 #pragma region "Dirs"
 
+	#define DIRS_USAGE	"dirs [-clpv] [+N] [-N]"
+
+	#pragma region "Arguments"
+
+		static int usage_error(void) {
+			dprintf(STDERR_FILENO, "dirs: usage: %s\n", DIRS_USAGE);
+			return (2);
+		}
+
+		// Como get_dirstack_index de bash: el elemento de +N o -N contado desde el fondo de la pila,
+		// o -1 si no existe. index_flag: 1 contado desde el actual, 2 desde el fondo
+		static int stack_index(long number, int sign, int *index_flag) {
+			int count = dirs_length();
+
+			*index_flag = 2;
+			if (sign > 0) *index_flag = 1;
+			if (number == 0 && sign > 0) return (0);
+			if (number == count) {
+				*index_flag = 1;
+				if (sign > 0) *index_flag = 2;
+				return (0);
+			}
+			if (number < 0 || number > count) return (-1);
+			if (sign > 0) return (count - (int)number);
+			return ((int)number);
+		}
+
+	#pragma endregion
+
+	// Como dirs_builtin de bash: las opciones y +N o -N en cualquier orden, cada una en su
+	// palabra. Una palabra como -x, que no es una opción, es un -N mal escrito: invalid number
 	int bt_dirs(int argc, char **argv) {
-		t_long_option long_opts[] = {
-			{"help",	NO_ARGUMENT, 0},
-			{"version",	NO_ARGUMENT, 0},
-			{NULL, 0, 0}
-		};
+		int			longform = 0, clear = 0, vflag = 0, index_flag = 0, desired = -1;
+		const char	*number_text = "";
 
-		t_parse_result *result = parse_options(argc, argv, "clpv", NULL, long_opts, "dirs [-clpv] [+N] [-N]", IGNORE_OFF);
-		if (!result) return (free_options(result), (shell.error == E_OPT_MAX || shell.error == E_OPT_INVALID || shell.error == E_OPT_NO_ARGUMENT) ? 2 : 1);
+		(void)argc;
+		for (int i = 1; argv[i]; ++i) {
+			const char *word = argv[i];
 
-		if (find_long_option(result, "help"))		return (free_options(result), bt_dirs_help(HELP_NORMAL, 0));
-		if (find_long_option(result, "version"))	return (free_options(result), version());
+			if (i == 1 && !strcmp(word, "--help"))		return (bt_dirs_help(HELP_NORMAL, 0));
+			if (i == 1 && !strcmp(word, "--version"))	return (version());
+			if (!strcmp(word, "-l"))		{ longform = 1; continue; }
+			if (!strcmp(word, "-c"))		{ clear = 1; continue; }
+			if (!strcmp(word, "-v"))		{ vflag |= 2; continue; }
+			if (!strcmp(word, "-p"))		{ vflag |= 1; continue; }
+			if (!strcmp(word, "--"))		break;
+			if (word[0] != '+' && word[0] != '-') {
+				error_print("dirs: %s: invalid option", word);
+				return (usage_error());
+			}
 
+			long number = 0;
+			if (!dirs_legal_number(word + 1, &number)) {
+				error_print("dirs: %s: invalid number", word);
+				return (usage_error());
+			}
+			number_text = word + 1;
+			int sign = 1;
+			if (word[0] == '-') sign = -1;
+			desired = stack_index(number, sign, &index_flag);
+		}
 
-		int ret = 0;
-		int offset = 0;
-
-		if (has_option(result, 'c', 0)) {
+		if (clear) {
 			dirs_clear();
-			return (free_options(result), ret);
+			return (0);
+		}
+		if (index_flag && (desired < 0 || desired > dirs_length())) {
+			if (!dirs_length())	error_print("dirs: directory stack empty");
+			else				error_print("dirs: %s: directory stack index out of range", number_text);
+			return (1);
 		}
 
-		if (result->argc > 1) {
-			exit_error(E_DIRS_ARGS, 1, "dirs", NULL, EE_FREE_NONE, EE_RETURN);
-			return (free_options(result), 1);
-		}
-
-		if (result->argc == 1) {
-			if (!ft_isdigit_s(result->argv[0])) {
-				exit_error(E_DIRS_OFFSET, 2, "dirs", result->argv[0], EE_FREE_NONE, EE_RETURN);
-				return (free_options(result), 2);
-			}
-			if (result->argv[0][0] == '-')	offset = atoi(result->argv[0]) - 1;
-			else							offset = atoi(result->argv[0]);
-		}
-
-		int line_mode = 0;
-		if (has_option(result, 'p', 0)) line_mode = 1;
-		if (has_option(result, 'v', 0)) line_mode = 2;
-
-		if (dirs_print(offset, line_mode, has_option(result, 'l', 0), !result->argc)) {
-			if (shell.error == E_NO_MEMORY)		ret = exit_error(E_NO_MEMORY,  1, "dirs", NULL, EE_FREE_NONE, EE_RETURN);
-			if (shell.error == E_DIRS_EMPTY)	ret = exit_error(E_DIRS_EMPTY, 1, "dirs", NULL, EE_FREE_NONE, EE_RETURN);
-			if (shell.error == E_DIRS_RANGE) {
-				if (result->argc)		ret = exit_error(E_DIRS_RANGE, 1, "dirs", result->argv[0], EE_FREE_NONE, EE_RETURN);
-				else					ret = exit_error(E_DIRS_RANGE, 1, "dirs", "0",             EE_FREE_NONE, EE_RETURN);
-			}
-		}
-
-		return (free_options(result), builtin_write_check("dirs", ret));
+		dirs_print(index_flag, desired, vflag, longform);
+		return (builtin_write_check("dirs", 0));
 	}
 
 #pragma endregion

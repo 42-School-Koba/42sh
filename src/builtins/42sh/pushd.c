@@ -101,124 +101,144 @@
 
 #pragma region "Pushd"
 
+	#define PUSHD_USAGE	"pushd [-n] [+N | -N | dir]"
+
+	#pragma region "Change"
+
+		static int usage_error(void) {
+			dprintf(STDERR_FILENO, "pushd: usage: %s\n", PUSHD_USAGE);
+			return (2);
+		}
+
+		// cd con los errores a nombre de pushd. args: lo que va detrás de cd
+		static int change_directory(char **args) {
+			int count = 1;
+			while (args[count - 1]) count++;
+
+			char **cd_argv = calloc((size_t)count + 1, sizeof(char *));
+			cd_argv[0] = "pushd";
+			for (int i = 1; i < count; ++i) cd_argv[i] = args[i - 1];
+			int status = bt_cd(count, cd_argv);
+			free(cd_argv);
+			return (status);
+		}
+
+		// Como change_to_temp de bash: cd -- path y, si va bien, la pila
+		static int change_to(const char *path) {
+			if (!path) return (1);
+
+			char	*args[3] = {"--", (char *)path, NULL};
+			int		status = change_directory(args);
+			if (!status) {
+				dirs_print(0, 0, 0, 0);
+				builtin_write_check("pushd", 0);
+			}
+			return (status);
+		}
+
+		static char *working_directory(void) {
+			if (!shell.dirs.cwd) return (NULL);
+			return (ft_strdup(shell.dirs.cwd));
+		}
+
+	#pragma endregion
+
+	#pragma region "Rotate"
+
+		// pushd +N o -N: la pila gira num veces, con el directorio actual como si fuera parte de
+		// ella, y se va al que queda arriba
+		static int rotate(long num, int no_cd) {
+			char *temp = working_directory();
+
+			while (num-- > 0) {
+				char *top = dirs_take(dirs_length() - 1);
+				dirs_add_bottom(temp);
+				temp = top;
+			}
+
+			int status = 0;
+			if (!no_cd) status = change_to(temp);
+			free(temp);
+			return (status);
+		}
+
+		// pushd sin argumentos: cambia el actual por el de arriba de la pila
+		static int swap_top(void) {
+			if (!dirs_length()) {
+				error_print("pushd: no other directory");
+				return (1);
+			}
+
+			char *current = working_directory();
+			if (!current) return (1);
+
+			int		top = dirs_length() - 1;
+			char	*temp = ft_strdup(dirs_get(top));
+			dirs_set(top, current);
+			int status = change_to(temp);
+			free(temp);
+			return (status);
+		}
+
+	#pragma endregion
+
+	// Como pushd_builtin de bash. -- al principio hace que todo lo demás vaya a cd
 	int bt_pushd(int argc, char **argv) {
-		t_long_option long_opts[] = {
-			{"help",	NO_ARGUMENT, 0},
-			{"version",	NO_ARGUMENT, 0},
-			{NULL, 0, 0}
-		};
+		(void)argc;
+		if (argv[1] && !strcmp(argv[1], "--help"))		return (bt_pushd_help(HELP_NORMAL, 0));
+		if (argv[1] && !strcmp(argv[1], "--version"))	return (version());
 
-		t_parse_result *result = parse_options(argc, argv, "n", NULL, long_opts, "pushd [-n] [+N | -N | dir]", IGNORE_NUMBER);
-		if (!result) return (free_options(result), (shell.error == E_OPT_MAX || shell.error == E_OPT_INVALID || shell.error == E_OPT_NO_ARGUMENT) ? 2 : 1);
-
-		if (find_long_option(result, "help"))		return (free_options(result), bt_pushd_help(HELP_NORMAL, 0));
-		if (find_long_option(result, "version"))	return (free_options(result), version());
-
-
-		int ret = 0;
-		int offset = 0;
-		int is_offset = 0;
-		int is_rotate = 0;
-
-		if (result->argc > 1) {
-			exit_error(E_DIRS_ARGS, 1, "pushd", NULL, EE_FREE_NONE, EE_RETURN);
-			return (free_options(result), 1);
+		int i = 1, skip_options = 0;
+		if (argv[i] && !strcmp(argv[i], "--")) {
+			i++;
+			skip_options = 1;
 		}
+		if (!argv[i]) return (swap_top());
 
-		// Path or offset
-		if (result->argc == 1) {
-			char *resolved_path = resolve_path(result->argv[0]);
-			if (result->argv[0][0] == '-' || result->argv[0][0] == '+') {
-				if (ft_isdigit_s(result->argv[0])) {
-					if (result->argv[0][0] == '-')	offset = atoi(result->argv[0]) - 1;
-					else							offset = atoi(result->argv[0]);
-					is_offset = 1;
-				} else {
-					free(resolved_path);
-					exit_error(E_DIRS_OFFSET, 2, "pushd", result->argv[0], EE_FREE_NONE, EE_RETURN);
-					return (free_options(result), 2);
-				}
-			} else if (access(resolved_path, F_OK) == -1 && ft_isdigit_s(result->argv[0])) {
-				offset = atoi(result->argv[0]);
-				is_offset = 1;
+		int		no_cd = 0, rotating = 0;
+		long	num = 0;
+		for (; !skip_options && argv[i]; ++i) {
+			const char *word = argv[i];
+
+			if (!strcmp(word, "-n"))	{ no_cd = 1; continue; }
+			if (!strcmp(word, "--"))	{ i++; break; }
+			// pushd - es cd -
+			if (!strcmp(word, "-"))		break;
+			if (word[0] != '+' && word[0] != '-') break;
+
+			if (!dirs_legal_number(word + 1, &num)) {
+				error_print("pushd: %s: invalid number", word);
+				return (usage_error());
 			}
-			free(resolved_path);
+			if (word[0] == '-') num = dirs_length() - num;
+			if (num > dirs_length() || num < 0) {
+				if (!dirs_length())	error_print("pushd: directory stack empty");
+				else				error_print("pushd: %s: directory stack index out of range", word);
+				return (1);
+			}
+			rotating = 1;
 		}
 
-		char *new_path = NULL;
+		if (rotating) return (rotate(num, no_cd));
+		if (!argv[i]) return (0);
 
-		if (!result->argc) {
-			new_path = dirs_pop(0);
-			if (!new_path) {
-				if (shell.error == E_DIRS_EMPTY) exit_error(E_DIRS_EMPTY_DIR, 1, "pushd", NULL, EE_FREE_NONE, EE_RETURN);
-				return (free_options(result), 1);
-			}
-		}
+		char *current = working_directory();
+		if (!current) return (1);
 
-		// Rotate
-		if (is_offset) {
-			if ((offset < -1 && (dirs_length() + (offset + 1)) == 0) || !offset) {
-				if (dirs_print(0, 0, 0, 1) && shell.error == E_NO_MEMORY) ret = exit_error(E_NO_MEMORY,  1, "pushd", NULL, EE_FREE_NONE, EE_RETURN);
-				return (free_options(result), ret);
-			}
-			is_rotate = 1;
-			if (!result->argc) { offset = 1; is_offset = 1; is_rotate = 0; }
-			if (offset > 0) offset--;
-			new_path = dirs_rotate(offset);
-			if (!new_path) {
-				if (shell.error == E_NO_MEMORY)		exit_error(E_NO_MEMORY,  1, "pushd", NULL,            EE_FREE_NONE, EE_RETURN);
-				if (shell.error == E_DIRS_EMPTY)		exit_error(E_DIRS_EMPTY, 1, "pushd", NULL,            EE_FREE_NONE, EE_RETURN);
-				if (shell.error == E_DIRS_RANGE) {
-					if (result->argc)			exit_error(E_DIRS_RANGE, 1, "pushd", result->argv[0], EE_FREE_NONE, EE_RETURN);
-					else						exit_error(E_DIRS_RANGE, 1, "pushd", "0",             EE_FREE_NONE, EE_RETURN);
-				}
-				return (free_options(result), 1);
-			}
-		}
+		int status = 0;
+		if (!no_cd && skip_options)	status = change_directory(argv + 1);
+		else if (!no_cd)			status = change_directory(argv + i);
+		if (status) return (free(current), 1);
 
-		// Path
-		if (!new_path) new_path = ft_strdup(result->argv[0]);
-		if (!new_path) {
-			shell.error = E_NO_MEMORY;
-			exit_error(E_NO_MEMORY,  1, "pushd", NULL, EE_FREE_NONE, EE_RETURN);
-			return (free_options(result), 1);
+		if (no_cd) {
+			free(current);
+			current = ft_strdup(argv[i]);
 		}
-		char *old_path = ft_strdup(shell.dirs.cwd);
-		if (!old_path) {
-			free(new_path);
-			shell.error = E_NO_MEMORY;
-			exit_error(E_NO_MEMORY,  1, "pushd", NULL, EE_FREE_NONE, EE_RETURN);
-			return (free_options(result), 1);
-		}
-
-		// Push
-		if (has_option(result, 'n', 0)) {
-			if (!is_offset && dirs_push(new_path)) {
-				if (shell.error == E_NO_MEMORY) exit_error(E_NO_MEMORY,  1, "pushd", NULL, EE_FREE_NONE, EE_RETURN);
-				ret = 1;
-			}
-		} else {
-			char *cd_argv[4] = {"pushd", "--", new_path, NULL};
-			ret = bt_cd(3, cd_argv);
-			if (!ret && !is_rotate && dirs_push(old_path)) {
-				if (shell.error == E_NO_MEMORY) exit_error(E_NO_MEMORY,  1, "pushd", NULL, EE_FREE_NONE, EE_RETURN);
-				ret = 1;
-			}
-		}
-
-		free(new_path);
-		free(old_path);
-		if (!ret && dirs_print(0, 0, 0, 1)) {
-			if (shell.error == E_NO_MEMORY)	ret = exit_error(E_NO_MEMORY,  1, "pushd", NULL, EE_FREE_NONE, EE_RETURN);
-			if (shell.error == E_DIRS_EMPTY)	ret = exit_error(E_DIRS_EMPTY, 1, "pushd", NULL, EE_FREE_NONE, EE_RETURN);
-			if (shell.error == E_DIRS_RANGE) {
-				if (result->argc)		ret = exit_error(E_DIRS_RANGE, 1, "pushd", result->argv[0], EE_FREE_NONE, EE_RETURN);
-				else					ret = exit_error(E_DIRS_RANGE, 1, "pushd", "0",             EE_FREE_NONE, EE_RETURN);
-			}
-		}
-		// Como bash, el fallo al escribir la pila se avisa pero no cambia el estado
+		dirs_add(current);
+		free(current);
+		dirs_print(0, 0, 0, 0);
 		builtin_write_check("pushd", 0);
-		return (free_options(result), ret);
+		return (0);
 	}
 
 #pragma endregion

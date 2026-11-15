@@ -17,7 +17,7 @@
 		int bt_echo_help(int format, int no_print) {
 			char *name = "echo";
 			char *syntax = "echo [-neE] [arg ...]";
-			char *description = " Write arguments to the standard output.";
+			char *description = "Write arguments to the standard output.";
 			char *msg =
 				"    Display the ARGs, separated by a single space character and followed by a\n"
 				"    newline, on the standard output.\n\n"

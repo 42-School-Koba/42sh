@@ -13,7 +13,7 @@
 
 		int bt_local_help(int format, int no_print) {
 			char *name = "local";
-			char *syntax = " local [option] name[=value] ...";
+			char *syntax = "local [option] name[=value] ...";
 			char *description = "Define local variables.";
 			char *msg =
 				"    Create a local variable called NAME, and give it VALUE.  OPTION can\n"

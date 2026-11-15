@@ -157,3 +157,47 @@ export -p | grep UNO
 export -n UNO
 env | grep UNO
 echo rc=$?
+
+@ salida: ulimit muestra solo el valor, y con varias la descripción
+(ulimit -n 100; ulimit -n; ulimit -Sn; ulimit -n -c 0; ulimit -c; ulimit -n -c)
+(ulimit -n2000 -c 0 -t 5; ulimit -t -n -c)
+(ulimit -c 10; ulimit -c; ulimit -Hc; ulimit -Sc 5; ulimit -c; ulimit -Hc)
+(ulimit 100; ulimit; ulimit -f; ulimit -c unlimited; ulimit -c)
+(set -o posix; ulimit -c 4; ulimit -c; ulimit -a | grep core)
+ulimit -p; ulimit -a | cut -c1-40; ulimit -Ha | wc -l
+(ulimit -Sn 100; ulimit -n soft; ulimit -n; ulimit -Sn hard; ulimit -n 100 200; ulimit -n)
+
+@ salida: errores de ulimit
+ulimit -z; echo $?
+ulimit -b; echo $?
+ulimit --foo; echo $?
+ulimit -nc; echo $?
+ulimit -na; echo $?
+ulimit -n abc; echo $?
+ulimit -n 0x10; echo $?
+ulimit -n 010x; echo $?
+ulimit -n " 5"; echo $?
+ulimit -; echo $?
+ulimit -- -n; echo $?
+ulimit -p 8; echo $?
+ulimit -c 18014398509481984; echo $?
+(ulimit -Hn 50; ulimit -Hn 60; echo $?)
+ulimit >&-; echo $?; ulimit -a >&-; echo $?
+
+@ salida: enable lista como bash, con enable -n para los deshabilitados
+enable -n echo test; enable -a | grep -- -n; enable -n; enable -ns; enable -p | head -3
+enable -s | head -3; enable -n break; enable -s | head -3; enable -ns; enable | wc -l
+enable nope; echo $?
+enable -n echo; echo hola; enable echo; echo hola
+
+@ salida: help con nombres, patrones y prefijos
+help -s cd pwd getopts : local mapfile
+help -d echo eval unset getopts
+help -d "p*"; help -s "c*d" "p?d"
+help -s ec; help -d "@(cd|pwd)"; echo $?
+shopt -s extglob; help -d "@(cd|pwd)"
+help nope; echo $?
+help -s cd nope; echo $?
+
+@ salida: BASH_EXECUTION_STRING es la orden de -c
+declare -p BASH_EXECUTION_STRING | cut -c1-40; f() { echo ${#BASH_EXECUTION_STRING}; }; f

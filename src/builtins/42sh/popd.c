@@ -97,69 +97,69 @@
 
 #pragma region "Popd"
 
+	#define POPD_USAGE	"popd [-n] [+N | -N]"
+
+	static int usage_error(void) {
+		dprintf(STDERR_FILENO, "popd: usage: %s\n", POPD_USAGE);
+		return (2);
+	}
+
+	static int range_error(const char *word) {
+		if (!dirs_length())	error_print("popd: directory stack empty");
+		else				error_print("popd: %s: directory stack index out of range", word);
+		return (1);
+	}
+
+	// Como popd_builtin de bash: sin número, o con el que señala el de arriba, se va a él; con
+	// otro, solo se quita de la pila
 	int bt_popd(int argc, char **argv) {
-		t_long_option long_opts[] = {
-			{"help",	NO_ARGUMENT, 0},
-			{"version",	NO_ARGUMENT, 0},
-			{NULL, 0, 0}
-		};
+		(void)argc;
+		if (argv[1] && !strcmp(argv[1], "--help"))		return (bt_popd_help(HELP_NORMAL, 0));
+		if (argv[1] && !strcmp(argv[1], "--version"))	return (version());
 
-		t_parse_result *result = parse_options(argc, argv, "n", NULL, long_opts, "popd [-n] [+N | -N]", IGNORE_NUMBER);
-		if (!result) return (free_options(result), (shell.error == E_OPT_MAX || shell.error == E_OPT_INVALID || shell.error == E_OPT_NO_ARGUMENT) ? 2 : 1);
+		int			no_cd = 0;
+		long		which = 0;
+		char		direction = '+';
+		const char	*which_word = "";
+		for (int i = 1; argv[i]; ++i) {
+			const char *word = argv[i];
 
-		if (find_long_option(result, "help"))		return (free_options(result), bt_popd_help(HELP_NORMAL, 0));
-		if (find_long_option(result, "version"))	return (free_options(result), version());
-
-		int ret = 0;
-		int offset = 0;
-
-		if (result->argc > 1) {
-			exit_error(E_DIRS_ARGS, 1, "popd", NULL, EE_FREE_NONE, EE_RETURN);
-			return (free_options(result), 1);
-		}
-
-		if (result->argc == 1) {
-			if (!ft_isdigit_s(result->argv[0])) {
-				exit_error(E_DIRS_OFFSET, 2, "popd", result->argv[0], EE_FREE_NONE, EE_RETURN);
-				return (free_options(result), 2);
+			if (!strcmp(word, "-n"))	{ no_cd = 1; continue; }
+			if (!strcmp(word, "--"))	break;
+			if (word[0] == '+' || word[0] == '-') {
+				direction = word[0];
+				if (!dirs_legal_number(word + 1, &which)) {
+					error_print("popd: %s: invalid number", word);
+					return (usage_error());
+				}
+				which_word = word;
+				continue;
 			}
-			if (result->argv[0][0] == '-')	offset = atoi(result->argv[0]) - 1;
-			else							offset = atoi(result->argv[0]);
+			if (!*word) break;
+			error_print("popd: %s: invalid argument", word);
+			return (usage_error());
 		}
 
-		if (!shell.dirs.stack) {
-			exit_error(E_DIRS_EMPTY, 1, "popd", NULL, EE_FREE_NONE, EE_RETURN);
-			return (free_options(result), 1);
-		}
+		int count = dirs_length();
+		if (which > count || which < -count || (!count && !which)) return (range_error(which_word));
 
-		char *path = dirs_pop(offset);
-		if (!path) {
-			if (result->argc)	exit_error(E_DIRS_RANGE, 1, "popd", result->argv[0], EE_FREE_NONE, EE_RETURN);
-			else				exit_error(E_DIRS_RANGE, 1, "popd", "0",             EE_FREE_NONE, EE_RETURN);
-			return (free_options(result), 1);
-		}
-
-		if (!offset && !has_option(result, 'n', 0)) {
-			char *cd_argv[4] = {"popd", "--", path, NULL};
-			if (bt_cd(3, cd_argv)) {
-				if (dirs_add(path)) exit_error(E_NO_MEMORY, 1, "popd", NULL, EE_FREE_NONE, EE_RETURN);
-				ret = 1;
+		if ((direction == '+' && which == 0) || (direction == '-' && which == count)) {
+			if (!no_cd) {
+				char	*args[4] = {"popd", "--", (char *)dirs_get(count - 1), NULL};
+				int		status = bt_cd(3, args);
+				if (status) return (status);
 			}
+			free(dirs_take(count - 1));
+		} else {
+			long index = which;
+			if (direction == '+') index = count - which;
+			if (index < 0 || index > count) return (range_error(which_word));
+			free(dirs_take((int)index));
 		}
 
-		if (!ret && dirs_print(0, 0, 0, 1)) {
-			if (shell.error == E_NO_MEMORY)	ret = exit_error(E_NO_MEMORY,  1, "popd", NULL, EE_FREE_NONE, EE_RETURN);
-			if (shell.error == E_DIRS_EMPTY)	ret = exit_error(E_DIRS_EMPTY, 1, "popd", NULL, EE_FREE_NONE, EE_RETURN);
-			if (shell.error == E_DIRS_RANGE) {
-				if (result->argc)		ret = exit_error(E_DIRS_RANGE, 1, "popd", result->argv[0], EE_FREE_NONE, EE_RETURN);
-				else					ret = exit_error(E_DIRS_RANGE, 1, "popd", "0",             EE_FREE_NONE, EE_RETURN);
-			}
-		}
-
-		free(path);
-		// Como bash, el fallo al escribir la pila se avisa pero no cambia el estado
+		dirs_print(0, 0, 0, 0);
 		builtin_write_check("popd", 0);
-		return (free_options(result), ret);
+		return (0);
 	}
 
 #pragma endregion

@@ -140,6 +140,7 @@
 
 			int		print(int fd, const char *str, int mode);
 			int		print_take_failure(void);
+			char	*print_take(int fd);
 			int		write_all(int fd, const char *data, size_t len);
 
 		#pragma endregion
