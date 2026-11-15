@@ -1,6 +1,7 @@
 #pragma region "Includes"
 
 	#include "executor/assign.h"
+	#include "expansion/expansion.h"
 	#include "executor/executor.h"
 	#include "internal/shell.h"
 	#include "parser/lexer.h"
@@ -677,7 +678,9 @@
 			snprintf(text, sizeof(text), "=%lld", p->total - p->pass_start);
 			char *assignment = ft_strjoin(name, text, J_FREE_NONE);
 			if (!assignment) return (1);
+			const char *context = arith_context("printf");
 			int failed = assign_text(assignment, NULL, 0, 0, 0);
+			arith_context(context);
 			free(assignment);
 			return (failed != 0);
 		}
@@ -862,7 +865,9 @@
 		if (variable) {
 			char *assignment = ft_strjoin(variable, "=", J_FREE_NONE);
 			if (assignment) assignment = ft_strjoin(assignment, p->out.value ? p->out.value : "", J_FREE_VAL_1);
+			const char *context = arith_context("printf");
 			int failed = (!assignment || assign_text(assignment, NULL, 0, 0, 0) != 0);
+			arith_context(context);
 			free(assignment);
 			text_free(&p->out);
 			if (failed) return (1);

@@ -218,8 +218,9 @@
 
 			if (failed) {
 				char *shown = display_name(name, subscript);
-				if (shell.error == E_VAR_READONLY)	error_print("%s: readonly variable", shown);
-				else								error_print("%s: bad array subscript", shown);
+				// Una expresión de declare -i que falla ya está avisada
+				if (shell.error == E_VAR_READONLY)			error_print("%s: readonly variable", shown);
+				else if (shell.error != E_VAR_ARITHMETIC)	error_print("%s: bad array subscript", shown);
 				free(shown);
 				free(text);
 				expansion_discard();

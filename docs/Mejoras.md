@@ -390,17 +390,6 @@ $ 42sh -c 'v="a b"; set -x; for x in $v; do :; done'
 + :
 ```
 
-## `SECONDS=1+1` antes de leer `SECONDS`
-
-**bash:** `SECONDS` no tiene el atributo de entera hasta que se lee por primera vez. Antes, `SECONDS=1+1` guarda el texto, que no es un número, y cuenta desde 0; después de leerla, la misma asignación evalúa la expresión y cuenta desde 2.
-
-**42sh:** la asignación evalúa siempre la expresión, como en cualquier variable entera, se haya leído antes o no. El listado de `declare -p` sí la muestra como bash: sin valor ni `-i` hasta que se lee.
-
-```
-$ 42sh -c 'SECONDS=1+1; echo $SECONDS'
-2
-```
-
 ## Ausencias
 
 Lo que bash tiene y 42sh no, a propósito.

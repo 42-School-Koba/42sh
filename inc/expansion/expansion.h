@@ -118,6 +118,7 @@
 	int			arith_expand(const char *text, size_t len, const char *command, long *value);
 	int			arith_subscript(const char *subscript, long *value);
 	int			arith_integer(const char *text, long *value);
+	int			arith_integer_soft(const char *text, long *value);
 	const char	*arith_context(const char *builtin);
 	void		arith_discard(void);
 	void		arith_abandon(void);

@@ -178,6 +178,10 @@
 
 	#pragma region "Find"
 
+		// Mientras se busca dónde guardar, una dinámica no se recalcula, como en bash: asignar
+		// RANDOM no gasta un número ni deja de ser una variable sin leer
+		static int g_no_refresh;
+
 		// Find variable by 'key'
 		static t_var *variable_find(t_env *env, const char *key) {
 			if (!env || !key) return (NULL);
@@ -200,7 +204,7 @@
 				t_var *var = env->variable[hash];
 				while (var) {
 					if (!strcmp(var->key, key)) {
-						if (var->flags & VAR_DYNAMIC) dynamic_refresh(var);
+						if ((var->flags & VAR_DYNAMIC) && !g_no_refresh) dynamic_refresh(var);
 						return (var);
 					}
 					var = var->next;
@@ -214,6 +218,16 @@
 	#pragma endregion
 
 	#pragma region "Get"
+
+		// Como variable_get, sin recalcular una dinámica: para buscar dónde se va a guardar
+		t_var *variable_get_stored(t_env *env, const char *key, int reference) {
+			int held = g_no_refresh;
+
+			g_no_refresh = 1;
+			t_var *var = variable_get(env, key, reference);
+			g_no_refresh = held;
+			return (var);
+		}
 
 		// Find variable by 'key' (support referenced variables)
 		t_var *variable_get(t_env *env, const char *key, int reference) {
@@ -637,7 +651,7 @@
 	static t_var *store_target(t_env *env, const char *key, int local) {
 		shell.error = 0;
 		if (!local) {
-			t_var *var = variable_get(env, key, 1);
+			t_var *var = variable_get_stored(env, key, 1);
 			shell.error = 0;
 			return (var);
 		}
@@ -766,6 +780,18 @@
 				t_var	*var = store_target(env, key, local);
 				char	*number = NULL;
 				int		integer = 0;
+
+				// Las dinámicas que en bash tienen su propia función de asignación
+				if (var && !(var->flags & VAR_READONLY)) {
+					int special = dynamic_assign(var, value, append, &number);
+					if (!special) return (0);
+					if (special > 0) {
+						int result = scalar_store(env, key, number, 0, type, local);
+						free(number);
+						return (result);
+					}
+				}
+
 				if (!var || !(var->flags & (VAR_ARRAY | VAR_ASSOCIATIVE))) integer = integer_first(var, type, (var) ? var->data.scalar : NULL, value, append, &number);
 				if (integer < 0) return (1);
 				if (!integer) return (scalar_store(env, key, value, append, type, local));
@@ -1272,7 +1298,7 @@
 				char *target = ft_strdup(name);
 
 				for (int depth = 0; target && depth < MAX_REFERENCES; ++depth) {
-					t_var *var = variable_get(env, target, 0);
+					t_var *var = variable_get_stored(env, target, 0);
 					shell.error = 0;
 					if (!var || !(var->flags & VAR_REFERENCE) || !var->data.scalar) break;
 					free(target);

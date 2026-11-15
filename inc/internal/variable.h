@@ -67,6 +67,7 @@
 
 	//	---------- COMMON -----------
 	t_var	*variable_get(t_env *env, const char *key, int reference);
+	t_var	*variable_get_stored(t_env *env, const char *key, int reference);
 	t_env	*variable_global_env(t_env *env);
 	void	variable_env_link(t_env *env, t_env *parent);
 	int		variable_validate(const char *key);
@@ -118,6 +119,7 @@
 	void	dynamic_initialize(t_env *env);
 	void	dynamic_refresh(t_var *var);
 	void	dynamic_assigned(t_var *var);
+	int		dynamic_assign(t_var *var, const char *value, int append, char **stored);
 	void	dynamic_element_assigned(t_var *var, long index, const char *value);
 	void	dynamic_restored(t_var *var);
 

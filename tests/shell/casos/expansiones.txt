@@ -275,3 +275,35 @@ for v in SECONDS RANDOM SRANDOM EPOCHSECONDS EPOCHREALTIME BASHPID LINENO BASH_C
 done
 declare -p SHELLOPTS BASHOPTS; set | grep -E '^(SHELLOPTS|BASHOPTS)='; readonly | grep OPTS; declare -i | grep -E 'RANDOM|SECONDS' | sed -E 's/"[0-9]+"/N/'
 SECONDS=" 7"; echo "$SECONDS"; SECONDS=abc; echo "$SECONDS"; declare -p SECONDS
+
+@ salida: RANDOM y SECONDS con una expresión que falla avisan y siguen
+RANDOM=7; a=$RANDOM; RANDOM=7; RANDOM=12x; echo "s=$?"; b=$RANDOM; echo "$((a==b))"
+SECONDS=50; x=$SECONDS; SECONDS=1/0; echo "s=$? $SECONDS"
+declare RANDOM=2x; echo "d=$?"; let RANDOM=8x; echo "let=$?"
+read RANDOM <<< 9x; echo "read=$?"; printf -v RANDOM 9x; echo "pf=$?"
+for RANDOM in 9x; do echo dentro; done; echo "for=$?"
+
+@ salida: SECONDS no es entera hasta que se lee
+SECONDS=1/0; echo "a=$? $SECONDS"; SECONDS=1+1; echo "b $SECONDS"; SECONDS=1+1; echo "c $SECONDS"
+
+@ salida: asignar BASHPID, EPOCHSECONDS y EPOCHREALTIME no hace nada ni evalúa
+BASHPID=3x; echo "p=$?"; BASHPID=5; [[ $BASHPID != 5 ]] && echo distinto; EPOCHSECONDS=6x; echo "e=$?"
+declare -p | grep -E ' (BASHPID|EPOCHSECONDS)$'
+
+@ salida: HISTCMD y SRANDOM con una expresión que falla cortan la orden
+SRANDOM=5x; echo no
+
+@ salida: errores de declare -i en read, printf -v y mapfile
+declare -i n; read n <<< 9x; echo no
+
+@ salida: errores de declare -i en printf -v
+declare -i n; printf -v n 9x; echo no
+
+@ salida: errores de declare -i en mapfile y read -a
+declare -ai a; mapfile -t a <<< 9x; echo no
+
+@ salida: errores de declare -i en for y en ${:=}
+declare -i n; for n in 9x 3; do echo "dentro [$n]"; done; echo no
+
+@ salida: errores de declare -i en ${:=}
+declare -i n; : ${n:=9x}; echo no

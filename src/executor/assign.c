@@ -171,7 +171,7 @@
 		static int assign_value(const char *name, const char *subscript, const char *value, int append, int flags, int local) {
 			if (subscript) return (assign_element(name, subscript, value, append, local));
 
-			t_var *var = variable_get(shell.env, name, 1);
+			t_var *var = variable_get_stored(shell.env, name, 1);
 			shell.error = 0;
 			if (var && (var->flags & VAR_ASSOCIATIVE))	return (variable_assoc_set(shell.env, name, "0", value, append, local) != 0);
 			if (var && (var->flags & VAR_ARRAY))		return (variable_array_set(shell.env, name, 0, value, append, local) != 0);
@@ -412,7 +412,9 @@
 		size_t		len = strlen(assignment.value);
 		int			failed = 0;
 		int			is_list = (compound && len >= 2 && assignment.value[0] == '(' && assignment.value[len - 1] == ')');
+		// Sin builtin se queda el de quien llama (read, printf...), para los errores de declare -i
 		const char	*context = arith_context(builtin);
+		if (!builtin) arith_context(context);
 		shell.error = 0;
 
 		// declare -n r='a[1]': el destino es un elemento

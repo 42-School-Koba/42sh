@@ -1093,6 +1093,12 @@
 			return (failed);
 		}
 
+		// Lo mismo sin volver a la entrada: el error se avisa y la orden sigue, como en las
+		// funciones de asignación de RANDOM y SECONDS en bash
+		int arith_integer_soft(const char *text, long *value) {
+			return (arith_evaluate(text, g_arith.context, value));
+		}
+
 	#pragma endregion
 
 #pragma endregion

@@ -252,8 +252,9 @@
 			}
 			trace_loop_head("for ", node, values, count);
 			if (variable_scalar_set(shell.env, node->for_loop.name, values[i], 0, VAR_NONE, 0)) {
-				if (shell.error == E_VAR_READONLY)	error_print("%s: readonly variable", node->for_loop.name);
-				else								error_print("`%s': not a valid identifier", node->for_loop.name);
+				// Una expresión de declare -i que falla ya está avisada
+				if (shell.error == E_VAR_READONLY)			error_print("%s: readonly variable", node->for_loop.name);
+				else if (shell.error != E_VAR_ARITHMETIC)	error_print("`%s': not a valid identifier", node->for_loop.name);
 				exit_code = 1;
 				break;
 			}

@@ -376,12 +376,3 @@ rc: 0
 2) b
 #? + break
 --- ficheros
-
-@ mejora: SECONDS=1+1 antes de leer SECONDS evalúa la expresión
-SECONDS=1+1; echo $SECONDS
-@@
-rc: 0
---- stdout
-2
---- stderr
---- ficheros

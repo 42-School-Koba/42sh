@@ -1,5 +1,6 @@
 #pragma region "Includes"
 
+	#include "expansion/expansion.h"
 	#include "internal/shell.h"
 	#include "terminal/readinput/history.h"
 	#include "utils/utils.h"
@@ -22,9 +23,8 @@
 // todavía el puntero de una lectura anterior no lee memoria liberada
 // Hasta que se leen o se asignan, el listado de declare las muestra sin valor y set no las
 // muestra, como en bash (VAR_FRESH). SHELLOPTS y BASHOPTS tienen siempre su valor
-//	SECONDS			segundos desde el arranque, o desde que se asignó, más lo asignado. El
-//					listado no la muestra entera hasta que se lee, como en bash, pero asignarla
-//					evalúa siempre la expresión (en bash, SECONDS=1+1 antes de leerla vale 0)
+//	SECONDS			segundos desde el arranque, o desde que se asignó, más lo asignado. No es
+//					entera hasta que se lee, como en bash: antes, SECONDS=1+1 cuenta desde 0
 //	RANDOM			el generador de bash (Park-Miller); asignarlo lo siembra
 //	SRANDOM			32 bits de getrandom
 //	EPOCHSECONDS	segundos desde la época; las asignaciones no cuentan
@@ -182,23 +182,55 @@
 
 	// Después de asignar: SECONDS cuenta desde ahí con lo asignado y RANDOM se siembra. El
 	// valor ya viene evaluado, porque son enteras
-	// Un número como legal_number de bash: espacios delante y detrás, y nada más
-	static long legal_number(const char *value) {
+	// Un número como legal_number de bash: espacios delante y detrás, y nada más. Devuelve 1 si
+	// lo es
+	static int legal_number(const char *value, long *number) {
 		char *end = NULL;
 
+		*number = 0;
 		if (!value) return (0);
 		errno = 0;
-		long number = strtol(value, &end, 10);
+		long parsed = strtol(value, &end, 10);
 		if (end == value || errno) return (0);
 		while (*end == ' ' || *end == '\t' || *end == '\n') end++;
-		return ((*end) ? 0 : number);
+		if (*end) return (0);
+		*number = parsed;
+		return (1);
+	}
+
+	// Antes de guardar, como las funciones de asignación de bash. BASHPID, EPOCHSECONDS y
+	// EPOCHREALTIME no guardan nada, sin evaluar el valor. RANDOM y SECONDS evalúan la expresión
+	// por su cuenta: un error se avisa pero no corta la orden, y RANDOM se queda como estaba y
+	// SECONDS vuelve a contar desde 0. Devuelve -1 si es una asignación normal, 0 si no hay que
+	// guardar nada y 1 si hay que guardar *stored, que hay que liberar
+	int dynamic_assign(t_var *var, const char *value, int append, char **stored) {
+		*stored = NULL;
+		if (!var || !(var->flags & VAR_DYNAMIC) || (var->flags & (VAR_ARRAY | VAR_ASSOCIATIVE))) return (-1);
+
+		const char *key = var->key;
+		if (!strcmp(key, "BASHPID") || !strcmp(key, "EPOCHSECONDS") || !strcmp(key, "EPOCHREALTIME")) return (0);
+		if (append || (strcmp(key, "RANDOM") && strcmp(key, "SECONDS"))) return (-1);
+
+		long	number = 0;
+		int		valid = 0;
+		if (var->flags & VAR_INTEGER)	valid = !arith_integer_soft((value) ? value : "", &number);
+		else							valid = legal_number(value, &number);
+		if (shell.exit || shell.discard) return (0);
+		if (!valid && !strcmp(key, "RANDOM")) return (0);
+		if (!valid) number = 0;
+
+		char text[32];
+		snprintf(text, sizeof(text), "%ld", number);
+		*stored = ft_strdup(text);
+		return (1);
 	}
 
 	void dynamic_assigned(t_var *var) {
 		if (!var || !(var->flags & VAR_DYNAMIC)) return;
 		var->flags &= ~VAR_FRESH;
 
-		long number = legal_number(var->data.scalar);
+		long number = 0;
+		legal_number(var->data.scalar, &number);
 		if (!strcmp(var->key, "SECONDS")) {
 			g_seconds_base = number;
 			g_seconds_start = time(NULL);

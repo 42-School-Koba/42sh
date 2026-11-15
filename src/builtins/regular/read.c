@@ -1,6 +1,7 @@
 #pragma region "Includes"
 
 	#include "executor/assign.h"
+	#include "expansion/expansion.h"
 	#include "executor/executor.h"
 	#include "internal/cleanup.h"
 	#include "internal/shell.h"
@@ -617,7 +618,9 @@
 
 		int flags = 0;
 		if (shell.options.allexport) flags = VAR_EXPORTED;
+		const char *context = arith_context("read");
 		int failed = assign_text(full, NULL, flags, 0, 0);
+		arith_context(context);
 		free(full);
 		if (failed < 0) error_print("read: `%s': not a valid identifier", name);
 		return (failed != 0);
@@ -631,12 +634,14 @@
 		size_t	i = 0, start = 0, end = 0;
 		long	index = 0;
 		int		failed = 0;
+		const char *context = arith_context("read");
 		while (!failed && next_field(split, &i, &start, &end)) {
 			char *value = ft_substr(split->text, start, end - start);
 			if (!value) failed = 1;
 			else		failed = assign_array_element(target, index++, value);
 			free(value);
 		}
+		arith_context(context);
 		free(target);
 		return (failed);
 	}

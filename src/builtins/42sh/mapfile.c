@@ -1,6 +1,7 @@
 #pragma region "Includes"
 
 	#include "executor/assign.h"
+	#include "expansion/expansion.h"
 	#include "internal/cleanup.h"
 	#include "internal/shell.h"
 	#include "internal/trap.h"
@@ -317,7 +318,10 @@
 				if (shell.exit) return (shell.exit_code);
 				if (shell.discard || shell.interrupted) return (exit_code ? exit_code : 1);
 			}
-			if (assign_array_element(state->target, index, state->line.value)) return (1);
+			const char *context = arith_context("mapfile");
+			int failed = assign_array_element(state->target, index, state->line.value);
+			arith_context(context);
+			if (failed) return (1);
 			if (opts->count && stored >= opts->count) break;
 		}
 		return (0);
