@@ -307,3 +307,47 @@ f(){ local e=; env | grep "^e="; }; f
 f(){ local -x e; env | grep "^e="; }; f
 f(){ local e=1; unset e; env | grep "^e="; declare -p e; }; f
 f(){ local -x x=1; local -i n=2; unset x n; declare -p x n; x=X; declare -p x; }; f
+
+@ salida: BASH_ARGV y BASH_ARGC sin extdebug
+echo "[${BASH_ARGV[@]}] [${BASH_ARGC[@]}]"; declare -p BASH_ARGV BASH_ARGC
+set -- x y; echo "[${BASH_ARGV[@]}]"
+f(){ echo "[${BASH_ARGV[@]}] [${BASH_ARGC[@]}]"; }; f a b
+printf 'echo "s [${BASH_ARGV[@]}] [${BASH_ARGC[@]}]"\n' > s.sh; . ./s.sh; . ./s.sh p q
+g(){ . ./s.sh; }; g
+
+@ salida: BASH_ARGV y BASH_ARGC sin extdebug, desde una función
+f(){ echo "[${BASH_ARGV[@]}] [${BASH_ARGC[@]}]"; declare -p BASH_ARGV; }; f a
+shopt -s extdebug; f b; shopt -u extdebug; f c
+
+@ salida: BASH_ARGV y BASH_ARGC con extdebug
+shopt -s extdebug; set -- x y; echo "[${BASH_ARGV[@]}] [${BASH_ARGC[@]}]"
+f(){ set -- q; echo "[${BASH_ARGV[@]}] [${BASH_ARGC[@]}]"; shift; g z; }
+g(){ echo "[${BASH_ARGV[@]}] [${BASH_ARGC[@]}]"; }; f 1 2 3
+echo "[${BASH_ARGV[@]}] [${BASH_ARGC[@]}]"
+printf 'echo "s [${BASH_ARGV[@]}] [${BASH_ARGC[@]}]"\n' > s.sh; . ./s.sh p q; . ./s.sh
+h(){ . ./s.sh r; }; h a
+(g a b; echo "[${BASH_ARGV[@]}]"); echo "$(g c)"
+k(){ echo "${BASH_ARGV[1]} ${BASH_ARGV[-1]} ${#BASH_ARGV[@]} ${!BASH_ARGV[@]} $BASH_ARGV $BASH_ARGC $(( BASH_ARGC[0] + 1 ))"; }; k a b c
+
+@ salida script: BASH_ARGV con los argumentos del script
+printf 'f(){ echo "[${BASH_ARGV[@]}] [${BASH_ARGC[@]}]"; }; f a\nshopt -s extdebug; f b\n' > t.sh
+$0 t.sh u v; $0 -c 'shopt -s extdebug; f(){ echo "[${BASH_ARGV[@]}]"; }; f a' s1 s2 s3
+
+@ salida: índices negativos de FUNCNAME
+f(){ echo "${FUNCNAME[-1]}"; }; f; g(){ f; echo "${FUNCNAME[-2]}"; }; g
+
+@ salida script: declare -F con extdebug, línea y fichero
+f(){
+:
+}
+
+  g ()
+{ :; }
+function h { :; }
+shopt -s extdebug
+declare -F f g h; declare -F nope f; echo $?
+eval "e(){ :; }"; declare -F e
+printf 'k(){\n:\n}\n' > v.sh; . ./v.sh; declare -F k
+x=$(m(){ :; }; declare -F m); echo "$x"
+declare -F | head -2
+shopt -u extdebug; declare -F f

@@ -242,6 +242,8 @@
 		cleanup_push(&cleanup_options, release_options, result);
 		cleanup_push(&cleanup_path, free, path);
 		int ready = (path != NULL);
+		// Con extdebug, BASH_ARGV y BASH_ARGC se llenan antes con los parámetros de quien llama
+		if (ready && with_args && shell.options.extdebug) function_args_init();
 		if (ready && with_args && params_push(&saved, result->argc - 1, result->argv + 1)) {
 			params_pop(&saved);
 			error_print("%s: cannot allocate memory", argv[0]);
@@ -253,6 +255,15 @@
 			shell.source_level++;
 			function_source_push(&frame, path);
 			frame.command = argv[0];
+			// Los argumentos van a BASH_ARGV con extdebug; sin argumentos va el fichero, siempre,
+			// como en bash
+			if (!with_args) {
+				frame.args = &path;
+				frame.args_count = 1;
+			} else if (shell.options.extdebug) {
+				frame.args = result->argv + 1;
+				frame.args_count = result->argc - 1;
+			}
 			ret = run_sourced(path);
 			function_source_pop(&frame);
 			shell.source_level--;

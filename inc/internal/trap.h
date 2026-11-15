@@ -33,7 +33,7 @@
 	int			traps_run_pending(void);
 	void		trap_run_exit(void);
 	void		trap_run_err(void);
-	void		trap_run_debug(void);
+	int			trap_run_debug(void);
 	void		trap_run_return(void);
 	int			trap_running(void);
 	int			trap_status(void);

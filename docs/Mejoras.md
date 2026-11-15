@@ -331,6 +331,39 @@ f: line 1: 1/0: division by 0 (error token is "0")
 3
 ```
 
+## `extdebug`: saltar un comando de un pipeline
+
+**bash:** con `extdebug`, si la trampa DEBUG no devuelve 0 el comando no se ejecuta. En un pipeline, el comando saltado no crea proceso y desaparece de `PIPESTATUS` (`echo x | cat` da un solo estado), y si es el último y la trampa ha creado un proceso (como un `(exit 1)`), bash espera al que no ha creado y avisa `wait_for: No record of process`.
+
+**42sh:** el comando saltado tiene su proceso, que termina con 0 sin hacer nada, como si fuera `true`: el pipeline conserva sus elementos, `PIPESTATUS` tiene un estado por comando y no hay avisos.
+
+```
+$ 42sh -c 'shopt -s extdebug; trap "[[ \$BASH_COMMAND != cat ]] || (exit 1)" DEBUG; echo x | cat; echo "${PIPESTATUS[@]}"'
+0 0
+```
+
+## `extdebug`: devolver 2 al entrar en una función
+
+**bash:** con `extdebug`, la trampa DEBUG que devuelve 2 dentro de una función hace `return`. Si lo hace en la entrada de la función (la trampa que va antes del cuerpo, con `set -T`) y hay una trampa RETURN, bash se queda colgado.
+
+**42sh:** la función vuelve con 2 sin ejecutar el cuerpo ni la trampa RETURN, como con cualquier otro código distinto de 0 en ese punto.
+
+```
+$ 42sh -c 'shopt -s extdebug; f(){ echo cuerpo; }; trap "echo r" RETURN; trap "[[ \${FUNCNAME[0]} != f ]] || (exit 2)" DEBUG; f; echo $?'
+2
+```
+
+## `-O extdebug` al arrancar
+
+**bash:** `-O extdebug` en la línea de órdenes equivale a `--debugger`: carga el perfil del depurador bashdb y, si no está instalado, avisa `cannot start debugger; debugging mode disabled` y deja la opción desactivada.
+
+**42sh:** no hay depurador que cargar, así que `-O extdebug` activa la opción como `shopt -s extdebug` (con `set -E` y `set -T`), y `BASH_ARGV` empieza con los argumentos del shell.
+
+```
+$ 42sh -O extdebug -c 'f(){ echo "${BASH_ARGV[@]}"; }; f a' x y z
+a z y
+```
+
 ## Ausencias
 
 Lo que bash tiene y 42sh no, a propósito.

@@ -42,6 +42,8 @@
 			t_env				*env;
 			char				*hidden[CALL_HIDDEN_TRAPS];
 			int					*saved_options;	// local -: las opciones de set al hacerlo, por índice
+			char				**args;			// lo que añade a BASH_ARGV, o NULL
+			int					args_count;		// lo que añade a BASH_ARGC
 			t_cleanup			cleanup;
 			struct s_call		*outer;
 		} t_call;
@@ -54,7 +56,7 @@
 
 	// Tabla
 	t_function	*function_find(const char *name);
-	int			function_define(const char *name, const t_node *body);
+	int			function_define(const char *name, const t_node *body, int line);
 	int			function_unset(const char *name);
 	t_function	**functions_sorted(int *count);
 	const char	*function_flags(const t_function *function);
@@ -74,7 +76,9 @@
 	const char	*function_call_source(void);
 	int			function_save_options(void);
 
-	// FUNCNAME, BASH_SOURCE y BASH_LINENO
+	// FUNCNAME, BASH_SOURCE, BASH_LINENO, BASH_ARGV y BASH_ARGC
+	void		function_args_init(void);
+	void		function_args_clear(void);
 	char		*function_stack_get(const char *key, int index);
 	char		*function_stack_declaration(const char *key);
 	void		function_source_push(t_call *call, const char *path);

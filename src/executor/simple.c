@@ -445,7 +445,20 @@
 		command.in_place = g_in_place;
 		g_in_place = 0;
 		bash_command_set(node_text(node));
-		if (!command.in_place) trap_run_debug();
+
+		// Con extdebug, la trampa DEBUG puede saltar la orden: no se expande ni se ejecuta, y
+		// el código es 0, como en bash
+		int skip = 0;
+		if (!command.in_place) skip = trap_run_debug();
+		if (skip || executor_stopped()) {
+			if (executor_stopped()) exit_code = shell.exit_code;
+			command_end(&command);
+			if (keyword) {
+				cleanup_pop(&keyword_cleanup);
+				keyword_free(&keyword_node);
+			}
+			return (exit_code);
+		}
 		command.argv = expand_argv(node->simple.words, &command.argc);
 
 		if (!command.argv)		exit_code = expansion_status();

@@ -3,6 +3,7 @@
 	#include "terminal/colors.h"
 	#include "internal/shell.h"
 	#include "parser/lexer.h"
+	#include "executor/function.h"
 	#include "utils/utils.h"
 
 #pragma endregion
@@ -141,6 +142,13 @@
 				// Activar emacs o vi desactiva el otro; desactivarlos no activa nada, como en bash
 				if (value && !strcmp(options[i].name, "emacs")) shell.options.vi = 0;
 				if (value && !strcmp(options[i].name, "vi")) shell.options.emacs = 0;
+
+				// extdebug activa o desactiva también set -E y set -T, y la primera vez llena
+				// BASH_ARGV y BASH_ARGC con los parámetros posicionales, como en bash
+				if (!strcmp(options[i].name, "extdebug")) {
+					shell.options.errtrace = shell.options.functrace = (value != 0);
+					if (value) function_args_init();
+				}
 
 				*options[i].value = value;
 				return (0);

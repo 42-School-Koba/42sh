@@ -241,10 +241,15 @@
 
 		shell.loop_level++;
 		for (int i = 0; i < count; ++i) {
-			// La trampa DEBUG, antes de cada vuelta, como en bash
+			// La trampa DEBUG, antes de cada vuelta, como en bash. Si extdebug salta la vuelta,
+			// el código del bucle es el de la trampa
 			bash_command_set(loop_head_text("for ", node));
-			trap_run_debug();
+			int skip = trap_run_debug();
 			if (executor_stopped()) break;
+			if (skip) {
+				exit_code = skip;
+				continue;
+			}
 			trace_loop_head("for ", node, values, count);
 			if (variable_scalar_set(shell.env, node->for_loop.name, values[i], 0, VAR_NONE, 0)) {
 				if (shell.error == E_VAR_READONLY)	error_print("%s: readonly variable", node->for_loop.name);
@@ -271,12 +276,17 @@
 
 		// Una expresión de (( )) o de for (( )): la trampa DEBUG, como en bash, y después se expande
 		// como entre comillas dobles y se evalúa; sin expresión vale empty. Devuelve 0, 1 si la expresión
-		// falla y -1 si falla la expansión o se ha parado la orden
+		// falla, -1 si falla la expansión o se ha parado la orden y 2 si extdebug la salta: entonces
+		// vale 0, como en bash (la condición de un for (( )) termina el bucle)
 		static int arith_command(const char *expression, int line, long empty, long *value, int spaced) {
 			if (line > 0) shell.lineno = line;
 			bash_command_set(arith_command_text(expression, spaced));
-			trap_run_debug();
+			int skip = trap_run_debug();
 			if (executor_stopped()) return (-1);
+			if (skip) {
+				*value = 0;
+				return (2);
+			}
 
 			*value = empty;
 			if (!expression) return (0);
@@ -308,7 +318,8 @@
 			int		failed = arith_command(node->arith.expression, node->line, 0, &value, 1);
 
 			if (failed < 0) return;
-			if (failed)	shell.exit_code = arith_status();
+			if (failed == 2) shell.exit_code = 0;
+			else if (failed)	shell.exit_code = arith_status();
 			else		shell.exit_code = (value == 0);
 		}
 
@@ -325,6 +336,7 @@
 			int		line = node->line;
 
 			int failed = arith_command(node->arith_for.init, line, 1, &value, 0);
+			if (failed == 2) failed = 0;
 			if (failed || executor_stopped()) {
 				if (failed > 0) shell.exit_code = arith_status();
 				return;
@@ -333,6 +345,7 @@
 			shell.loop_level++;
 			while (1) {
 				failed = arith_command(node->arith_for.condition, line, 1, &value, 0);
+				if (failed == 2) failed = 0;
 				if (failed) {
 					if (failed > 0) exit_code = arith_status();
 					break;
@@ -344,6 +357,7 @@
 				if (loop_iteration_end()) break;
 
 				failed = arith_command(node->arith_for.step, line, 1, &value, 0);
+				if (failed == 2) failed = 0;
 				if (failed) {
 					if (failed > 0) exit_code = arith_status();
 					break;
@@ -543,11 +557,20 @@
 
 	// select nombre [in palabras]: sin palabras no hace nada. Al final de la entrada termina
 	// con 1. Tras cada vuelta, el menú solo se repite si REPLY ha quedado vacía, como en bash
+	// La trampa DEBUG va una vez, antes de expandir las palabras, como en bash
 	void execute_select(const t_node *node) {
 		char		**values = NULL;
 		int			count = 0;
 		int			exit_code = 0;
 		t_cleanup	cleanup;
+
+		bash_command_set(loop_head_text("select ", node));
+		int skip = trap_run_debug();
+		if (executor_stopped()) return;
+		if (skip) {
+			shell.exit_code = 0;
+			return;
+		}
 
 		if (node->for_loop.has_in) {
 			values = expand_argv(node->for_loop.words, &count);
@@ -573,9 +596,6 @@
 		int show_menu = 1;
 		shell.loop_level++;
 		while (1) {
-			bash_command_set(loop_head_text("select ", node));
-			trap_run_debug();
-			if (executor_stopped()) break;
 			trace_loop_head("select ", node, values, count);
 			const char *selection = select_query(values, count, show_menu);
 			if (!selection) {
@@ -642,8 +662,12 @@
 
 		// La trampa DEBUG va antes de expandir la palabra, como en bash
 		bash_command_set(ft_strjoin_sep("case ", node->case_command.subject->text, " in", J_FREE_NONE));
-		trap_run_debug();
+		int skip = trap_run_debug();
 		if (executor_stopped()) return;
+		if (skip) {
+			shell.exit_code = 0;
+			return;
+		}
 
 		// set -x escribe la palabra como está escrita, como bash
 		xtrace_text("case ", node->case_command.subject->text, " in");
@@ -689,7 +713,7 @@
 
 	// nombre () compuesto: guarda una copia del cuerpo. Falla si la función es de solo lectura
 	void execute_function_definition(const t_node *node) {
-		shell.exit_code = function_define(node->function.name, node->function.body);
+		shell.exit_code = function_define(node->function.name, node->function.body, node->line);
 	}
 
 #pragma endregion

@@ -209,3 +209,44 @@ trap - ERR; f(){ trap 'echo t; false; return' ERR; (exit 7); echo no; }; f; echo
 trap - ERR; f(){ trap 'return' USR1; kill -USR1 $$; echo no; }; f; echo $?
 f(){ trap 'return 9' USR1; kill -USR1 $$; echo no; }; f; echo $?
 trap 'echo t; return 5' ERR; false; echo $?
+
+@ salida: extdebug, la trampa DEBUG que no devuelve 0 salta la orden
+shopt -s extdebug; trap 'case $BASH_COMMAND in *SKIP*) (exit 1);; esac' DEBUG
+false; echo SKIP; echo "st=$?"
+for SKIP in 1 2; do echo "no $SKIP"; done; echo "for=$?"
+for x in a b; do echo "it $x"; done
+for ((SKIP=0; SKIP<2; SKIP++)); do echo "no"; done; echo "af=$?"
+for ((i=0; i<2; SKIP++)); do echo "af $i"; i=$((i+1)); done
+case SKIP in *) echo no;; esac; echo "case=$?"
+false; [[ SKIP ]]; echo "cond=$?"
+false; (( SKIP=5 )); echo "arith=$? ${SKIP-unset}"
+if echo SKIP; then echo then; fi
+{ echo SKIP; echo grupo; }
+x=$(echo SKIP; echo sust); echo "$x"
+(echo SKIP; echo subshell)
+echo SKIP & echo "bg=[$!]"
+select SKIP in a; do echo no; done <<< 1; echo "sel=$?"
+
+@ salida: extdebug, la trampa DEBUG que devuelve 2 vuelve de la función o del .
+shopt -s extdebug; trap 'case $BASH_COMMAND in *RTN*) (exit 2);; esac' DEBUG
+g(){ echo g1; echo RTN; echo g2; }; g; echo "g=$?"
+h(){ g; echo "h tras g=$?"; echo RTN; echo h2; }; h; echo "h=$?"
+printf 'echo s1\necho RTN\necho s2\n' > f.sh; . ./f.sh; echo "src=$?"
+echo RTN; echo arriba
+
+@ salida: extdebug, la trampa DEBUG al entrar en una función
+shopt -s extdebug; f(){ echo cuerpo; return 7; }; trap 'echo RET' RETURN
+trap 'if [[ $BASH_COMMAND == f && ${FUNCNAME[0]} == f ]]; then (exit 3); fi' DEBUG; f; echo "f=$?"
+trap - DEBUG; f; echo "f=$?"
+
+@ salida: extdebug activa y desactiva set -E y set -T
+set -E; echo $-; shopt -s extdebug; echo $-; shopt -u extdebug; echo $-
+set -T; shopt -s extdebug; shopt -u extdebug; echo $-; shopt -o errtrace functrace
+
+@ salida: exit y return dentro de la trampa DEBUG
+f(){ trap 'return 4' DEBUG; echo no; }; set -T; f; echo "r=$?"; trap - DEBUG
+trap 'exit 3' DEBUG; echo no
+
+@ salida: la trampa DEBUG con lastpipe y con select va una vez
+shopt -s lastpipe; set +m; trap 'echo "T: $BASH_COMMAND"' DEBUG; echo a | read x; echo $x
+select x in a b; do echo $x; [[ $x == b ]] && break; done 2>/dev/null <<< $'1\n2'

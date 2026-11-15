@@ -2,6 +2,7 @@
 
 	#include "executor/executor.h"
 	#include "internal/shell.h"
+	#include "internal/descriptor.h"
 	#include "internal/trap.h"
 	#include "utils/utils.h"
 
@@ -93,10 +94,16 @@
 		}
 
 		// La trampa DEBUG de un comando simple va en el shell, antes del fork, como en bash: el
-		// hijo lo ejecuta en su sitio, sin volver a pasar por ella
+		// hijo lo ejecuta en su sitio, sin volver a pasar por ella. Si extdebug lo salta, no se
+		// crea el trabajo, como en bash
 		if (node->type == NODE_SIMPLE) {
 			bash_command_set(node_text(node));
-			trap_run_debug();
+			int skip = trap_run_debug();
+			if (executor_stopped()) return;
+			if (skip) {
+				shell.exit_code = 0;
+				return;
+			}
 		}
 
 		int		job_control = job_control_active();
@@ -200,9 +207,30 @@
 
 	#pragma region "Start"
 
+		// La trampa DEBUG de un comando del pipeline, con las tuberías abiertas apuntadas en el
+		// registro de descriptores: un hijo que cree la trampa (un subshell, una sustitución) las
+		// cierra al salir, y si la trampa redirige a su número, se apartan. Devuelve lo de
+		// trap_run_debug
+		static int pipeline_debug_trap(const t_node *command, int *input, int output[2]) {
+			t_fd_guard guards[3];
+
+			bash_command_set(node_text(command));
+			fd_guard_push(&guards[0], input);
+			fd_guard_push(&guards[1], &output[0]);
+			fd_guard_push(&guards[2], &output[1]);
+			int skip = trap_run_debug();
+			fd_guard_pop(&guards[2]);
+			fd_guard_pop(&guards[1]);
+			fd_guard_pop(&guards[0]);
+			return (skip);
+		}
+
 		// Crea un hijo por comando, unidos por tuberías, todos en el mismo trabajo. Devuelve
 		// cuántos ha creado: si falla un pipe o un fork, los que ya corren se esperan igual. La
-		// trampa DEBUG va antes de cada comando simple, en el shell, como en bash
+		// trampa DEBUG va antes de cada comando simple, en el shell, como en bash. Si extdebug
+		// salta el comando, su hijo termina con 0 sin hacer nada (bash no lo crea, y si es el
+		// último avisa de que no lo encuentra al esperarlo); si la trampa para la orden, no se
+		// crean más
 		// Con last, el último comando no se crea: se devuelve en *input la tubería de la que lee
 		static int pipeline_start(const t_node *node, t_job *job, int async, int *last_input) {
 			int job_control = job_control_active();
@@ -216,13 +244,22 @@
 				}
 				int output[2] = { -1, -1 };
 				if (item->next && pipe_open(output)) break;
-				if (item->command->type == NODE_SIMPLE) {
-					bash_command_set(node_text(item->command));
-					trap_run_debug();
+				int skip = 0;
+				if (item->command->type == NODE_SIMPLE) skip = pipeline_debug_trap(item->command, &input, output);
+				if (executor_stopped()) {
+					if (output[0] >= 0) close(output[0]);
+					if (output[1] >= 0) close(output[1]);
+					break;
 				}
 
 				pid_t pid = job_spawn(job);
 				if (pid == 0) {
+					if (skip) {
+						if (input >= 0) close(input);
+						if (output[0] >= 0) close(output[0]);
+						if (output[1] >= 0) close(output[1]);
+						child_exit(0);
+					}
 					if (async) background_child(job_control, input < 0);
 					pipeline_child(item, input, output);
 				}
@@ -259,10 +296,7 @@
 			dup2(input, STDIN_FILENO);
 			close(input);
 
-			if (last->command->type == NODE_SIMPLE) {
-				bash_command_set(node_text(last->command));
-				trap_run_debug();
-			}
+			// La trampa DEBUG de un comando simple la ejecuta execute_simple
 			execute(last->command);
 			int exit_code = shell.exit_code;
 			redirect_restore(&undo);

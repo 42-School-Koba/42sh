@@ -178,6 +178,7 @@
 		print(0, NULL, P_RESET_ALL);
 		cleanup_run_all();
 		functions_clear();
+		function_args_clear();
 		coproc_clear();
 		process_clear();
 		jobs_clear();

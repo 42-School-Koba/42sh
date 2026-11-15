@@ -240,8 +240,12 @@
 	void execute_conditional(const t_node *node) {
 		shell.lineno = node->line;
 		bash_command_set(node_text(node));
-		trap_run_debug();
+		int skip = trap_run_debug();
 		if (executor_stopped()) return;
+		if (skip) {
+			shell.exit_code = 0;
+			return;
+		}
 
 		int result = conditional_evaluate(node->conditional.expression);
 		if (result < 0)	shell.exit_code = expansion_status();

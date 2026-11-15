@@ -557,7 +557,8 @@
 
 	// Como declare_internal de bash con -f o -F. Sin nombres, lista las funciones (enteras, o con
 	// -F solo la línea de declare), filtradas por -r y -x. Con nombres: -p escribe como el listado,
-	// -r, -x, +r y +x cambian los atributos, y si no, se escribe solo la definición o, con -F, el nombre.
+	// -r, -x, +r y +x cambian los atributos, y si no, se escribe solo la definición o, con -F, el nombre
+	// (con extdebug, también la línea y el fichero donde se definió, como en bash).
 	// Un nombre que no existe devuelve 1 sin avisar
 	static int declare_functions(t_parse_result *result) {
 		int names_only		= has_option(result, 'F', 0);
@@ -595,6 +596,8 @@
 				if (set_readonly)	function->readonly = 1;
 				if (set_export)		function->exported = 1;
 				if (unset_export)	function->exported = 0;
+			} else if (names_only && shell.options.extdebug) {
+				printf("%s %d %s\n", function->name, function->line, (function->source) ? function->source : "");
 			} else if (names_only)			printf("%s\n", function->name);
 			else {
 				char *text = function_text(function->name, function->body);

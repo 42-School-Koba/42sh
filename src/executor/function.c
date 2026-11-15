@@ -82,8 +82,8 @@
 	#pragma region "Define"
 
 		// El cuerpo es el compuesto de la definición, con sus redirecciones. Una redefinición
-		// conserva export -f, como en bash
-		int function_define(const char *name, const t_node *body) {
+		// conserva export -f, como en bash. line es la del nombre (declare -F con extdebug)
+		int function_define(const char *name, const t_node *body, int line) {
 			t_function *old = function_find(name);
 			if (old && old->readonly) {
 				error_print("%s: readonly function", name);
@@ -99,7 +99,7 @@
 			function->name = ft_strdup(name);
 			function->source = ft_strdup(parser_source_name());
 			function->body = node_clone(body);
-			function->line = body->line;
+			function->line = line;
 			if (!function->name || !function->source) {
 				function_free(function);
 				error_print("%s: cannot allocate memory", name);
@@ -260,7 +260,7 @@
 				return;
 			}
 
-			function_define(name, definition->function.body);
+			function_define(name, definition->function.body, definition->line);
 			node_free(node);
 
 			t_function *function = function_find(name);
@@ -489,6 +489,14 @@
 			return (1);
 		}
 
+		// Con extdebug, los argumentos van a BASH_ARGV y BASH_ARGC, como en bash. Antes, si no
+		// lo estaban ya, las dos se llenan con los parámetros posicionales de quien llama
+		if (shell.options.extdebug) {
+			function_args_init();
+			call.args = argv + 1;
+			call.args_count = argc - 1;
+		}
+
 		call.function = function;
 		call.parser = parser_active();
 		call.line = shell.lineno;
@@ -503,14 +511,17 @@
 		shell.loop_level = 0;
 		cleanup_push(&call.cleanup, call_release, &call);
 
-		// Con set -T, la trampa DEBUG también salta al entrar, como en bash
-		trap_run_debug();
-		execute(function->body);
+		// Con set -T, la trampa DEBUG también salta al entrar, como en bash. Si extdebug salta
+		// el cuerpo, la función devuelve el código de la trampa sin la trampa RETURN; con 2,
+		// vuelve con 2 (bash se queda colgado)
+		int skip = trap_run_debug();
+		if (!skip) execute(function->body);
+		else if (!shell.returning) shell.exit_code = skip;
 
 		// return termina aquí. La trampa RETURN va antes de salir de la función, con su $?
 		shell.returning = 0;
 		int exit_code = shell.exit_code;
-		if (!executor_stopped()) trap_run_return();
+		if (!skip && !executor_stopped()) trap_run_return();
 		shell.exit_code = exit_code;
 
 		cleanup_pop(&call.cleanup);
@@ -567,6 +578,72 @@
 		return (shell.mode == MD_FILE && shell.startup.script);
 	}
 
+	#pragma region "Arguments"
+
+		// BASH_ARGV y BASH_ARGC, como en bash: cada llamada que añade algo (una función o un
+		// . con argumentos, con extdebug; un . sin ellos, siempre su fichero) pone sus argumentos
+		// del último al primero en BASH_ARGV y cuántos son en BASH_ARGC. Al fondo, desde la
+		// primera vez que hace falta, los parámetros posicionales de ese momento: al activar
+		// extdebug, al llamar con ella, o al leer una de las dos fuera de una función sin ella.
+		// Son de solo lectura y no cambian con set ni con shift
+		static char	**g_args_base;
+		static int	g_args_base_count;
+		static int	g_args_initialized;
+
+		void function_args_init(void) {
+			if (g_args_initialized) return;
+
+			g_args_base = array_clone(shell.env->argc, (const char **)shell.env->argv);
+			g_args_base_count = (g_args_base) ? shell.env->argc : 0;
+			g_args_initialized = 1;
+		}
+
+		void function_args_clear(void) {
+			array_free(g_args_base);
+			g_args_base = NULL;
+			g_args_base_count = 0;
+			g_args_initialized = 0;
+		}
+
+		static int args_count(const char *key) {
+			if (!shell.call_depth && !shell.options.extdebug) function_args_init();
+
+			int count = (g_args_initialized) ? 1 : 0;
+			if (!strcmp(key, "BASH_ARGV")) count = g_args_base_count;
+			for (const t_call *call = shell.call; call; call = call->outer) {
+				if (!call->args) continue;
+				count += (!strcmp(key, "BASH_ARGV")) ? call->args_count : 1;
+			}
+			return (count);
+		}
+
+		static char *args_get(const char *key, int index) {
+			static char number[32];
+			int argv = !strcmp(key, "BASH_ARGV");
+
+			for (const t_call *call = shell.call; call; call = call->outer) {
+				if (!call->args) continue;
+				if (!argv && !index) {
+					snprintf(number, sizeof(number), "%d", call->args_count);
+					return (number);
+				}
+				if (!argv) {
+					index--;
+					continue;
+				}
+				if (index < call->args_count) return (call->args[call->args_count - 1 - index]);
+				index -= call->args_count;
+			}
+			if (!argv) {
+				snprintf(number, sizeof(number), "%d", g_args_base_count);
+				return (number);
+			}
+			if (index < g_args_base_count) return (g_args_base[g_args_base_count - 1 - index]);
+			return (NULL);
+		}
+
+	#pragma endregion
+
 	// Las llamadas en la pila: funciones y .
 	static int stack_frames(void) {
 		int frames = 0;
@@ -582,6 +659,7 @@
 			return (stack_frames() + bottom);
 		}
 		if (!strcmp(key, "BASH_SOURCE") || !strcmp(key, "BASH_LINENO")) return (stack_frames() + bottom);
+		if (!strcmp(key, "BASH_ARGV") || !strcmp(key, "BASH_ARGC")) return (args_count(key));
 		return (-1);
 	}
 
@@ -590,6 +668,7 @@
 		int count = function_stack_count(key);
 
 		if (count < 0 || index < 0 || index >= count) return (NULL);
+		if (!strcmp(key, "BASH_ARGV") || !strcmp(key, "BASH_ARGC")) return (args_get(key, index));
 
 		const t_call *call = shell.call;
 		for (int i = 0; i < index && call; ++i) call = call->outer;

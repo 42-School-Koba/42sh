@@ -150,8 +150,15 @@
 			var = variable_get(shell.env, name, 1);
 			shell.error = 0;
 
+			// Las de la pila (FUNCNAME, BASH_ARGV...) también cuentan desde el final
 			int stack = function_stack_count(name);
 			if (stack >= 0) {
+				if (index < 0) index = index_add(index, stack);
+				if (index < 0) {
+					error_print("%s: bad array subscript", name);
+					shell.exit_code = 1;
+					return (0);
+				}
 				const char *item = (index > INT_MAX) ? NULL : function_stack_get(name, (int)index);
 				if (item) value_add(value, item);
 				return (0);

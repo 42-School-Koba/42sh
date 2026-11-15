@@ -290,3 +290,39 @@ rc: 0
 [']
 --- stderr
 --- ficheros
+
+@ mejora: extdebug, saltar un comando de un pipeline
+shopt -s extdebug; trap 'case $BASH_COMMAND in *SKIP*) (exit 1);; esac' DEBUG
+echo SKIP | cat; echo "${PIPESTATUS[@]}"
+cat < /dev/null | echo SKIP; echo "${PIPESTATUS[@]}"
+@@
+rc: 0
+--- stdout
+0 0
+0 0
+--- stderr
+--- ficheros
+
+@ mejora: -O extdebug al arrancar activa la opción sin buscar un depurador
+$0 -O extdebug -c 'shopt extdebug; f(){ echo "[${BASH_ARGV[@]}]"; }; f a' x y z
+@@
+rc: 0
+--- stdout
+extdebug       	on
+[a z y]
+--- stderr
+--- ficheros
+
+@ mejora: extdebug, la trampa DEBUG que devuelve 2 al entrar en una función
+shopt -s extdebug; f(){ echo cuerpo; }; trap 'echo RET' RETURN
+trap 'if [[ $BASH_COMMAND == f && ${FUNCNAME[0]} == f ]]; then (exit 2); fi' DEBUG; f; echo "f=$?"
+trap - DEBUG; f; echo "f=$?"
+@@
+rc: 0
+--- stdout
+f=2
+cuerpo
+RET
+f=0
+--- stderr
+--- ficheros

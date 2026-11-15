@@ -4,6 +4,7 @@
 	#include "internal/cleanup.h"
 	#include "internal/shell.h"
 	#include "executor/function.h"
+	#include "executor/executor.h"
 	#include "executor/jobs.h"
 	#include "terminal/terminal.h"
 	#include "terminal/input.h"
@@ -159,22 +160,25 @@
 		// return, que dejan el suyo, como en bash
 		// Una trampa que vuelve a mandar su señal se ejecuta dentro de sí misma: sin pila, como
 		// las funciones, avisa y no se ejecuta (bash se cae con SIGSEGV)
-		static void run_trap(int index) {
-			if (!g_traps[index] || !*g_traps[index]) return;
+		// Devuelve el código de la trampa, o 0 si no hay
+		static int run_trap(int index) {
+			if (!g_traps[index] || !*g_traps[index]) return (0);
 			if (executor_stack_exhausted()) {
 				error_print("trap: maximum trap nesting level exceeded");
-				return;
+				return (0);
 			}
 
 			char *command = ft_strdup(g_traps[index]);
-			if (!command) return;
+			if (!command) return (0);
 
 			int exit_code = shell.exit_code;
 			int outer_status = g_status;
 			g_status = exit_code;
 			run_command(index, command);
+			int trap_code = shell.exit_code;
 			g_status = outer_status;
 			if (!shell.exit && !shell.returning) shell.exit_code = exit_code;
+			return (trap_code);
 		}
 
 	#pragma endregion
@@ -219,11 +223,20 @@
 	}
 
 	// Detrás de la trampa DEBUG se avisa de los trabajos, como bash
-	void trap_run_debug(void) {
-		if (g_active[TRAP_DEBUG]) return;
+	// Con extdebug, si la trampa no devuelve 0 la orden no se ejecuta, y si devuelve 2 dentro de
+	// una función o de un fichero leído con ., además se vuelve de él con 2, como en bash.
+	// Devuelve el código de la trampa cuando hay que saltar la orden, o 0
+	int trap_run_debug(void) {
+		if (g_active[TRAP_DEBUG]) return (0);
 		int has_trap = (g_traps[TRAP_DEBUG] && *g_traps[TRAP_DEBUG]);
-		run_trap(TRAP_DEBUG);
+		int trap_code = run_trap(TRAP_DEBUG);
 		if (has_trap) jobs_notify_point();
+		if (!has_trap || !shell.options.extdebug || executor_stopped()) return (0);
+		if (trap_code == 2 && (shell.call_depth || shell.source_level)) {
+			shell.returning = 1;
+			shell.exit_code = 2;
+		}
+		return (trap_code);
 	}
 
 	// Un return en la trampa RETURN la termina, y no a quien vuelve: bash la dispararía otra vez
