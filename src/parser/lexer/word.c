@@ -698,6 +698,29 @@
 
 	#pragma endregion
 
+	#pragma region "Arithmetic Subscript"
+
+		// En la aritmética, el índice de nombre[...] no se expande aquí: lo expande el evaluador,
+		// una sola vez, como bash ($(( a[$k] )) con k='x]' encuentra la clave x]). Se copia tal
+		// cual hasta el ] que lo cierra, sin contar los que van entre comillas o escapados
+		static void segment_raw_subscript(t_lexer *lexer, t_word_builder *word, t_quote base) {
+			int depth = 0;
+			int quote = 0;
+
+			while (lex_peek_raw(lexer) != LEX_END) {
+				int c = lex_advance(lexer);
+				word_add_char(word, base, c);
+				if (c == '\\' && lex_peek_raw(lexer) != LEX_END)	word_add_char(word, base, lex_advance(lexer));
+				else if (quote && c == quote)						quote = 0;
+				else if (quote)										;
+				else if (c == '\'' || c == '"')					quote = c;
+				else if (c == '[')									depth++;
+				else if (c == ']' && --depth == 0)					return;
+			}
+		}
+
+	#pragma endregion
+
 	#pragma region "Segments"
 
 		// Trocea un texto en segmentos como lo haría el lexer dentro de una palabra, pero sin que
@@ -723,11 +746,15 @@
 			lexer->recording = 1;
 
 			int failed = 0;
+			int in_name = 0;
 			while (!failed) {
 				int c = lex_peek(lexer);
+				int was_name = in_name;
 
 				if (c == LEX_END) break;
-				if (c == '\\')									segment_escape(lexer, &word, mode, base);
+				in_name = 0;
+				if (c == '[' && mode == SEGMENT_ARITH && was_name)	segment_raw_subscript(lexer, &word, base);
+				else if (c == '\\')								segment_escape(lexer, &word, mode, base);
 				else if (c == '\'' && as_word)					failed = scan_single(lexer, &word);
 				else if (c == '"' && as_word)					failed = scan_double(lexer, &word);
 				else if (c == '"' && !as_word && mode != SEGMENT_HEREDOC) {
@@ -742,7 +769,10 @@
 				}
 				else if (c == '$')								failed = scan_dollar(lexer, &word, base);
 				else if (c == '`')								failed = scan_backtick(lexer, &word, base);
-				else											word_add_char(&word, base, lex_advance(lexer));
+				else {
+					in_name = (isalpha(c) || c == '_' || (was_name && isdigit(c)));
+					word_add_char(&word, base, lex_advance(lexer));
+				}
 			}
 
 			if (failed || lexer->error) {

@@ -1208,14 +1208,35 @@
 
 		#pragma region "Element"
 
-			// Como valid_array_reference de bash: nombre[subíndice], con un nombre válido y un
-			// subíndice no vacío. Devuelve 1 con copias del nombre y del subíndice
+			// El ] que equilibra el [ de text, como skipsubscript de bash: los corchetes entre
+			// comillas o tras \\ no cuentan. Devuelve su posición, o 0 si no lo hay
+			static size_t subscript_close(const char *text) {
+				int depth = 0;
+
+				for (size_t i = 0; text[i]; ++i) {
+					char c = text[i];
+					if (c == '\\' && text[i + 1]) i++;
+					else if (c == '\'' || c == '"') {
+						for (i++; text[i] && text[i] != c; ++i)
+							if (c == '"' && text[i] == '\\' && text[i + 1]) i++;
+						if (!text[i]) return (0);
+					}
+					else if (c == '[') depth++;
+					else if (c == ']' && --depth == 0) return (i);
+				}
+				return (0);
+			}
+
+			// Como valid_array_reference de bash: nombre[subíndice], con un nombre válido, un
+			// subíndice no vacío y el ] que lo cierra al final (a[x]] no lo es). Devuelve 1 con
+			// copias del nombre y del subíndice
 			int variable_array_reference(const char *text, char **name, char **subscript) {
 				const char	*bracket = strchr(text, '[');
 				size_t		len = ft_strlen(text);
 
 				*name = *subscript = NULL;
 				if (!bracket || bracket == text || text[len - 1] != ']' || (size_t)(bracket - text) + 2 >= len) return (0);
+				if ((size_t)(bracket - text) + subscript_close(bracket) != len - 1) return (0);
 
 				*name = ft_strndup(text, bracket - text);
 				if (!*name || variable_validate(*name)) return (free(*name), *name = NULL, 0);

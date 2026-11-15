@@ -274,3 +274,20 @@ export 'e[1]+=v'; echo $?
 a=(1 2); readonly 'a[1]=z'; declare -p a
 declare -A g; export 'g[k]=v'; declare -p g
 export 'q=a[1]'; echo "$q"
+
+@ salida script: assoc_expand_once y cuántas veces se expande la clave de un asociativo en (( )), let, test -v, [[ -v ]] y unset
+t(){ printf '%s => ' "$1"; eval "$1" 2>&1 | tr '\n' ' '; echo; }
+for o in -u -s; do
+shopt $o assoc_expand_once; echo "== $o"
+t 'declare -A a; k="\$(echo hi)"; (( a[\$k]=1 )); declare -p a'
+t 'declare -A a; k="\$(echo hi)"; (( a[$k]=1 )); declare -p a'
+t 'declare -A a; k="\$(echo hi)"; a[$k]=5; echo $(( a[\$k] )) $(( a[$k] ))'
+t 'declare -A a; k="x y"; (( a[\$k]=1 )); declare -p a'
+t 'declare -A a; k="\$(echo hi)"; let "a[\$k]=2"; declare -p a'
+t 'declare -A a; k="\$(echo hi)"; a[$k]=1; test -v "a[$k]" && echo tv; [[ -v a[$k] ]] && echo cv'
+t 'declare -A a; k="\$(echo hi)"; a[$k]=1; unset "a[$k]"; declare -p a'
+t 'declare -A a; k2="x]"; a[$k2]=4; echo $(( a[$k2] )); (( a[$k2]+=1 )); declare -p a'
+t 'declare -A a; a["x]"]=4; unset "a[x]]"; declare -p a; unset "a[x\]]"; declare -p a'
+t 'b=(1 2 3); i=1; echo $(( b[$i] + b[i+1] )); (( b[$i]=9 )); let "b[\$i]+=1"; declare -p b'
+t 'declare -A a; a[k]=3; for (( i=a[k]; i>0; i-- )); do printf %s $i; done'
+done

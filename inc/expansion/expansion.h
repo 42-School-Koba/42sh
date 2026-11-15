@@ -105,7 +105,7 @@
 
 	// Parámetros (parameter.c y operator.c)
 	int		parameter_expand(t_expander *exp, const t_part *part);
-	int		parameter_is_set(const char *text, int reference);
+	int		parameter_is_set(const char *text, int reference, int expand_key);
 	void	parameter_array_values(const char *name, t_value *value, int keys);
 	void	value_free(t_value *value);
 	void	value_add(t_value *value, const char *item);
@@ -114,6 +114,7 @@
 
 	// Aritmética (arithmetic.c). Devuelven 1 si falla, con el error avisado
 	int			arith_evaluate(const char *expression, const char *command, long *value);
+	int			arith_evaluate_raw(const char *expression, const char *command, long *value);
 	int			arith_expand(const char *text, size_t len, const char *command, long *value);
 	int			arith_subscript(const char *subscript, long *value);
 	int			arith_integer(const char *text, long *value);

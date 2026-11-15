@@ -67,8 +67,16 @@
 	static int delete_element(t_var *var, const char *subscript) {
 		const char *name = var->key;
 
+		// La clave se vuelve a expandir, como en bash, salvo con assoc_expand_once
 		if (var->flags & VAR_ASSOCIATIVE) {
-			variable_assoc_remove(shell.env, name, subscript);
+			if (shell.options.assoc_expand_once) {
+				variable_assoc_remove(shell.env, name, subscript);
+				return (0);
+			}
+			char *key = expand_text(subscript, strlen(subscript), SEGMENT_WORD, 1);
+			if (!key) return (1);
+			variable_assoc_remove(shell.env, name, key);
+			free(key);
 			return (0);
 		}
 
@@ -163,7 +171,14 @@
 			error_print("unset: %s: cannot unset: readonly function", arg);
 			ret = 1;
 		} else if (var && subscript) {
+			// La clave puede volver a expandirse, con un $(...) que crea un hijo: el nombre y el
+			// índice tienen que poder liberarse si ese hijo sale
+			t_cleanup name_cleanup, subscript_cleanup;
+			expansion_hold(&name_cleanup, release_string, &name);
+			expansion_hold(&subscript_cleanup, release_string, &subscript);
 			ret = delete_element(var, subscript);
+			cleanup_pop(&subscript_cleanup);
+			cleanup_pop(&name_cleanup);
 		} else if (function) {
 			function_unset(arg);
 		} else if (var && nameref) {
@@ -181,6 +196,10 @@
 #pragma endregion
 
 #pragma region "Unset"
+
+	static void release_options(void *data) {
+		free_options(data);
+	}
 
 	int bt_unset(int argc, char **argv) {
 		t_long_option long_opts[] = {
@@ -206,8 +225,12 @@
 			return (free_options(result), 1);
 		}
 
+		// La clave de un elemento puede expandirse con un $(...), que crea un hijo
+		t_cleanup cleanup;
+		cleanup_push(&cleanup, release_options, result);
 		for (int i = 0; i < result->argc; ++i)
 			if (unset_name(result->argv[i], only_function, only_variable, nameref)) ret = 1;
+		cleanup_pop(&cleanup);
 
 		return (free_options(result), ret);
 	}

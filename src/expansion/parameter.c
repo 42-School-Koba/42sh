@@ -340,7 +340,9 @@
 		// -v y -R de test y [[ ]], como en bash: un nombre con o sin [índice] que tiene valor (en
 		// un array, el elemento 0), o un número que no pasa de $#. Con reference, el nombre tiene
 		// que ser una referencia (declare -n) a lo que sea
-		int parameter_is_set(const char *text, int reference) {
+		// -v: con expand_key, la clave de un asociativo se expande otra vez (test -v sin
+		// assoc_expand_once, como bash); sin él se usa tal cual ([[ -v ]], que ya la ha expandido)
+		int parameter_is_set(const char *text, int reference, int expand_key) {
 			long number = 0;
 
 			if (reference) {
@@ -362,7 +364,13 @@
 			t_cleanup name_cleanup, subscript_cleanup;
 			expansion_hold(&name_cleanup, release_string, &name);
 			expansion_hold(&subscript_cleanup, release_string, &subscript);
-			if (len && !text[len] && value_get(name, subscript, &value) == 0) set = value.set;
+			t_var *assoc = NULL;
+			if (len && !text[len] && subscript && !expand_key && strcmp(subscript, "@") && strcmp(subscript, "*")) {
+				assoc = variable_get(shell.env, name, 1);
+				if (assoc && !(assoc->flags & VAR_ASSOCIATIVE)) assoc = NULL;
+			}
+			if (assoc)															set = (variable_assoc_get(shell.env, name, subscript) != NULL);
+			else if (len && !text[len] && value_get(name, subscript, &value) == 0)	set = value.set;
 			cleanup_pop(&subscript_cleanup);
 			cleanup_pop(&name_cleanup);
 

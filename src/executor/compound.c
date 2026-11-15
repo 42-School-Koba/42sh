@@ -293,7 +293,7 @@
 				xtrace_owned(ft_strjoin_sep("(( ", expanded, " ))", J_FREE_NONE));
 				cleanup_pop(&cleanup);
 			}
-			int failed = arith_evaluate(expanded, "((", value);
+			int failed = arith_evaluate_raw(expanded, "((", value);
 			free(expanded);
 			return (failed);
 		}

@@ -147,7 +147,10 @@
 				cleanup_pop(&cleanup);
 			}
 
-			int result = !condition_unary(cond->operator, arg);
+			// En [[ -v ]] la clave de un asociativo ya está expandida: no se vuelve a expandir
+			int result = 0;
+			if (cond->operator && !strcmp(cond->operator, "-v"))	result = !parameter_is_set(arg, 0, 0);
+			else													result = !condition_unary(cond->operator, arg);
 			free(arg);
 			return (result);
 		}

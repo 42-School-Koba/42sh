@@ -197,8 +197,8 @@
 				case 'z':	return (arg[0] == '\0');
 				case 'o':	return (option_enabled(arg));
 				case 't':	return (is_terminal(arg));
-				case 'v':	return (parameter_is_set(arg, 0));
-				case 'R':	return (parameter_is_set(arg, 1));
+				case 'v':	return (parameter_is_set(arg, 0, !shell.options.assoc_expand_once));
+				case 'R':	return (parameter_is_set(arg, 1, 0));
 				case 'r':	return (file_access(arg, R_OK));
 				case 'w':	return (file_access(arg, W_OK));
 				case 'x':	return (file_access(arg, X_OK));

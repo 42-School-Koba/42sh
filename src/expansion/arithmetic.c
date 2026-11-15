@@ -60,6 +60,7 @@
 		int			failed;
 		const char	*command;			// prefijo de los errores: ((, let o el nombre de ${x:...}
 		const char	*context;			// el builtin que está asignando, para declare -i
+		int			expand_keys;		// la clave de un asociativo se expande (ver arith_evaluate)
 	} g_arith;
 
 #pragma endregion
@@ -171,13 +172,42 @@
 			int flags = 0;
 			if (shell.options.allexport) flags = VAR_EXPORTED;
 			shell.error = 0;
-			int failed = assign_text(text, NULL, flags, 0, 0);
+			// Con el índice ya separado, el = está justo detrás de su ]: la clave puede llevar otro ]
+			long equals = -1;
+			if (subscript) equals = (long)(len + strlen(subscript) + 2);
+			int failed = assign_text_at(text, equals, NULL, flags, 0, 0);
 			if (failed && (shell.error == E_VAR_READONLY || shell.error == E_VAR_ARITHMETIC || shell.error == E_NO_MEMORY || shell.discard || shell.exit)) g_arith.failed = 1;
 			free(text);
 		}
 
+		// nombre o nombre[índice]. En un asociativo la clave se expande o no según expand_keys
 		static void bind_variable(const char *token, long value) {
 			if (!token || !*token) return;
+
+			const char *bracket = strchr(token, '[');
+			if (bracket) {
+				size_t	len = (size_t)(bracket - token);
+				char	*name = ft_strndup(token, len);
+				t_var	*var = NULL;
+				if (name) var = variable_get(shell.env, name, 1);
+				shell.error = 0;
+				free(name);
+				if (var && (var->flags & VAR_ASSOCIATIVE)) {
+					char *key = ft_strndup(bracket + 1, strlen(bracket + 1) - 1);
+					if (key && g_arith.expand_keys) {
+						char *expanded = expand_text(key, strlen(key), SEGMENT_WORD, 0);
+						free(key);
+						key = expanded;
+					}
+					if (!key) {
+						g_arith.failed = 1;
+						return;
+					}
+					bind_text(token, len, key, value);
+					free(key);
+					return;
+				}
+			}
 			bind_text(token, strlen(token), NULL, value);
 		}
 
@@ -209,7 +239,9 @@
 			shell.error = 0;
 			*exists = (var != NULL || stack >= 0);
 			if (var && (var->flags & VAR_ASSOCIATIVE)) {
-				char *key = expand_text(subscript, strlen(subscript), SEGMENT_WORD, 0);
+				char *key = NULL;
+				if (g_arith.expand_keys)	key = expand_text(subscript, strlen(subscript), SEGMENT_WORD, 0);
+				else						key = ft_strdup(subscript);
 				if (!key) return (1);
 				*value = variable_assoc_get(shell.env, name, key);
 				free(key);
@@ -957,17 +989,32 @@
 		// Una expresión ya expandida. command va delante de los errores: ((, let... o NULL.
 		// Devuelve 1 si falla, con el error avisado. Un índice que falla, o set -u, además
 		// descartan la orden o terminan el shell, como en bash
-		int arith_evaluate(const char *expression, const char *command, long *value) {
+		static int evaluate(const char *expression, const char *command, long *value, int expand_keys) {
 			int			failed = g_arith.failed;
 			const char	*saved_command = g_arith.command;
+			int			saved_keys = g_arith.expand_keys;
 
 			g_arith.failed = 0;
 			g_arith.command = command;
+			g_arith.expand_keys = expand_keys;
 			*value = subexpr(NULL, expression);
 			int result = g_arith.failed;
 			g_arith.failed = failed;
 			g_arith.command = saved_command;
+			g_arith.expand_keys = saved_keys;
 			return (result);
+		}
+
+		// Una expresión ya expandida, como la de let, la de declare -i o un operando de test: la
+		// clave de un asociativo se vuelve a expandir, salvo con assoc_expand_once, como en bash
+		int arith_evaluate(const char *expression, const char *command, long *value) {
+			return (evaluate(expression, command, value, !shell.options.assoc_expand_once));
+		}
+
+		// La de (( )), $(( )) o for (( )), expandida con SEGMENT_ARITH, que deja los índices tal
+		// cual: el evaluador los expande una vez
+		int arith_evaluate_raw(const char *expression, const char *command, long *value) {
+			return (evaluate(expression, command, value, 1));
 		}
 
 	#pragma endregion
@@ -981,7 +1028,7 @@
 			char *expanded = expand_text(text, len, SEGMENT_ARITH, 0);
 			if (!expanded) return (-1);
 
-			int failed = arith_evaluate(expanded, command, value);
+			int failed = arith_evaluate_raw(expanded, command, value);
 			free(expanded);
 			return (failed);
 		}
