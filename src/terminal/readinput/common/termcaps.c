@@ -153,7 +153,37 @@
 		if (cols > 0) terminal.cols = cols;
 	}
 
+	// LINES y COLUMNS, como sh_set_lines_and_columns de bash: en el ámbito que se ve (una local
+	// de la función en curso), sin ser enteras, y con aviso si son de solo lectura
+	void terminal_size_variables(int rows, int cols) {
+		char number[32];
+
+		snprintf(number, sizeof(number), "%d", rows);
+		if (variable_scalar_set(shell.env, "LINES", number, 0, VAR_NONE, 0) && shell.error == E_VAR_READONLY) error_print("LINES: readonly variable");
+		snprintf(number, sizeof(number), "%d", cols);
+		if (variable_scalar_set(shell.env, "COLUMNS", number, 0, VAR_NONE, 0) && shell.error == E_VAR_READONLY) error_print("COLUMNS: readonly variable");
+		shell.error = 0;
+	}
+
+	// checkwinsize, como get_new_window_size de bash: si fd es un terminal, LINES y COLUMNS
+	// pasan a ser su tamaño. Devuelve las columnas, o 0 si no lo es
+	int terminal_size_check(int fd) {
+		struct winsize size;
+
+		if (fd < 0 || ioctl(fd, TIOCGWINSZ, &size) || !size.ws_row || !size.ws_col) return (0);
+		terminal_size_variables(size.ws_row, size.ws_col);
+		return (size.ws_col);
+	}
+
+	// Al empezar a editar por primera vez y al cambiar de tamaño, el editor pone LINES y COLUMNS
+	// con el tamaño del terminal, por encima de las del entorno, como readline en bash
+	void terminal_size_announce(void) {
+		if (shell.mode != MD_INTERACTIVE || (!shell.options.emacs && !shell.options.vi)) return;
+		terminal_size_variables(terminal.rows, terminal.cols);
+	}
+
 	int terminal_initialize() {
+		static int announced;
 		char *termtype = getenv("TERM");
 		if (!termtype) { termtype = "dumb"; shell.options.emacs = 0; shell.options.vi = 0; }
 
@@ -162,6 +192,8 @@
 		if (success == 0)	{ write(STDERR_FILENO, "Terminal type is not defined.\n", 31);				return (1); }
 
 		terminal_update_limits();
+		if (!announced) terminal_size_announce();
+		announced = 1;
 
 		return (0);
 	}

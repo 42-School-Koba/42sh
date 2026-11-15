@@ -1,5 +1,6 @@
 #pragma region "Includes"
 
+	#include "terminal/readinput/termcaps.h"
 	#include "executor/executor.h"
 	#include "executor/jobs.h"
 	#include "terminal/terminal.h"
@@ -76,6 +77,9 @@
 		if (getpid() != getpgrp()) setpgid(0, 0);
 		g_shell_pgid = getpgrp();
 		tcsetpgrp(g_tty, g_shell_pgid);
+
+		// Como el get_tty_state del arranque en bash: con checkwinsize, LINES y COLUMNS
+		if (shell.options.checkwinsize) terminal_size_check(g_tty);
 	}
 
 #pragma endregion

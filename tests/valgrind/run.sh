@@ -85,9 +85,12 @@
 	# programa, y todos los que el proceso abre por su cuenta, que salen con su traza. La
 	# excepción son las tuberías del 10 al 63 (valgrind no les pone nombre): las de <(...) y
 	# >(...), que como en bash van al libre más alto por debajo del 64 y son para el programa
-	# (cat /dev/fd/63). Los internos van del 255 hacia abajo
+	# (cat /dev/fd/63). Los internos van del 255 hacia abajo. Los que abre por su cuenta un
+	# programa lanzado por 42sh (el Command del informe no es 42sh), como el /dev/ptmx de script,
+	# no dependen de 42sh y no cuentan
 	open_fds() {
-		awk -v logs="$2/" '
+		awk -v logs="$2/" -v sh42="$SH42" '
+			/== Command: / { program = (index($0, "Command: " sh42) == 0) }
 			/Open (file descriptor|AF_)/ {
 				if (pending) { found = 1 }
 				pending = 0
@@ -98,7 +101,7 @@
 				next
 			}
 			pending && /<inherited from parent>/ { if (number >= 10 && !(unnamed && number < 64)) found = 1; pending = 0; next }
-			pending && /(at|by) 0x/ { found = 1; pending = 0; next }
+			pending && /(at|by) 0x/ { if (!program) found = 1; pending = 0; next }
 			END { if (pending) found = 1; exit(found ? 0 : 1) }
 		' "$1"
 	}

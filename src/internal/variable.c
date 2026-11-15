@@ -2057,10 +2057,8 @@
 		default_add(env,		"OPTERR",			"1",							VAR_NONE,					1, 0);
 		default_add(env,		"PPID",				ft_itoa(shell.parent_pid),		VAR_INTEGER | VAR_READONLY,	1, 1);		//	De solo lectura, como en bash
 
-		// Terminal
-		// Las del entorno mandan, y sin terminal no hay tamaño que poner, como en bash
-		if (terminal.cols > 0) default_add(env,	"COLUMNS",	ft_itoa(terminal.cols),			VAR_INTEGER,				0, 1);
-		if (terminal.rows > 0) default_add(env,	"LINES",	ft_itoa(terminal.rows),			VAR_INTEGER,				0, 1);
+		// LINES y COLUMNS no se crean al arrancar: las pone el editor al empezar y checkwinsize
+		// tras cada trabajo, como en bash
 		dynamic_initialize(env);
 		default_add(env,		"UID",				ft_itoa(shell.uid),				VAR_INTEGER | VAR_READONLY,	1, 1);		//	De solo lectura, como en bash
 		default_add(env,		"EUID",				ft_itoa(shell.euid),			VAR_INTEGER | VAR_READONLY,	1, 1);		//	De solo lectura, como en bash

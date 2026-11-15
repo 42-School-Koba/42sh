@@ -1424,6 +1424,26 @@ def test_salida_de_fondo_al_editar(home):
 	return True, ""
 
 
+def test_lines_columns(home):
+	"""LINES y COLUMNS como en bash: el editor las pone con el tamaño del terminal al empezar y al
+	redimensionar, también sin checkwinsize, como readline."""
+	term = start(80, 24, home)
+	term.action("\x0c", quiet=0.3)
+	term.action("echo A[$COLUMNS $LINES]\r", quiet=0.4)
+	lines = screen_text(term)
+	term.resize(50, 20)
+	term.action("echo B[$COLUMNS $LINES]\r", quiet=0.4)
+	term.action("shopt -u checkwinsize\r", quiet=0.3)
+	term.resize(60, 22)
+	term.action("echo C[$COLUMNS $LINES]\r", quiet=0.4)
+	lines += screen_text(term)
+	term.close("exit\r")
+	for expected in ("A[80 24]", "B[50 20]", "C[60 22]"):
+		if expected not in lines:
+			return False, f"falta {expected}: {[line for line in lines if line]}"
+	return True, ""
+
+
 def test_fc(home):
 	"""fc como bash: lista con el número y un tabulador, -s cambia texto y ocupa en el historial
 	el lugar de fc, y la edición abre el editor y ejecuta lo editado mostrándolo (set -v)."""

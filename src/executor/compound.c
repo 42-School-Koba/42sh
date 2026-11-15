@@ -2,6 +2,7 @@
 
 #pragma region "Includes"
 
+	#include "terminal/readinput/termcaps.h"
 	#include "executor/xtrace.h"
 	#include "executor/executor.h"
 	#include "expansion/expansion.h"
@@ -414,14 +415,18 @@
 			return (width);
 		}
 
-		// COLUMNS, o el ancho del terminal, o 80, como default_columns de bash
+		// COLUMNS, o con checkwinsize el ancho del terminal (que pasa a LINES y COLUMNS), o 80,
+		// como default_columns de bash
 		static int select_columns(void) {
-			const char		*value = variable_scalar_get(shell.env, "COLUMNS");
-			struct winsize	size;
+			const char *value = variable_scalar_get(shell.env, "COLUMNS");
 
 			if (value && atoi(value) > 0) return (atoi(value));
-			if (!ioctl(STDERR_FILENO, TIOCGWINSZ, &size) && size.ws_col > 0) return (size.ws_col);
-			return (80);
+			int columns = 0;
+			if (shell.options.checkwinsize) {
+				int tty = job_control_terminal();
+				columns = terminal_size_check((tty >= 0) ? tty : STDERR_FILENO);
+			}
+			return ((columns > 0) ? columns : 80);
 		}
 
 	#pragma endregion

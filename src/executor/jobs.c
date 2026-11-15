@@ -2,6 +2,7 @@
 
 	#include "executor/executor.h"
 	#include "executor/jobs.h"
+	#include "terminal/readinput/termcaps.h"
 	#include "terminal/terminal.h"
 	#include "internal/shell.h"
 	#include "internal/trap.h"
@@ -732,6 +733,14 @@
 			int i = 0;
 			for (const t_process *process = job->processes; process; process = process->next)
 				codes[i++] = status_code(process->status);
+		}
+
+		// checkwinsize: tras un trabajo en primer plano, no una sustitución ni en un subshell,
+		// LINES y COLUMNS con el tamaño del terminal del control de trabajos, o del de stderr,
+		// como en bash
+		if (shell.options.checkwinsize && !job->internal && !shell.is_child) {
+			int tty = job_control_terminal();
+			terminal_size_check((tty >= 0) ? tty : STDERR_FILENO);
 		}
 		if (job_is_stopped(job)) return (job_stopped(job));
 

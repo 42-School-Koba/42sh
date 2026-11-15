@@ -18,5 +18,8 @@
 	//	-------- INITIALIZE --------
 	void	terminal_update_limits();
 	int		terminal_initialize();
+	void	terminal_size_variables(int rows, int cols);
+	int		terminal_size_check(int fd);
+	void	terminal_size_announce(void);
 
 #pragma endregion

@@ -309,3 +309,20 @@ $0 -c 'set -t; echo a; echo b'
 $0 -c 'eval "set -t"; echo c'
 . ./f
 echo fin
+
+@ salida: checkwinsize, LINES y COLUMNS tras cada trabajo en primer plano
+cat > c.sh <<'FIN'
+echo "a[$COLUMNS $LINES]"; true; /bin/true; echo "c[$COLUMNS $LINES]"; declare -p COLUMNS
+stty cols 66; echo "d[$COLUMNS]"; shopt -u checkwinsize; stty cols 55; /bin/true; echo "f[$COLUMNS]"
+shopt -s checkwinsize; for t in 'x=$(/bin/true)' '(true)' 'true | true' '/bin/true & wait' 'eval true' 'f(){ /bin/true; }; f' '{ /bin/true; } 2>/dev/null' '/bin/true 2>/dev/null' '(/bin/true; echo "in[$COLUMNS]")'; do COLUMNS=10; eval "$t"; echo "$t [$COLUMNS]"; done
+readonly COLUMNS; /bin/true; g(){ local LINES=1; /bin/true; echo "g[$LINES]"; }; unset LINES; g; echo "[$LINES]"
+FIN
+script -qec "stty cols 77 rows 33; env -u COLUMNS -u LINES $0 c.sh" /dev/null | tr -d '\r'
+
+@ salida: checkwinsize y el ancho de select
+cat > s.sh <<'FIN'
+select x in a; do break; done <<< 1; echo "s[$COLUMNS]"
+shopt -u checkwinsize; unset COLUMNS; stty cols 40
+select x in aaaaaaaaaaaaaaaaaaaaaaa bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb ccccccccccccccccccccc ddddddddddd; do break; done <<< 1; echo "s2[$COLUMNS]"
+FIN
+script -qec "stty cols 77 rows 33; env -u COLUMNS -u LINES $0 s.sh" /dev/null | tr -d '\r'

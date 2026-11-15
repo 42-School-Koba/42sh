@@ -1056,6 +1056,7 @@
 			int		old_top = (g_screen.top != 0);
 
 			terminal_update_limits();
+			terminal_size_announce();
 			size_t width = columns();
 
 			// Las filas no se han movido: el cursor sigue en su columna, o en la última si ya no cabe
