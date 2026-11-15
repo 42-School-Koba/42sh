@@ -179,6 +179,34 @@ unset SECONDS RANDOM; echo "[$SECONDS] [$RANDOM]"; SECONDS=7; RANDOM=3; echo $SE
 env | grep -c '^SECONDS='
 readonly EPOCHSECONDS; EPOCHSECONDS=1; echo $?
 
+@ salida: una asignación temporal a una dinámica es un valor normal durante la orden, y después sigue como antes (AFL: se caía)
+SECONDS=100 eval 'echo in:$SECONDS'; echo out:$(( SECONDS < 50 ))
+RANDOM=5 eval 'echo $RANDOM $RANDOM'; RANDOM=5; echo $RANDOM
+SECONDS=70 :; echo $(( SECONDS < 70 ))
+f(){ echo f:$SECONDS; SECONDS=300; echo g:$SECONDS; }; SECONDS=50 f; echo h:$(( SECONDS < 300 ))
+LINENO=99 eval 'echo $LINENO'; echo $LINENO
+x=1 EPOCHSECONDS=3 eval 'echo ${#EPOCHSECONDS}'; echo ${#EPOCHSECONDS}
+SRANDOM=1 eval 'echo $SRANDOM'; [ ${#SRANDOM} -gt 1 ] && echo largo
+BASHPID=1 eval 'echo $BASHPID'; [ "$BASHPID" = "$$" ] && echo pid
+RANDOM=9 declare -p RANDOM | sed 's/=.*//'
+HISTCMD=4 eval 'echo $HISTCMD'
+EPOCHREALTIME=x eval 'echo $EPOCHREALTIME'; [[ $EPOCHREALTIME == *.* ]] && echo real
+SECONDS=100 SECONDS=200 eval 'echo $SECONDS'; echo $(( SECONDS < 100 ))
+set -o posix; SECONDS=500 :; echo p:$(( SECONDS >= 500 )); RANDOM=5 :; echo $RANDOM; set +o posix
+SECONDS=400 export y=2; echo e:$(( SECONDS < 400 ))
+
+@ salida: una dinámica convertida en array es un array normal (AFL: se caía)
+declare -a RANDOM=3; declare -p RANDOM; echo $RANDOM $RANDOM
+SRANDOM=(1 2); declare -p SRANDOM; echo $SRANDOM
+SECONDS[1]=4; declare -p SECONDS; echo ${SECONDS[1]}
+declare -A LINENO; declare -p LINENO; echo "[$LINENO]"
+declare -a EPOCHSECONDS=(1 2); declare -p EPOCHSECONDS
+declare -n r=BASHPID; r=(5 6); declare -p BASHPID; echo $BASHPID
+EPOCHREALTIME+=(z); declare -p EPOCHREALTIME | sed 's/"[0-9.]*"/N/'
+f(){ local -a HISTCMD=(9); declare -p HISTCMD; }; f
+readonly -a SRANDOM=3; echo $?
+BASH_COMMAND=(a); echo $BASH_COMMAND
+
 @ salida script: BASHPID y LINENO se pueden asignar sin efecto y unset les quita lo especial
 echo $LINENO
 LINENO=50

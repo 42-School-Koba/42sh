@@ -98,6 +98,7 @@
 	// El valor actual de una variable dinámica, escrito en su bloque
 	void dynamic_refresh(t_var *var) {
 		if (!var || !(var->flags & VAR_DYNAMIC) || !var->data.scalar) return;
+		if (var->flags & (VAR_ARRAY | VAR_ASSOCIATIVE)) return;
 
 		char	*value = var->data.scalar;
 		const char *key = var->key;
@@ -168,6 +169,13 @@
 			g_seconds_start = time(NULL);
 		}
 		if (!strcmp(var->key, "RANDOM")) random_seed((uint32_t)number);
+		fixed_block(var);
+	}
+
+	// Cuando vuelve a ser dinámica, al deshacer una asignación temporal (SECONDS=1 cmd): su
+	// valor vuelve a un bloque de tamaño fijo, sin contar de nuevo ni sembrar
+	void dynamic_restored(t_var *var) {
+		if (!var || !(var->flags & VAR_DYNAMIC) || !var->data.scalar) return;
 		fixed_block(var);
 	}
 

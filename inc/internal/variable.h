@@ -71,6 +71,10 @@
 	int		variable_elements(const t_var *var, t_var ***elements);
 	int		variable_array_count(const t_var *var);
 	long	variable_array_max_index(t_var *var);
+
+	// Suma de índices que da la vuelta como en bash (arr[9223372036854775807]=x; ${arr[-1]}),
+	// sin el comportamiento indefinido de desbordar un long
+	static inline long	index_add(long a, long b) { return ((long)((unsigned long)a + (unsigned long)b)); }
 	void	specials_set(t_env *env, const char *key, const char *value);
 	void	specials_restore(t_env *popped);
 		//	---------- SCALAR -----------
@@ -110,5 +114,6 @@
 	void	dynamic_initialize(t_env *env);
 	void	dynamic_refresh(t_var *var);
 	void	dynamic_assigned(t_var *var);
+	void	dynamic_restored(t_var *var);
 
 #pragma endregion

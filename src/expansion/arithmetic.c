@@ -223,9 +223,9 @@
 			if (arith_subscript(subscript, index)) return (1);
 			if (*index < 0) {
 				long count = stack;
-				if (stack < 0 && var && (var->flags & VAR_ARRAY))	count = variable_array_max_index(var) + 1;
+				if (stack < 0 && var && (var->flags & VAR_ARRAY))	count = index_add(variable_array_max_index(var), 1);
 				else if (stack < 0)									count = (var && var->data.scalar);
-				*index += count;
+				*index = index_add(*index, count);
 				if (*index < 0) {
 					error_print("%s: bad array subscript", name);
 					*index = -1;

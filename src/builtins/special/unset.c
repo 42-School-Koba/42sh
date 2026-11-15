@@ -128,7 +128,7 @@
 		if (arith_subscript(subscript, &index)) return (1);
 		if (index < 0) {
 			long max = variable_array_max_index(var);
-			if (max >= 0) index += max + 1;
+			if (max >= 0) index = index_add(index, index_add(max, 1));
 		}
 		if (index < 0) {
 			error_print("unset: [%s]: bad array subscript", subscript);

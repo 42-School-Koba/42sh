@@ -277,6 +277,18 @@ $ 42sh -c 'g(){ local -n m=a; local -an m=q; declare -p m; }; g'
 declare -a m=([0]="q")
 ```
 
+## Listas que pasan del índice máximo
+
+**bash:** con un array que ya tiene el índice 9223372036854775807 (`LONG_MAX`), `b+=(z w)` desborda la cuenta del índice siguiente y guarda los elementos en índices negativos, `[-9223372036854775808]` y `[-9223372036854775807]`, que en un array indexado no deberían existir y que después no se pueden leer con un índice negativo normal.
+
+**42sh:** la cuenta da la vuelta igual, pero un índice que queda negativo se avisa con `bad array subscript` y se salta, como un `[-5]=x` en la lista, y la orden sigue con los demás elementos.
+
+```
+$ 42sh -c 'b[9223372036854775807]=1; b+=(z); declare -p b'
+42sh: line 1: b: bad array subscript
+declare -a b=([9223372036854775807]="1")
+```
+
 ## Ausencias
 
 Lo que bash tiene y 42sh no, a propósito.

@@ -346,6 +346,9 @@
 			t_var **table = calloc(buckets, sizeof(t_var *));
 			if (!table) return (1);
 
+			// Una dinámica que pasa a ser array deja de serlo, como en bash: declare -a RANDOM=3
+			// es un array normal, y $RANDOM da siempre 3
+			var->flags &= ~VAR_DYNAMIC;
 			var->data.array = table;
 			var->buckets = buckets;
 			var->count = 0;

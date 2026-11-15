@@ -100,7 +100,7 @@
 			if (arith_subscript(subscript, &index)) return (shell.error = E_VAR_ARITHMETIC, -1);
 			if (index < 0) {
 				long max = variable_array_max_index(variable_get(shell.env, name, 1));
-				if (max >= 0) index += max + 1;
+				if (max >= 0) index = index_add(index, index_add(max, 1));
 			}
 			if (index < 0) return (shell.error = E_VAR_INVALID_INDEX, -1);
 			return (index);
@@ -304,14 +304,25 @@
 		static int compound_indexed(const char *name, t_element *elements, int count, int append, int local) {
 			long next = 0;
 
-			if (append) next = variable_array_max_index(variable_get(shell.env, name, 1)) + 1;
+			if (append) next = index_add(variable_array_max_index(variable_get(shell.env, name, 1)), 1);
 
 			for (int i = 0; i < count; ++i) {
+				long index = next;
 				if (elements[i].key) {
-					next = array_index(name, elements[i].key);
-					if (next < 0) return (1);
+					index = array_index(name, elements[i].key);
+					if (index < 0 && shell.error != E_VAR_INVALID_INDEX) return (1);
 				}
-				if (variable_array_set(shell.env, name, next++, elements[i].value, elements[i].append, local)) return (1);
+				// Un índice negativo que no cabe se avisa con el elemento y se salta, como en bash
+				// ([-5]=x: bad array subscript), y la orden sigue con los demás. También al pasar de
+				// LONG_MAX, donde bash guarda índices negativos
+				if (index < 0) {
+					if (elements[i].key)	error_print("[%s]%s=%s: bad array subscript", elements[i].key, (elements[i].append) ? "+" : "", elements[i].value);
+					else					error_print("%s: bad array subscript", name);
+					shell.error = 0;
+					continue;
+				}
+				if (variable_array_set(shell.env, name, index, elements[i].value, elements[i].append, local)) return (1);
+				next = index_add(index, 1);
 			}
 			return (0);
 		}
@@ -508,12 +519,16 @@
 				t_assignment	assignment;
 				t_saved_var		*saved = NULL;
 				size_t			name_len = 0;
+				int				dynamic = 0;
 
 				if (name && !assignment_parse(name, &assignment)) {
 					name_len = strlen(assignment.name);
 					if (!(word->flags & TOKEN_FLAG_ARRAY) && !assignment.subscript) {
 						t_var *var = variable_get(shell.env, assignment.name, 0);
-						if (!var || !(var->flags & (VAR_ARRAY | VAR_ASSOCIATIVE | VAR_REFERENCE))) saved = saved_new(assignment.name, var);
+						// Una dinámica no se guarda ni se vuelve a leer: cada lectura gastaría un
+						// RANDOM recién sembrado. assign_word ya la exporta
+						dynamic = (var && (var->flags & VAR_DYNAMIC));
+						if (!var || !(var->flags & (VAR_ARRAY | VAR_ASSOCIATIVE | VAR_REFERENCE | VAR_DYNAMIC))) saved = saved_new(assignment.name, var);
 					}
 				}
 				free(name);
@@ -527,7 +542,7 @@
 
 				// También un array, que assign_text no exporta: bash da declare -ax
 				t_var *bound = NULL;
-				if (name_len) {
+				if (name_len && !dynamic) {
 					name = ft_strndup(word->text, name_len);
 					if (name) bound = variable_get(shell.env, name, 0);
 					free(name);
@@ -614,8 +629,10 @@
 			*saved_list = saved;
 
 			// Como en bash, el valor temporal va tal cual, sin -i, -l, -u ni -c: los atributos
-			// vuelven con el resto de la variable en restore_temporary
-			if (var) var->flags &= ~(VAR_INTEGER | VAR_LOWER | VAR_UPPER | VAR_CAPITAL);
+			// vuelven con el resto de la variable en restore_temporary. Una dinámica también es un
+			// valor como otro mientras dura la orden (SECONDS=100 cmd ve siempre 100, RANDOM=5 cmd
+			// ve 5), sin contar de nuevo ni sembrar: al deshacerla sigue como antes
+			if (var) var->flags &= ~(VAR_INTEGER | VAR_LOWER | VAR_UPPER | VAR_CAPITAL | VAR_DYNAMIC);
 			int failed = variable_scalar_set(shell.env, assignment.name, assignment.value, assignment.append, VAR_EXPORTED, 0);
 			if (failed) assignment_error(NULL, assignment.name, NULL);
 			// El valor que ha quedado, ya con +=, para volver a ponerlo tras las redirecciones
@@ -675,6 +692,7 @@
 			free(var->data.scalar);
 			var->data.scalar = value;
 			var->flags = saved->flags;
+			dynamic_restored(var);
 			if (take) saved->value = NULL;
 			if (var->data.scalar) specials_set(shell.env, saved->name, var->data.scalar);
 		}
@@ -704,6 +722,7 @@
 			free(var->data.scalar);
 			var->data.scalar = value;
 			var->flags = saved_list->temporary_flags;
+			dynamic_restored(var);
 			specials_set(shell.env, saved_list->name, var->data.scalar);
 		}
 

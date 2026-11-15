@@ -222,3 +222,17 @@ declare -a m=([0]="q")
 --- stderr
 42sh: line 1: declare: a: not found
 --- ficheros
+
+@ mejora: una lista que pasa de LONG_MAX avisa y se salta los elementos que no caben
+b[9223372036854775807]=1; b+=(z w); declare -p b
+d=([9223372036854775806]=a b c); declare -p d
+@@
+rc: 0
+--- stdout
+declare -a b=([9223372036854775807]="1")
+declare -a d=([9223372036854775806]="a" [9223372036854775807]="b")
+--- stderr
+42sh: line 1: b: bad array subscript
+42sh: line 1: b: bad array subscript
+42sh: line 2: d: bad array subscript
+--- ficheros

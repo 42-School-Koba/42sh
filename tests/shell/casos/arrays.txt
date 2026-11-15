@@ -59,6 +59,16 @@ declare -n t=a[0]; read t <<< leido; printf -v r '%s' pf; echo "${a[@]}"
 f(){ local -n l=a[2]; l=L; }; f; declare -p a
 echo "[${t[0]}] [${#t[@]}]"
 
+@ salida: un índice negativo que no cabe en una lista se avisa con el elemento y se salta
+a=([-5]=x); echo "sigue $?"
+a=(1); a+=([-9]=y z); echo "sigue2 $?"; declare -p a
+a=(1 [-7]+=q 2); echo "s $?"; declare -p a
+f(){ local -a l=([-3]=x 5); declare -p l; }; f; declare -a g=([-2]=x); echo $?
+a=([x]=1); declare -p a
+arr[9223372036854775807]=x; echo "[${arr[-1]}]"; arr[-1]=y; declare -p arr; unset "arr[-1]"; declare -p arr
+c[9223372036854775807]=1; echo $(( c[-1] + 1 ))
+a=([1+]=x [3]=y); echo "nunca"
+
 @ salida: un array no puede ser una referencia, y -n con -a o -A hace un array (AFL: se caía al liberar)
 a=(1 2); declare -n a; echo "1 rc=$?"; declare -p a
 a=(1 2); declare -nx a=x; echo "2 rc=$?"; declare -p a

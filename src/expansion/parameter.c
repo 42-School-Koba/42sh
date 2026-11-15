@@ -164,7 +164,7 @@
 			}
 
 			if (index < 0) {
-				index += variable_array_max_index(var) + 1;
+				index = index_add(index, index_add(variable_array_max_index(var), 1));
 				// Como bash, avisa y sigue con un valor vacío, y $? queda a 1
 				if (index < 0) {
 					error_print("%s: bad array subscript", name);
