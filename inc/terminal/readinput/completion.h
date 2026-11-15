@@ -21,6 +21,7 @@
 			COMPLETE_VARIABLE,			// detrás de $
 			COMPLETE_BRACE,				// detrás de ${
 			COMPLETE_USER,				// detrás de ~
+			COMPLETE_HOSTNAME,			// detrás de @, con hostcomplete
 			COMPLETE_VARIABLE_NAME,		// nombres de variables, como en unset
 			COMPLETE_ALIAS,
 			COMPLETE_BUILTIN,

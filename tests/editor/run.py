@@ -586,6 +586,41 @@ def test_direxpand_dirspell(home):
 	return True, ""
 
 
+def test_hostcomplete(home):
+	"""hostcomplete: tras una @ sin comillas al principio de la palabra o detrás de otro separador,
+	Tab completa máquinas de HOSTFILE con su @, también en posición de comando, como bash. Si no
+	hay ninguna, se completa la palabra entera (bash solo busca ficheros con lo de detrás de la @)."""
+	hosts = os.path.join(home, "hosts")
+	with open(hosts, "w") as out:
+		out.write("127.0.0.1 localhost loc2\n10.1.1.1 alfa.dom alfa\n  beta # gamma\n")
+	d = os.path.join(home, "f")
+	os.mkdir(d)
+	for name in ("@alfa_file", "u@lo_file"):
+		open(os.path.join(d, name), "w").close()
+	setup = [f"HOSTFILE={hosts}", f"cd {d}"]
+	checks = [
+		([], "ssh u@lo\t", "ssh u@loc"),
+		([], "echo @be\t", "echo @beta "),
+		([], "@be\t", "@beta "),
+		([], "ls @alf\t", "ls @alfa"),
+		([], "ssh a=b@alfa.\t", "ssh a=b@alfa.dom "),
+		([], "ssh u@@be\t", "ssh u@@beta "),
+		([], "ssh \"u@lo\t", 'ssh "u@lo_file" '),
+		([], "ls @alfa_\t", "ls \\@alfa_file "),
+		([], "ls u@lo_\t", "ls u\\@lo_file "),
+		(["shopt -u hostcomplete"], "ssh @be\t", "ssh @be"),
+	]
+	for extra, keys, expected in checks:
+		prompt, _, line = completion_line(home, setup + extra, keys)
+		if line != prompt + expected.rstrip():
+			return False, f"{extra} {keys!r}: la línea queda {line!r}, se esperaba {expected!r}"
+	prompt, lines, line = completion_line(home, setup, "ssh @\t\t")
+	listing = [entry for row in lines for entry in re.split(r"\s{2,}", row) if entry]
+	if sorted(set(listing) - {prompt + "ssh @"}) != ["@alfa", "@alfa.dom", "@beta", "@loc2", "@localhost"]:
+		return False, f"lista: {[row for row in lines if row]}"
+	return True, ""
+
+
 def test_completar_programable(home):
 	"""complete como bash: -F con COMPREPLY, -W, -o nospace y filenames, -D, -E y compopt dentro de
 	la función. Una orden sin especificación se completa como siempre."""

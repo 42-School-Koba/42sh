@@ -408,6 +408,18 @@ $ 42sh -c 'v="a b"; set -x; for x in $v; do :; done'
 
 **42sh:** las sustituciones de órdenes no se ejecutan al completar, como en bash, así que el directorio no se sabe y la línea se queda como estaba.
 
+## `hostcomplete` y los ficheros con `@`
+
+**bash:** con `hostcomplete` (activada por defecto), la `@` separa palabras al completar: en `ls u@lo_` + Tab solo busca máquinas que empiecen por `lo_` y, si no hay ninguna, ficheros que empiecen por `@lo_`. El fichero `u@lo_file` no se completa nunca.
+
+**42sh:** busca las máquinas igual, y si no hay ninguna completa la palabra entera: `ls u\@lo_file`.
+
+## `HOSTFILE`
+
+**bash:** un `$include` del propio fichero (o un ciclo de ellos) agota la pila y bash se cae con `Segmentation fault` en cuanto se completa una máquina o se ejecuta `compgen -A hostname`. Una línea de más de 254 caracteres se parte en dos, y un nombre largo sale cortado. Y aunque el manual dice que con `HOSTFILE` sin valor o que no se puede leer se usa `/etc/hosts`, no da ninguna máquina.
+
+**42sh:** no vuelve a leer un fichero que ya se está leyendo (y no pasa de 32 niveles de `$include`), lee las líneas enteras, y con `HOSTFILE` sin valor o ilegible usa `/etc/hosts`, como dice el manual.
+
 ## Ausencias
 
 Lo que bash tiene y 42sh no, a propósito.

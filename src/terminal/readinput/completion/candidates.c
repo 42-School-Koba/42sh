@@ -484,25 +484,83 @@
 			add_file_names(matches, "/etc/services", " \t\n", prefix);
 		}
 
-		// Los nombres de HOSTFILE o de /etc/hosts: lo que va detrás de la dirección de cada línea
-		static void add_hostnames(t_matches *matches, const char *prefix) {
-			const char *path = variable_scalar_get(shell.env, "HOSTFILE");
-			shell.error = 0;
-			if (!path || !*path) path = "/etc/hosts";
+		#define HOSTFILE_DEPTH	32
 
+		static int host_space(char c) {
+			return (c == ' ' || c == '\t' || c == '\r' || c == '\n');
+		}
+
+		// Como snarf_hosts_from_file de bash: en cada línea, la dirección (si empieza por un
+		// dígito) y detrás los nombres, hasta un # al principio de una palabra. $include lee
+		// otro fichero, salvo uno que ya se está leyendo (bash se cae)
+		static void read_hostfile(t_matches *matches, const char *path, const char *prefix, dev_t *devices, ino_t *inodes, int depth) {
 			FILE *file = fopen(path, "re");
 			if (!file) return;
 
-			char line[1024];
-			while (fgets(line, sizeof(line), file)) {
-				char *comment = strchr(line, '#');
-				if (comment) *comment = '\0';
+			struct stat info;
+			if (fstat(fileno(file), &info) || depth >= HOSTFILE_DEPTH) return ((void)fclose(file));
+			for (int i = 0; i < depth; ++i)
+				if (devices[i] == info.st_dev && inodes[i] == info.st_ino) return ((void)fclose(file));
+			devices[depth] = info.st_dev;
+			inodes[depth] = info.st_ino;
 
-				char *save = NULL;
-				char *field = strtok_r(line, " \t\n", &save);
-				while (field && (field = strtok_r(NULL, " \t\n", &save))) add_if_prefix(matches, field, prefix, 0);
+			char	*line = NULL;
+			size_t	size = 0;
+			while (getline(&line, &size, file) != -1) {
+				size_t i = 0;
+				while (host_space(line[i])) i++;
+				if (!line[i] || line[i] == '#') continue;
+
+				if (!strncmp(line + i, "$include ", 9)) {
+					char *name = line + i + 9;
+					while (*name == ' ' || *name == '\t') name++;
+					size_t len = 0;
+					while (name[len] && !host_space(name[len])) len++;
+					name[len] = '\0';
+					read_hostfile(matches, name, prefix, devices, inodes, depth + 1);
+					continue;
+				}
+
+				if (isdigit((unsigned char)line[i]))
+					while (line[i] && !host_space(line[i])) i++;
+				while (line[i]) {
+					while (host_space(line[i])) i++;
+					if (!line[i] || line[i] == '#') break;
+					size_t start = i;
+					while (line[i] && !host_space(line[i])) i++;
+					char saved = line[i];
+					line[i] = '\0';
+					add_if_prefix(matches, line + start, prefix, 0);
+					line[i] = saved;
+				}
 			}
+			free(line);
 			fclose(file);
+		}
+
+		// Los nombres de HOSTFILE o, si no tiene valor o no se puede leer, de /etc/hosts, como
+		// dice el manual de bash (que con uno así no da ninguno)
+		static void add_hostnames(t_matches *matches, const char *prefix) {
+			const char *path = variable_scalar_get(shell.env, "HOSTFILE");
+			shell.error = 0;
+			if (!path || !*path || access(path, R_OK)) path = "/etc/hosts";
+
+			dev_t devices[HOSTFILE_DEPTH];
+			ino_t inodes[HOSTFILE_DEPTH];
+			read_hostfile(matches, path, prefix, devices, inodes, 0);
+		}
+
+		// hostcomplete: los nombres con la @ que los precede, como hostname_completion_function
+		static void add_hostnames_at(t_matches *matches, const char *prefix) {
+			t_matches hosts = {0};
+
+			add_hostnames(&hosts, prefix + (*prefix == '@'));
+			for (size_t i = 0; i < hosts.count; ++i) {
+				char *name = ft_strjoin("@", hosts.items[i].name, J_FREE_NONE);
+				if (name) matches_add(matches, name, 0);
+				free(name);
+			}
+			matches_free(&hosts);
 		}
 
 	#pragma endregion
@@ -639,6 +697,7 @@
 			case COMPLETE_BRACE:
 			case COMPLETE_VARIABLE_NAME:	add_variables(matches, prefix);										break;
 			case COMPLETE_USER:				add_users(matches, prefix);											break;
+			case COMPLETE_HOSTNAME:			add_hostnames_at(matches, prefix);									break;
 			case COMPLETE_ALIAS:			add_aliases(matches, prefix);										break;
 			case COMPLETE_BUILTIN:			add_builtins(matches, prefix);										break;
 			case COMPLETE_SET_OPTION:		add_options(matches, prefix, O_SET);								break;

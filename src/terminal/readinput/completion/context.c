@@ -595,6 +595,59 @@
 
 #pragma endregion
 
+#pragma region "Hostname"
+
+	// Con hostcomplete, como readline con @ en COMP_WORDBREAKS y en rl_special_prefixes: el texto
+	// empieza en la última @ sin comillas ni \ de la palabra, si no hay otro separador detrás, o
+	// en una @ al principio de la palabra. Solo si alguna máquina empieza por él: si no, se
+	// completa la palabra entera (bash completa ficheros solo con lo de detrás de la @)
+	static int hostname_completion(const char *line, size_t word_start, size_t cursor, t_quote quote_at_cursor, t_completion *completion) {
+		if (!shell.options.hostcomplete || quote_at_cursor != QUOTE_NONE) return (0);
+
+		const char	*breaks = completion_word_breaks();
+		size_t		at = SIZE_MAX;
+		t_quote		quote = QUOTE_NONE;
+		for (size_t i = word_start; i < cursor; ++i) {
+			char c = line[i];
+
+			if (quote == QUOTE_SINGLE) {
+				if (c == '\'') quote = QUOTE_NONE;
+				continue;
+			}
+			if (c == '\\') {
+				i++;
+				continue;
+			}
+			if (quote == QUOTE_DOUBLE) {
+				if (c == '"') quote = QUOTE_NONE;
+				continue;
+			}
+			if (c == '\'')			quote = QUOTE_SINGLE;
+			else if (c == '"')		quote = QUOTE_DOUBLE;
+			else if (c == '@' && (i == word_start || strchr(breaks, c))) at = i;
+			else if (strchr(breaks, c)) at = SIZE_MAX;
+		}
+		if (at == SIZE_MAX) return (0);
+
+		t_matches hosts;
+		completion->kind = COMPLETE_HOSTNAME;
+		completion->prefix = ft_strndup(line + at, cursor - at);
+		matches_collect(completion, &hosts);
+		size_t found = hosts.count;
+		matches_free(&hosts);
+		if (!found) {
+			free(completion->prefix);
+			completion->prefix = NULL;
+			completion->kind = COMPLETE_COMMAND;
+			return (0);
+		}
+		completion->start = at;
+		completion->word_start = (at == word_start);
+		return (1);
+	}
+
+#pragma endregion
+
 #pragma region "Context"
 
 	#pragma region "Free"
@@ -653,6 +706,9 @@
 					return (1);
 				}
 			}
+
+			// @máquina
+			if (hostname_completion(line, word_start, cursor, scan.quote, completion)) return (1);
 
 			t_command_context context = {0};
 			lex_command(line, command_start(&scan), word_start, &context);

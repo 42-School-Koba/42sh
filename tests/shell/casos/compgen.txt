@@ -36,6 +36,11 @@ compgen -k | tr "\n" " "; echo; compgen -k fu
 compgen -A setopt ver; compgen -A shopt xpg; compgen -A signal SIGINT; compgen -A signal | head -3
 compgen -A signal | tail -3; compgen -c compg; compgen -c ./nada; echo rc=$?
 
+@ salida: -A hostname lee HOSTFILE como bash: dirección solo si empieza por un dígito, # al principio de una palabra y $include
+printf '10.0.0.9 incluido\n' > inc
+printf '# comentario\n127.0.0.1\tlocalhost loc2 # otro\n::1 ip6-uno\n  beta gamma\n\t$include inc\n10.2.2.2 alfa\ndelta#x eps\n9host x\n1.2.3.4\n$includ y\n' > hosts
+HOSTFILE=hosts; compgen -A hostname; echo ---; compgen -A hostname l; compgen -A hostname nada; echo rc=$?
+
 @ salida: usuarios y grupos
 compgen -u root; compgen -g roo
 

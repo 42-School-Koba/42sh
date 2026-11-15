@@ -69,9 +69,9 @@
 
 	#pragma region "Quoted Kind"
 
-		// Los nombres de variables y de usuarios no se escapan
+		// Los nombres de variables, de usuarios y de máquinas no se escapan
 		static int quoted_kind(t_complete_kind kind) {
-			return (kind != COMPLETE_VARIABLE && kind != COMPLETE_BRACE && kind != COMPLETE_USER);
+			return (kind != COMPLETE_VARIABLE && kind != COMPLETE_BRACE && kind != COMPLETE_USER && kind != COMPLETE_HOSTNAME);
 		}
 
 	#pragma endregion
@@ -141,6 +141,7 @@
 				if (unique && completion->kind == COMPLETE_BRACE)	text_append_char(&out, '}');
 				if (unique && completion->kind == COMPLETE_USER)	text_append_char(&out, '/');
 				if (unique && completion->kind == COMPLETE_VARIABLE && completion->end_quote == QUOTE_NONE) text_append_char(&out, ' ');
+				if (unique && completion->kind == COMPLETE_HOSTNAME)	text_append_char(&out, ' ');
 				return (text_take(&out));
 			}
 

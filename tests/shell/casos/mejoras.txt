@@ -376,3 +376,20 @@ rc: 0
 2) b
 #? + break
 --- ficheros
+
+@ mejora: HOSTFILE que se incluye a sí mismo, sin valor o ilegible, y líneas largas
+printf 'a b\n$include hosts\n' > hosts; HOSTFILE=hosts compgen -A hostname
+e=$(HOSTFILE=/etc/hosts compgen -A hostname)
+HOSTFILE=; [ "$(compgen -A hostname)" = "$e" ] && echo vacía; HOSTFILE=nada; [ "$(compgen -A hostname)" = "$e" ] && echo ilegible
+printf "h%0299d x\n" 0 > largo; HOSTFILE=largo compgen -A hostname | awk '{print length($0)}'; rm hosts largo
+@@
+rc: 0
+--- stdout
+a
+b
+vacía
+ilegible
+300
+1
+--- stderr
+--- ficheros
