@@ -28,10 +28,11 @@ COUNTER 			= 0
 NAME				= 42sh
 CC					= clang
 
-# FLAGS				= -Wall -Wextra -Werror -O2			# (for production)
+# -O2 con la información de depuración, para que las trazas de valgrind sigan teniendo líneas.
 # DWARF 4 y no el 5 que clang usa por defecto desde la versión 14: valgrind 3.18 (el de Ubuntu
-# 22.04) no sabe leer el 5 y abandona con "Possibly corrupted debuginfo file"
-FLAGS				= -Wall -Wextra -Werror -g -gdwarf-4 -O0		# (for debugging)
+# 22.04) no sabe leer el 5 y abandona con "Possibly corrupted debuginfo file". Para depurar con
+# gdb paso a paso: make re FLAGS="-Wall -Wextra -Werror -g -gdwarf-4 -O0"
+FLAGS				= -Wall -Wextra -Werror -g -gdwarf-4 -O2
 
 # Toda la memoria del shell pasa por src/internal/memory.c, que termina como el xmalloc de bash
 # si no hay
@@ -363,7 +364,7 @@ asan:
 FUZZ_NAME			= 42sh-fuzz
 FUZZ_EXPAND_NAME	= 42sh-fuzz-expand
 FUZZ_BLD_DIR		= build/fuzz/
-FUZZ_FLAGS			= -Wall -Wextra -Werror -g -gdwarf-4 -O1 -DSH42_FUZZ -fsanitize=fuzzer-no-link,address,undefined -fno-omit-frame-pointer
+FUZZ_FLAGS			= -Wall -Wextra -Werror -g -gdwarf-4 -O2 -DSH42_FUZZ -fsanitize=fuzzer-no-link,address,undefined -fno-omit-frame-pointer
 FUZZ_OBJS			= $(filter-out $(FUZZ_BLD_DIR)obj/main.o, $(SRCS:%.c=$(FUZZ_BLD_DIR)obj/%.o))
 
 fuzz:
@@ -378,7 +379,7 @@ fuzz:
 
 AFL_NAME			= 42sh-afl
 AFL_BLD_DIR			= build/afl/
-AFL_FLAGS			= -Wall -Wextra -Werror -g -gdwarf-4 -O1 -DSH42_SANDBOX -fsanitize=address,undefined -fno-omit-frame-pointer
+AFL_FLAGS			= -Wall -Wextra -Werror -g -gdwarf-4 -O2 -DSH42_SANDBOX -fsanitize=address,undefined -fno-omit-frame-pointer
 
 afl:
 	@AFL_QUIET=1 $(MAKE) -s NAME=$(AFL_NAME) BLD_DIR=$(AFL_BLD_DIR) FLAGS="$(AFL_FLAGS)" CC=afl-clang-fast
