@@ -142,8 +142,40 @@
 
 		// El entorno global, al fondo de la cadena de las funciones
 		t_env *variable_global_env(t_env *env) {
-			while (env && env->parent) env = env->parent;
+			if (env && env->global) return (env->global);
 			return (env);
+		}
+
+	#pragma endregion
+
+	#pragma region "Scopes"
+
+		// Un ámbito nuevo encima de parent. Las búsquedas saltan los de las funciones sin variables
+		// locales: con una función que se llama a sí misma miles de veces, cada orden busca IFS y
+		// PIPESTATUS en todos los ámbitos
+		void variable_env_link(t_env *env, t_env *parent) {
+			env->parent = parent;
+			env->global = variable_global_env(parent);
+			env->depth = parent->depth + 1;
+			env->below = parent;
+			if (!parent->filled && parent->parent) env->below = parent->below;
+		}
+
+		// El siguiente ámbito en el que puede haber variables
+		static t_env *env_below(const t_env *env) {
+			return (env->below);
+		}
+
+		// Mete la variable en el ámbito. Si es la primera de un ámbito que no es el actual, los de
+		// encima que lo saltaban dejan de hacerlo
+		static void env_insert(t_env *env, t_var *var, unsigned int hash) {
+			var->next = env->variable[hash];
+			env->variable[hash] = var;
+			if (env->filled) return;
+
+			env->filled = 1;
+			for (t_env *above = shell.env; above && above != env; above = above->parent)
+				if (above->below && above->below->depth < env->depth) above->below = env;
 		}
 
 	#pragma endregion
@@ -175,7 +207,7 @@
 					}
 					var = var->next;
 				}
-				env = env->parent;
+				env = env_below(env);
 			}
 
 			return (NULL);
@@ -659,8 +691,7 @@
 					var->flags = type;
 
 					unsigned int hash = hash_index(key);
-					var->next = env->variable[hash];
-					env->variable[hash] = var;
+					env_insert(env, var, hash);
 
 					if (value) specials_set(env, key, value);
 					return (0);
@@ -780,8 +811,7 @@
 
 					// Insert into current environment
 					unsigned int hash = hash_index(key);
-					var->next = env->variable[hash];
-					env->variable[hash] = var;
+					env_insert(env, var, hash);
 				}
 
 				// Una escalar pasa a ser un array con su valor en el elemento 0
@@ -1047,8 +1077,7 @@
 
 					// Insert into current environment
 					unsigned int hash = hash_index(key);
-					var->next = env->variable[hash];
-					env->variable[hash] = var;
+					env_insert(env, var, hash);
 				}
 
 				t_var *elem = table_find(var, assoc_key);
@@ -1273,8 +1302,7 @@
 					var->flags = type;
 
 					unsigned int hash = hash_index(key);
-					var->next = env->variable[hash];
-					env->variable[hash] = var;
+					env_insert(env, var, hash);
 
 					return (0);
 				}
@@ -1737,7 +1765,7 @@
 					prev = var;
 					var = var->next;
 				}
-				env = env->parent;
+				env = env_below(env);
 			}
 
 			return (0);

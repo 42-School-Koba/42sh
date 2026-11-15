@@ -220,11 +220,10 @@
 
 #pragma region "STRLEN"
 
+	// La de la libc, que va por bloques: con cadenas de megas se nota
 	size_t ft_strlen(const char *str) {
-		size_t i = 0;
-
-		while (str && str[i]) ++i;
-		return (i);
+		if (!str) return (0);
+		return (strlen(str));
 	}
 
 #pragma endregion

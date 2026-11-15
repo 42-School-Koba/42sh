@@ -457,7 +457,7 @@
 			if (!env) return (NULL);
 
 			env->sourced = SRC_FUNCTION;
-			env->parent = shell.env;
+			variable_env_link(env, shell.env);
 			env->argv0 = shell.env->argv0;
 			if (positional_params_set(env, argc - 1, argv + 1)) {
 				free(env);

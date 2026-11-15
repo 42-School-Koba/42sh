@@ -68,6 +68,10 @@
 			t_source		sourced;				// Environment source (SRC_SHELL, SRC_SOURCE, SRC_FUNCTION)
 			t_var			*variable[HASH_SIZE];	// Local variables (or global if base environment)
 			struct s_env	*parent;				// Previous execution environment (NULL for base environment)
+			struct s_env	*below;					// el siguiente hacia el global que puede tener variables: los de en medio están vacíos
+			struct s_env	*global;				// el entorno global (NULL en el propio global)
+			int				depth;					// ámbitos por debajo (0 en el global)
+			int				filled;					// ha tenido alguna variable
 		} t_env;
 
 		typedef struct s_shell {

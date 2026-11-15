@@ -247,3 +247,26 @@ $0 -c 'f; type f'
 env 'BASH_FUNC_h%%=() { echo h; }; echo pwned' $0 -c 'type h'
 env 'BASH_FUNC_i%%=() { echo i; } ;' $0 -c 'i'
 env 'BASH_FUNC_k=() { echo k; }' $0 -c 'k'
+
+@ salida: ámbitos sin locales en medio de una cadena de llamadas
+a() { local x=a; b; echo "a: x=$x y=$y"; }
+b() { c; }
+c() { d; echo "c: x=$x"; }
+d() { local y=d; e; echo "d: x=$x y=$y"; }
+e() { f; }
+f() { x=f; y=f; z=f; echo "f: x=$x y=$y"; }
+a
+echo "fuera: x=$x y=$y z=$z"
+
+@ salida: una local nueva en un ámbito que antes estaba vacío, con llamadas encima
+g() { local v=g; h; echo "g: v=$v"; }
+h() { i; echo "h: v=$v w=$w"; local w=h; i; echo "h: v=$v w=$w"; }
+i() { echo "i: v=$v w=$w"; v=i; }
+g
+echo "fuera: v=$v w=$w"
+
+@ salida: unset y declare -g en una recursión profunda
+r() { if (( $1 < 300 )); then r $(( $1 + 1 )); return; fi; local p=hondo; unset q; declare -g q=global; echo "fondo: p=$p q=$q"; }
+q=antes
+r 0
+echo "fuera: p=$p q=$q"

@@ -219,14 +219,18 @@
 		// separador y no crean campos vacíos al principio ni al final; cualquier otro carácter de IFS
 		// separa siempre, también un campo vacío, y se une a los blancos que lo rodean
 		static void append_split(t_expander *exp, const char *value, size_t len) {
-			const char *ifs = ifs_value();
+			// Los caracteres de IFS en una tabla: un valor largo no hace un strchr por byte. El
+			// byte nulo nunca separa
+			unsigned char separates[256] = {0};
+			for (const char *ifs = ifs_value(); *ifs; ++ifs) separates[(unsigned char)*ifs] = 1;
+			separates[0] = 0;
 
 			for (size_t i = 0; i < len; ++i) {
-				char c = value[i];
+				unsigned char c = (unsigned char)value[i];
 
-				if (!c || !strchr(ifs, c)) {
+				if (!separates[c]) {
 					size_t end = i + 1;
-					while (end < len && (!value[end] || !strchr(ifs, value[end]))) end++;
+					while (end < len && !separates[(unsigned char)value[end]]) end++;
 					append_run(exp, value + i, end - i, MASK_EXPANDED);
 					i = end - 1;
 					continue;
@@ -630,12 +634,28 @@
 
 	#pragma region "Glob"
 
+		// Si el campo tiene algún carácter especial sin comillas. Si no, no hace falta construir el
+		// patrón para saber que no lo es: un valor largo sin comodines no se copia byte a byte. Los
+		// candidatos se buscan con strpbrk, y el patrón decide después (un [ necesita su ])
+		static int field_may_glob(const t_field *field, int extglob) {
+			const char *special = "*?[";
+			if (extglob) special = "*?[+@!";
+
+			const char *end = field->value + field->len;
+			for (const char *found = strpbrk(field->value, special); found && found < end; found = strpbrk(found + 1, special)) {
+				if (field->mask[found - field->value] == MASK_QUOTED) continue;
+				if (*found == '*' || *found == '?' || *found == '[' || found[1] == '(') return (1);
+			}
+			return (0);
+		}
+
 		// Las rutas de un campo con caracteres especiales sin comillas. Devuelve 0 si no lo es
 		// (el campo se queda) y si no, el número de rutas, que pueden ser ninguna
 		static int field_glob(const t_field *field, t_field **paths) {
 			*paths = NULL;
 			if (shell.options.noglob) return (0);
 
+			if (!field_may_glob(field, shell.options.extglob)) return (0);
 			char *pattern = field_pattern(field);
 			if (!pattern) return (0);
 			if (!pattern_has_magic(pattern, shell.options.extglob)) {
