@@ -402,6 +402,12 @@ $ 42sh -c 'v="a b"; set -x; for x in $v; do :; done'
 
 **42sh:** deja la palabra como estaba escrita y añade lo completado: `ls "$D"/sub/`.
 
+## `direxpand` y `dirspell` con una sustitución de órdenes
+
+**bash:** con `direxpand` y `dirspell` activadas, Tab en `ls $(echo docs)/no` deja la línea como `ls $(echo /ruta/docs/notas/`: mete el directorio corregido dentro de la sustitución y se pierde el `)`.
+
+**42sh:** las sustituciones de órdenes no se ejecutan al completar, como en bash, así que el directorio no se sabe y la línea se queda como estaba.
+
 ## Ausencias
 
 Lo que bash tiene y 42sh no, a propósito.

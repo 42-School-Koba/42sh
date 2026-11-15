@@ -120,6 +120,7 @@
 			size_t			glob_start;		// dónde empieza esa palabra
 			int				raw;			// autocompletado programable sin -o filenames: tal cual
 			int				nospace;		// -o nospace: sin espacio detrás de la única opción
+			char			*rewrite;		// direxpand: el directorio que sustituye al escrito, o NULL
 		} t_completion;
 
 		typedef struct s_match {

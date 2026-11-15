@@ -144,7 +144,16 @@
 				return (text_take(&out));
 			}
 
-			t_quote quote = append_quoted(&out, completion, name, len);
+			// Con direxpand, el directorio expandido va delante y se escapa con el nombre, como un todo
+			t_quote quote = QUOTE_NONE;
+			if (completion->rewrite) {
+				t_text full = {0};
+				text_append(&full, completion->rewrite, strlen(completion->rewrite));
+				text_append(&full, name, len);
+				quote = append_quoted(&out, completion, (full.value) ? full.value : "", full.len);
+				text_free(&full);
+			}
+			else quote = append_quoted(&out, completion, name, len);
 			if (unique && directory) text_append_char(&out, '/');
 			else if (unique && completion->nospace) {
 				if (quote != QUOTE_NONE) text_append_char(&out, quote_char(quote));

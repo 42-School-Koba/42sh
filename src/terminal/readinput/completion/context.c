@@ -454,6 +454,54 @@
 
 	#pragma endregion
 
+	#pragma region "Directory Expansion"
+
+		// direxpand, como bash_directory_completion_hook: si el directorio escrito lleva $ o `, o
+		// es relativo y cambia al quitar . y .., en la línea pasa a ser el directorio expandido,
+		// absoluto y sin . ni .. (si existe). Con dirspell, uno que no existe se corrige
+		static void directory_rewrite(const char *line, size_t word_start, size_t start, t_completion *completion) {
+			const char	*dir = completion->directory;
+			char		*raw = ft_strndup(line + word_start, start - word_start);
+			int			replace = (raw && strpbrk(raw, "$`") && strcmp(raw, dir));
+			char		*target = NULL;
+			free(raw);
+
+			if (dir[0] != '.' || dir[1]) {
+				char *absolute = (dir[0] == '/') ? ft_strdup(dir) : ft_strjoin_sep(shell.dirs.cwd, "/", dir, J_FREE_NONE);
+				char *canonical = (absolute) ? resolve_path(absolute) : NULL;
+				if (canonical && !is_directory(canonical)) {
+					free(canonical);
+					canonical = NULL;
+				}
+				if (!canonical && absolute && shell.options.dirspell) {
+					char *corrected = correct_path(absolute);
+					if (corrected) canonical = resolve_path(corrected);
+					if (canonical && !is_directory(canonical)) {
+						free(canonical);
+						canonical = NULL;
+					}
+					if (canonical) replace = 1;
+					free(corrected);
+				}
+				if (canonical && strlen(canonical) > 1) canonical = ft_strjoin(canonical, "/", J_FREE_VAL_1);
+				if (canonical && dir[0] != '/' && dir[0] != '.' && strcmp(absolute, canonical)) replace = 1;
+				free(absolute);
+				target = canonical;
+			}
+			if (!replace) return (free(target));
+
+			if (!target) target = ft_strdup(dir);
+			if (!target) return;
+			free(completion->directory);
+			completion->directory = ft_strdup(target);
+			completion->rewrite = target;
+			completion->start = word_start;
+			completion->start_quote = QUOTE_NONE;
+			completion->word_start = 1;
+		}
+
+	#pragma endregion
+
 	#pragma region "Path"
 
 		// Ficheros: se sustituye solo lo que va detrás de la última /. Lo de delante es el
@@ -471,6 +519,7 @@
 			completion->end_quote = quote;
 			completion->start = start;
 			completion->word_start = (start == word_start);
+			if (shell.options.direxpand && completion->directory && quote == QUOTE_NONE) directory_rewrite(line, word_start, start, completion);
 		}
 
 	#pragma endregion
@@ -555,6 +604,7 @@
 			free(completion->directory);
 			free(completion->command);
 			free(completion->glob);
+			free(completion->rewrite);
 			memset(completion, 0, sizeof(*completion));
 		}
 

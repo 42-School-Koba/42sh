@@ -564,6 +564,28 @@ def test_completar_escapes_como_bash(home):
 	return True, ""
 
 
+def test_direxpand_dirspell(home):
+	"""direxpand: un directorio con $ se sustituye por el expandido, absoluto y escapado; ~ se
+	queda. dirspell, solo con direxpand, corrige un directorio que no existe. Como bash."""
+	os.makedirs(os.path.join(home, "dir uno", "sub dos"))
+	os.makedirs(os.path.join(home, "docs", "notas"))
+	setup = [f"cd {home}", 'D="$HOME/dir uno"', "E=docs"]
+	checks = [
+		([], "ls $E/no\t", "ls $E/notas/"),
+		(["shopt -s direxpand"], "ls $E/no\t", f"ls {home}/docs/notas/"),
+		(["shopt -s direxpand"], "ls $D/su\t", f"ls {home}/dir\\ uno/sub\\ dos/"),
+		(["shopt -s direxpand"], "ls ~/do\t", "ls ~/docs/"),
+		(["shopt -s dirspell"], "ls dosc/no\t", "ls dosc/no"),
+		(["shopt -s direxpand dirspell"], "ls dosc/no\t", f"ls {home}/docs/notas/"),
+		(["shopt -s direxpand dirspell"], "ls $(echo docs)/no\t", "ls $(echo docs)/no"),
+	]
+	for extra, keys, expected in checks:
+		prompt, _, line = completion_line(home, setup + extra, keys, cols=160)
+		if line != prompt + expected:
+			return False, f"{extra} {keys!r}: la línea queda {line!r}, se esperaba {expected!r}"
+	return True, ""
+
+
 def test_completar_programable(home):
 	"""complete como bash: -F con COMPREPLY, -W, -o nospace y filenames, -D, -E y compopt dentro de
 	la función. Una orden sin especificación se completa como siempre."""
