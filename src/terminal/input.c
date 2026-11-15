@@ -663,12 +663,29 @@
 	#pragma region "History"
 
 		// La entrada de la orden que se acaba de leer. Tras un error lleva la línea entera
+		// Sin cmdhist, cada línea es una entrada, como en bash: la primera pasa por HISTCONTROL e
+		// HISTIGNORE, y las siguientes entran sin más si ha entrado la primera
 		static void add_history_entry(t_parser *parser, t_text *entry, int finish_line) {
 			if (finish_line) lex_history_finish_line(&parser->lexer);
 			lex_history_reset(&parser->lexer);
 
 			char *line = text_take(entry);
-			if (shell.options.history) history_add(line, 0);
+			if (!line || !shell.options.history) return (free(line));
+			if (shell.options.cmdhist) {
+				history_add(line, 0);
+				return (free(line));
+			}
+
+			char	*rest = line;
+			char	*newline = strchr(rest, '\n');
+			if (newline) *newline = '\0';
+			int		saved = !history_add(rest, 0);
+			while (newline && saved) {
+				rest = newline + 1;
+				newline = strchr(rest, '\n');
+				if (newline) *newline = '\0';
+				history_add(rest, 1);
+			}
 			free(line);
 		}
 

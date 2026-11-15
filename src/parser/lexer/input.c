@@ -263,6 +263,7 @@
 			t_text	*text = lexer->history;
 
 			lexer->history_newline = HISTORY_NONE;
+			lexer->history_line_quoted = (lexer->nesting || lexer->reading_heredoc);
 			if (kind == HISTORY_KEEP) text_append_char(text, '\n');
 			if (kind == HISTORY_SPACE) text_append_char(text, ' ');
 			if (kind != HISTORY_TOKEN && kind != HISTORY_APPENDED) return;
@@ -284,11 +285,38 @@
 
 	#pragma region "Char"
 
+		// Sin cmdhist, como bash: cada línea va tal como se escribió (con la \ de una continuación)
+		// y en su propia entrada, separadas aquí por saltos de línea. Una línea que no es la
+		// primera y solo tiene un comentario no entra, salvo dentro de comillas o de un heredoc, o
+		// con lithist
+		static void history_line_end(t_lexer *lexer) {
+			t_text	*text = lexer->history;
+			char	*newline = NULL;
+			for (size_t i = text->len; i > 0 && !newline; --i)
+				if (text->value[i - 1] == '\n') newline = text->value + i - 1;
+
+			lexer->history_newline = HISTORY_KEEP;
+			lexer->comment_seen = 0;
+			if (!newline || lexer->history_line_quoted || shell.options.lithist) return;
+
+			const char *line = newline + 1;
+			while (*line == ' ' || *line == '\t') line++;
+			if (*line != '#') return;
+			text->len = (size_t)(newline - text->value);
+			text->value[text->len] = '\0';
+		}
+
 		// Apunta en el historial un carácter leído de la entrada. El texto de los alias no
 		// cuenta, y lo devuelto por lex_unread ya se apuntó al leerlo la primera vez
 		static void history_char(t_lexer *lexer, const t_input *input, char c) {
 			if (!lexer->history || input->alias || input->replay) return;
 			if (lexer->history_newline) history_line_start(lexer, input, input->position - 1);
+
+			if (!shell.options.cmdhist) {
+				if (c != '\n')	text_append_char(lexer->history, c);
+				else			history_line_end(lexer);
+				return;
+			}
 
 			// Como en bash, una continuación con \ fuera de comillas desaparece
 			int removed = (lexer->continuation && !lexer->nesting && !lexer->reading_heredoc);
@@ -333,6 +361,7 @@
 		void lex_history_reset(t_lexer *lexer) {
 			lexer->history_newline = HISTORY_NONE;
 			lexer->comment_seen = 0;
+			lexer->history_line_quoted = 0;
 		}
 
 	#pragma endregion

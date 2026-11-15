@@ -232,6 +232,7 @@
 			int				nesting;			// dentro de comillas o de una construcción como $(
 			int				continuation;		// se está quitando una continuación con barra invertida
 			int				comment_seen;		// la línea actual tiene un comentario
+			int				history_line_quoted;	// sin cmdhist: la línea actual empezó dentro de comillas o de un heredoc
 			int				reading_heredoc;	// se está leyendo el cuerpo de un heredoc
 			int				quote;				// comillas abiertas (' o ") al pedir una línea, para la expansión del historial
 			int				depth;				// construcciones y compuestos abiertos, hasta LEX_MAX_DEPTH

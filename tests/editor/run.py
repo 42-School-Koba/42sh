@@ -1444,6 +1444,24 @@ def test_lines_columns(home):
 	return True, ""
 
 
+def test_cmdhist(home):
+	"""Sin cmdhist, como bash: cada línea de una orden de varias líneas es una entrada, tal como
+	se escribió, sin las líneas de solo comentario y sin HISTCONTROL en las siguientes."""
+	term = start(80, 30, home)
+	for line in ("HISTCONTROL=ignorespace", "shopt -u cmdhist", "if true", "", "  # nota", "then echo \"a", "# dentro\"", "fi",
+			"echo uno \\", "dos", " for i in 1", "do :; done", "shopt -s cmdhist", "if true", "then :; fi"):
+		term.action(line + "\r", quiet=0.3)
+	term.action("history -w\r", quiet=0.4)
+	term.close("exit\r")
+	history = history_lines(home)
+	# La línea vacía es una entrada, pero el fichero no guarda las entradas en blanco
+	expected = ["shopt -u cmdhist", "if true", "then echo \"a", "# dentro\"", "fi", "echo uno \\", "dos",
+			"shopt -s cmdhist", "if true; then :; fi", "history -w"]
+	if "history -w" not in history or history[history.index("history -w") + 1 - len(expected):history.index("history -w") + 1] != expected:
+		return False, f"historial: {history!r}"
+	return True, ""
+
+
 def test_fc(home):
 	"""fc como bash: lista con el número y un tabulador, -s cambia texto y ocupa en el historial
 	el lugar de fc, y la edición abre el editor y ejecuta lo editado mostrándolo (set -v)."""
