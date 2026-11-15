@@ -245,3 +245,15 @@ f() { echo "f:$w"; }; w=1 f; declare -p w 2>&1
 declare -p IFS
 old=$IFS; IFS=,; IFS=$old; x="a b c"; set -- $x; echo $#
 printf '[%s]' "$IFS" | od -c | head -1
+
+@ salida script: varredir_close: los descriptores de {var}> se cierran al terminar la orden, salvo con exec
+chk(){ if [ -e /dev/fd/$1 ]; then echo "$2 abierto"; else echo "$2 cerrado"; fi; }
+shopt -s varredir_close
+true {a}>/dev/null; chk $a builtin
+/bin/true {b}>/dev/null; chk $b externo
+f(){ :; }; f {c}>/dev/null; chk $c funcion
+{ :; } {d}>/dev/null; chk $d grupo
+exec {e}>/dev/null; chk $e exec
+: {g}</dev/null {h}>/dev/null; chk $g dos1; chk $h dos2
+shopt -u varredir_close
+true {i}>/dev/null; chk $i sin-opcion

@@ -471,6 +471,9 @@
 				close(fd);
 				return (1);
 			}
+			// Con varredir_close, como en bash, se cierra al terminar la orden: se apunta como un
+			// descriptor que estaba cerrado. exec sin comando conserva las redirecciones igual
+			if (undo && shell.options.varredir_close) return (save_state(undo, fd, 1));
 			return (0);
 		}
 
