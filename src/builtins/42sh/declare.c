@@ -246,6 +246,9 @@
 		// heredando la exportación de la que tapa, o en el global. Una de solo lectura no se tapa
 		// Con localvar_inherit, la local nueva toma el valor y los atributos de la visible, como en
 		// bash, salvo -n: de una referencia se copia el nombre al que apunta, como texto
+		// declare -I o local -I: como localvar_inherit, solo para esta orden
+		static int g_inherit;
+
 		static int declare_inherit(const char *name, const t_var *visible) {
 			const int	kept = VAR_EXPORTED | VAR_INTEGER | VAR_LOWER | VAR_UPPER | VAR_CAPITAL | VAR_TRACE;
 			int			collection = (visible->flags & (VAR_ARRAY | VAR_ASSOCIATIVE)) && !(visible->flags & VAR_REFERENCE);
@@ -282,7 +285,7 @@
 			if (local && find_here(name)) return (0);
 			if (!local && visible) return (0);
 			if (local && readonly_global(visible)) return (declare_error(builtin, name, "readonly variable"));
-			if (local && visible && shell.options.localvar_inherit) {
+			if (local && visible && (shell.options.localvar_inherit || g_inherit)) {
 				if (declare_inherit(name, visible)) return (declare_error(builtin, name, "cannot assign"));
 				return (0);
 			}
@@ -576,8 +579,10 @@
 			int ret = 0;
 
 			// Un error que descarta la orden (declare -i x=1/0) para también el resto de nombres
+			g_inherit = has_option(result, 'I', 0);
 			for (int i = 0; i < result->argc && !shell.discard; ++i)
 				if (declare_name(result->argv[i], set, unset, local, builtin)) ret = 1;
+			g_inherit = 0;
 			if (ret && (shell.exit || shell.discard)) return (arith_status());
 			return (ret);
 		}
@@ -671,7 +676,7 @@
 	// -r, -x, +r y +x cambian los atributos, y si no, se escribe solo la definición o, con -F, el nombre
 	// (con extdebug, también la línea y el fichero donde se definió, como en bash).
 	// Un nombre que no existe devuelve 1 sin avisar
-	static int declare_functions(t_parse_result *result) {
+	int declare_functions(t_parse_result *result, const char *builtin) {
 		int names_only		= has_option(result, 'F', 0);
 		int print_mode		= has_option(result, 'p', 0);
 		int set_readonly	= has_option(result, 'r', 0);
@@ -693,6 +698,18 @@
 
 		int ret = 0;
 		for (int i = 0; i < result->argc; ++i) {
+			// nombre=valor no define una función, como en bash
+			const char *equal = strchr(result->argv[i], '=');
+			if (equal && equal != result->argv[i]) {
+				char *name = ft_strndup(result->argv[i], equal - result->argv[i]);
+				int assignment = !variable_validate(name);
+				free(name);
+				if (assignment) {
+					error_print("%s: cannot use `-f' to make functions", builtin);
+					ret = 1;
+					continue;
+				}
+			}
 			t_function *function = function_find(result->argv[i]);
 			if (!function) {
 				ret = 1;
@@ -700,7 +717,7 @@
 			}
 
 			if (function->readonly && unset_readonly) {
-				error_print("declare: %s: readonly function", function->name);
+				error_print("%s: %s: readonly function", builtin, function->name);
 				ret = 1;
 			} else if (print_mode)			function_print(function, !names_only);
 			else if (set_readonly || set_export || unset_readonly || unset_export) {
@@ -743,7 +760,7 @@
 
 		// Como bash, un fallo al escribir el listado de funciones se avisa pero no cuenta
 		if (has_option(result, 'f', 0) || has_option(result, 'F', 0)) {
-			int ret = declare_functions(result);
+			int ret = declare_functions(result, argv[0]);
 			if (result->argc)	ret = builtin_write_check(argv[0], ret);
 			else				builtin_write_check(argv[0], ret);
 			return (free_options(result), ret);

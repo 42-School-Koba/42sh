@@ -120,6 +120,7 @@
 	char	*variable_declaration(const t_var *var);
 	//	-------- INITIALIZE --------
 	int		variable_initialize(t_env *env, const char **envp);
+	void	variable_from_array(t_env *env, const char **array);
 	//	--------- DYNAMIC ----------
 	void	dynamic_initialize(t_env *env);
 	void	dynamic_import_options(int privileged);

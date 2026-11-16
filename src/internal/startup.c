@@ -54,6 +54,10 @@
 				"Usage:\t%s [GNU long option] [option] ...\n"
 				"\t%s [GNU long option] [option] script-file ...\n"
 				"GNU long options:\n"
+				"\t--debug\n"
+				"\t--debugger\n"
+				"\t--dump-po-strings\n"
+				"\t--dump-strings\n"
 				"\t--help\n"
 				"\t--init-file\n"
 				"\t--login\n"
@@ -61,12 +65,13 @@
 				"\t--noprofile\n"
 				"\t--norc\n"
 				"\t--posix\n"
+				"\t--pretty-print\n"
 				"\t--rcfile\n"
 				"\t--restricted\n"
 				"\t--verbose\n"
 				"\t--version\n"
 				"Shell options:\n"
-				"\t-ilrs or -c command or -O shopt_option\t\t(invocation only)\n"
+				"\t-ilrsD or -c command or -O shopt_option\t\t(invocation only)\n"
 				"\t-%s or -o option\n",
 				PROYECTNAME, PROYECTNAME, letters);
 		}
@@ -139,7 +144,10 @@
 			for (int i = 0; i < arguments->pending_count; ++i) {
 				const t_pending_option *option = &arguments->pending[i];
 
-				if (option->letter) {
+				// -n al arrancar vale también en modo interactivo, como en bash: set -n no
+				if (option->letter == 'n' || (option->name && !strcmp(option->name, "noexec"))) {
+					shell.options.noexec = option->value;
+				} else if (option->letter) {
 					option_set_char(option->letter, option->value);
 				} else if (option_set(option->name, option->value, option->type)) {
 					const char *kind = "option name";
@@ -177,6 +185,12 @@
 			else if (!strcmp(option, "--verbose"))					add_pending(arguments, 'v', NULL, O_SET, 1);
 			else if (!strcmp(option, "--noediting"))				shell.startup.noediting = 1;
 			else if (!strcmp(option, "--restricted"))				shell.startup.restricted = 1;
+			// --debug: bash la acepta y no hace nada con ella
+			else if (!strcmp(option, "--debug"))					;
+			else if (!strcmp(option, "--debugger"))					shell.startup.debugger = 1;
+			else if (!strcmp(option, "--dump-strings"))				shell.startup.dump_strings = 1;
+			else if (!strcmp(option, "--dump-po-strings"))			shell.startup.dump_strings = shell.startup.dump_po = 1;
+			else if (!strcmp(option, "--pretty-print"))				shell.startup.pretty_print = 1;
 			else {
 				dprintf(STDERR_FILENO, "%s: %s: invalid option\n", PROYECTNAME, option);
 				finish(arguments, 2, 1);
@@ -214,6 +228,8 @@
 				else if (value && letter == 'i')	shell.startup.interactive = 1;
 				else if (value && letter == 'l')	shell.login_shell = shell.options.login_shell = 1;
 				else if (value && letter == 'r')	shell.startup.restricted = 1;
+				// -D y +D, como en bash
+				else if (letter == 'D')				shell.startup.dump_strings = 1;
 				// +r solo puede deshacer un -r anterior, y eso no se puede, como en bash
 				else if (letter == 'r' && shell.startup.restricted)	invalid_short_option(arguments, sign, option);
 				else if (letter == 'r')				;
@@ -291,6 +307,33 @@
 
 #pragma region "Parse"
 
+	// Dentro de emacs, como bash: INSIDE_EMACS, o en los más antiguos EMACS=t o EMACS con
+	// " (term:". En M-x shell (TERM=dumb) o con TERM=emacs no hay edición; dentro de emacs, los
+	// errores van con el formato de GNU (gnu_errfmt), y en su terminal (eterm) cada prompt le
+	// dice el directorio actual
+	static void emacs_detect(void) {
+		if (!shell.interactive) return;
+
+		const char	*term = variable_scalar_get(shell.env, "TERM");
+		const char	*emacs = variable_scalar_get(shell.env, "EMACS");
+		const char	*inside = variable_scalar_get(shell.env, "INSIDE_EMACS");
+		int			in_emacs = 0, emacs_term = 0;
+		shell.error = 0;
+
+		if (inside) {
+			emacs_term = (strstr(inside, ",term:") != NULL);
+			in_emacs = 1;
+		} else if (emacs) {
+			emacs_term = (strstr(emacs, " (term:") != NULL);
+			in_emacs = (emacs_term || !strcmp(emacs, "t"));
+		}
+
+		if (term && (!strcmp(term, "emacs") || (in_emacs && !strcmp(term, "dumb")))) shell.startup.noediting = 1;
+		shell.under_emacs = (in_emacs || (term && !strncmp(term, "emacs", 5)));
+		if (emacs_term && term && !strncmp(term, "eterm", 5)) shell.under_emacs++;
+		if (shell.under_emacs) shell.options.gnu_errfmt = 1;
+	}
+
 	// Lee los argumentos de arranque, elige el modo y deja los parámetros posicionales.
 	// Con --help, --version o un error, termina el shell
 	int startup_parse(int argc, const char **argv) {
@@ -317,6 +360,18 @@
 		apply_pending(&arguments);
 		free(arguments.pending);
 		shell_import_environment();
+
+		emacs_detect();
+
+		// -D solo lee: no se ejecuta nada. --debugger activa extdebug, como -O extdebug
+		if (shell.startup.dump_strings) shell.options.noexec = 1;
+		if (shell.startup.debugger) option_set("extdebug", 1, O_SHOPT);
+		// --pretty-print no vale en modo interactivo, como en bash, ni con -c, que se ejecuta
+		if (shell.startup.pretty_print && shell.interactive) {
+			dprintf(STDERR_FILENO, "%s: warning: pretty-printing mode ignored in interactive shells\n", shell.name);
+			shell.startup.pretty_print = 0;
+		}
+		if (shell.mode == MD_ARGUMENT) shell.startup.pretty_print = 0;
 
 		// Sin edición, el editor usa el modo tonto. Como en bash, fuera del modo interactivo
 		// no hay edición aunque se pida con -o
@@ -393,6 +448,26 @@
 	#pragma endregion
 
 	#pragma region "Environment File"
+
+		// --debugger, como start_debugger de bash: antes de la entrada (con -c, un script o fuera
+		// del modo interactivo) se lee el fichero de arranque de bashdb. Si no se puede, avisa y
+		// quita extdebug, con set -E y set -T
+		void startup_debugger(void) {
+			const char *path = "/usr/share/bashdb/bashdb-main.inc";
+
+			if (!shell.startup.debugger || shell.running_setuid) return;
+			if (shell.mode == MD_INTERACTIVE) return;
+
+			int errexit = shell.options.errexit;
+			shell.options.errexit = 0;
+			int result = run_sourced(path);
+			if (result == -1) {
+				dprintf(STDERR_FILENO, "%s: %s: %s\n", shell.message_name, path, strerror(errno));
+				dprintf(STDERR_FILENO, "%s: warning: cannot start debugger; debugging mode disabled\n", shell.message_name);
+				option_set("extdebug", 0, O_SHOPT);
+			}
+			shell.options.errexit = (shell.options.errexit || errexit);
+		}
 
 		// $BASH_ENV en un shell no interactivo y $ENV en uno interactivo en modo POSIX, como
 		// execute_env_file de bash: el valor se expande como entre comillas dobles, y si el

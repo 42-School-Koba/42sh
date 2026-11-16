@@ -108,6 +108,45 @@
 
 #pragma endregion
 
+#pragma region "Dump"
+
+	// -D y --dump-po-strings: cada $"..." al leerlo, como locale_expand de bash. El formato de
+	// gettext lleva el fichero (-c con -c, $0 con la entrada estándar) y la línea donde empieza,
+	// y en el texto, " y \ protegidos y cada salto de línea como \n"<salto>"
+	void locale_dump(const char *message, int line) {
+		if (!shell.startup.dump_po) {
+			printf("\"%s\"\n", message);
+			fflush(stdout);
+			return;
+		}
+
+		const char	*name = shell.name;
+		t_text		text = {0};
+		int			newline = 0;
+		if (shell.mode == MD_ARGUMENT)	name = "-c";
+		if (shell.mode == MD_FILE)		name = shell.startup.script;
+
+		text_append_char(&text, '"');
+		for (const char *c = message; *c; ++c) {
+			if (*c == '\n') {
+				text_append(&text, "\\n\"\n\"", 5);
+				newline = 1;
+				continue;
+			}
+			if (*c == '"' || *c == '\\') text_append_char(&text, '\\');
+			text_append_char(&text, *c);
+		}
+		text_append_char(&text, '"');
+
+		const char *empty = "";
+		if (newline) empty = "\"\"\n";
+		printf("#: %s:%d\nmsgid %s%s\nmsgstr \"\"\n", name, line, empty, text.value);
+		fflush(stdout);
+		text_free(&text);
+	}
+
+#pragma endregion
+
 #pragma region "Translate"
 
 	// El texto de $"..." traducido, como localetrans de bash: solo con un locale de mensajes que

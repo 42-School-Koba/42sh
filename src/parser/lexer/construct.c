@@ -240,12 +240,14 @@
 				return (copy_double(lexer, out));
 			}
 
+			int			line = lexer->line;
 			t_lex_mark	mark = lex_mark(lexer);
 			t_text		raw = {0};
 			lex_take(lexer);
 			if (copy_double(lexer, &raw)) return (text_free(&raw), -1);
 
 			char *message = ft_strndup(raw.value + 1, (raw.len >= 2) ? raw.len - 2 : 0);
+			if (shell.startup.dump_strings) locale_dump(message, line);
 			char *translated = locale_translate(message);
 			char *replacement = locale_quote(translated, in_double);
 			text_append(out, replacement, strlen(replacement));

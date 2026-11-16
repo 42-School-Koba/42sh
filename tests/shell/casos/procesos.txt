@@ -184,3 +184,7 @@ exec 3>&2 2>/dev/null; sh -c 'kill -s RTMIN $$'; exec 2>&3 3>&-; ./no-existe; ec
 (ulimit -n 4; x=$(echo hola); echo "[$x]" $?)
 (ulimit -n 4; trap "echo salida \$?" EXIT; f() { echo a | cat; }; f; echo no)
 (ulimit -n 4; echo a | cat & wait; echo no); echo $?
+
+@ salida: wait PID recuerda los últimos procesos olvidados, al menos CHILD_MAX y hasta 32768, no solo 1024
+(exit 3) & f=$!; wait $f; p=(); for ((i=0;i<1100;i++)); do : & p+=($!); done; wait "${p[@]}"; wait $f; echo $?; CHILD_MAX=10; wait $f; echo $?
+(exit 4) & g=$!; wait $g; echo $?; wait $g; echo $?; wait; wait $g 2>&1 | sed 's/^[^:]*: //; s/pid [0-9]*/pid N/'

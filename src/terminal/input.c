@@ -13,6 +13,7 @@
 	#include "internal/mail.h"
 	#include "utils/utils.h"
 
+	#include <limits.h>
 	#include <signal.h>
 	#include <sys/stat.h>
 
@@ -22,8 +23,9 @@
 
 	// Como bash, el modo interactivo cuenta las líneas de toda la sesión
 	static int	g_session_line = 1;
-	// Ctrl+D seguidos con ignoreeof
+	// Ctrl+D seguidos con ignoreeof, y cuántos se ignoran (IGNOREEOF)
 	static int	g_eof_count;
+	static int	g_eof_limit = 10;
 
 #pragma endregion
 
@@ -182,23 +184,35 @@
 			if (lexer && lexer->reading_heredoc) return (line);
 			if (lexer) quote = lexer->quote;
 
-			char	*original = ft_strdup(line);
-			int		result = expand_history(&line, !shell.options.histverify, quote);
+			char	*expanded = NULL;
+			int		result = history_expand_line(line, quote, &expanded);
 
-			if (result == 0 || (result == 1 && !shell.options.histverify)) {
-				free(original);
+			if (result == 0) {
+				free(expanded);
 				return (line);
 			}
-			if (result == 1) {
-				free(original);
-				readinput_reedit(line);
+			// Un error se avisa y, con histreedit, la línea vuelve para editarla
+			if (result < 0) {
+				error_print("%s", expanded);
+				free(expanded);
+				if (shell.options.histreedit)	readinput_reedit(line);
+				else							free(line);
 				return (NULL);
 			}
-
 			free(line);
-			if (shell.options.histreedit)	readinput_reedit(original);
-			else							free(original);
-			return (NULL);
+			// Con :p, la expansión se muestra y entra en el historial sin ejecutarse
+			if (result == 2) {
+				dprintf(STDERR_FILENO, "%s\n", expanded);
+				if (*expanded) history_add(expanded, 0);
+				free(expanded);
+				return (NULL);
+			}
+			if (shell.options.histverify) {
+				readinput_reedit(expanded);
+				return (NULL);
+			}
+			dprintf(STDERR_FILENO, "%s\n", expanded);
+			return (expanded);
 		}
 
 		// La línea siguiente para el lexer, ya expandida y con su '\n', o NULL si no queda nada leído
@@ -249,17 +263,111 @@
 
 #pragma endregion
 
+#pragma region "History"
+
+	#pragma region "Entry"
+
+		// La entrada de la orden que se acaba de leer. Tras un error lleva la línea entera
+		// Sin cmdhist, cada línea es una entrada, como en bash: la primera pasa por HISTCONTROL e
+		// HISTIGNORE, y las siguientes entran sin más si ha entrado la primera
+		static void add_history_entry(t_parser *parser, t_text *entry, int finish_line) {
+			if (finish_line) lex_history_finish_line(&parser->lexer);
+			lex_history_reset(&parser->lexer);
+
+			char *line = text_take(entry);
+			if (!line || !shell.options.history) return (free(line));
+			if (shell.options.cmdhist) {
+				history_add(line, 0);
+				return (free(line));
+			}
+
+			char	*rest = line;
+			char	*newline = strchr(rest, '\n');
+			if (newline) *newline = '\0';
+			int		saved = !history_add(rest, 0);
+			while (newline && saved) {
+				rest = newline + 1;
+				newline = strchr(rest, '\n');
+				if (newline) *newline = '\0';
+				history_add(rest, 1);
+			}
+			free(line);
+		}
+
+		static void release_entry(void *data) {
+			text_free(data);
+		}
+
+	#pragma endregion
+
+	#pragma region "Main Input"
+
+		// -c, un script o stdin con set -o history, como shell_getc de bash: con set -H, cada
+		// línea se expande al leerla, como en modo interactivo, y una que falla se avisa y se
+		// descarta. No se muestra para editarla: con histverify, la expansión solo se descarta
+		typedef struct s_history_source {
+			t_read_line	read_line;
+			void		*context;
+			t_lexer		*lexer;
+		} t_history_source;
+
+		static int	g_main_input;		// la siguiente fuente es la entrada principal
+
+		static char *read_history_line(void *context) {
+			t_history_source *source = context;
+
+			while (1) {
+				char *line = source->read_line(source->context);
+				if (!line || !shell.options.history || !shell.options.histexpand) return (line);
+				if (source->lexer && source->lexer->reading_heredoc) return (line);
+
+				size_t	len = strlen(line);
+				int		newline = (len && line[len - 1] == '\n');
+				int		quote = 0;
+				if (newline) line[len - 1] = '\0';
+				if (source->lexer) quote = source->lexer->quote;
+
+				char	*expanded = NULL;
+				int		result = history_expand_line(line, quote, &expanded);
+				if (!result) {
+					free(expanded);
+					if (newline) line[len - 1] = '\n';
+					return (line);
+				}
+				free(line);
+				if (result < 0) {
+					int outer = shell.lineno;
+					shell.lineno = 1;
+					if (source->lexer) shell.lineno = source->lexer->line;
+					error_print("%s", expanded);
+					shell.lineno = outer;
+				} else if (result == 2) {
+					dprintf(STDERR_FILENO, "%s\n", expanded);
+					if (*expanded) history_add(expanded, 0);
+				} else if (!shell.options.histverify) {
+					dprintf(STDERR_FILENO, "%s\n", expanded);
+					if (!newline) return (expanded);
+					return (with_newline(expanded));
+				}
+				free(expanded);
+			}
+		}
+
+	#pragma endregion
+
+#pragma endregion
+
 #pragma region "Run"
 
 	#pragma region "Node"
 
-		// Con -n o set -n solo se analiza, salvo en modo interactivo, como en bash
+		// Con -n o set -n solo se analiza, como en bash. En modo interactivo, set -n no hace nada
 		static void run_node(const t_node *node) {
 			if (!node) return;
 
 			shell.lineno = node->line;
 			if (getenv("SH42_DEBUG_AST")) node_dump(node);
-			if (shell.options.noexec && !shell.interactive) return;
+			if (shell.options.noexec) return;
 			execute(node);
 			executor_checkpoint();
 
@@ -283,6 +391,9 @@
 			while (!shell.exit) {
 				t_node			*node = NULL;
 				t_parse_status	status = parser_next(parser, &node);
+
+				// En la entrada principal, cada orden entra en el historial al leerla
+				if (parser->lexer.history) add_history_entry(parser, parser->lexer.history, status == PARSE_ERROR);
 
 				if (status == PARSE_ERROR)	shell.exit_code = 2;
 				if (status == PARSE_ERROR)	count++;
@@ -317,27 +428,88 @@
 
 	#pragma endregion
 
+	#pragma region "Pretty Print"
+
+		// --pretty-print, como pretty_print_loop de bash: cada orden del script se escribe como
+		// la escribe bash (en modo POSIX), sin ejecutarla. Las líneas vacías seguidas dan una sola
+		// línea vacía, y el final otra si la anterior no lo era. Un error de sintaxis termina con 1
+		static int pretty_print_commands(t_parser *parser) {
+			int last_was_newline = 0;
+
+			while (1) {
+				t_node			*node = NULL;
+				int				expected = parser->lexer.line;
+				t_parse_status	status = parser_next(parser, &node);
+
+				if (status == PARSE_ERROR) {
+					shell.exit_code = 1;
+					return (1);
+				}
+				// Las líneas vacías o con solo un comentario, y el final, son una orden vacía
+				if ((status != PARSE_OK || !node || node->line > expected) && !last_was_newline) {
+					printf("\n");
+					last_was_newline = 1;
+				}
+				if (status != PARSE_OK) break;
+				if (!node) continue;
+
+				int posix = shell.options.posix;
+				shell.options.posix = 1;
+				char *text = node_text(node);
+				shell.options.posix = posix;
+				printf("%s\n", text);
+				free(text);
+				last_was_newline = 0;
+			}
+			fflush(stdout);
+			shell.exit_code = 0;
+			return (1);
+		}
+
+	#pragma endregion
+
 	#pragma region "Source"
 
 		// Lee y ejecuta toda una fuente. Las líneas empiezan a contar en first_line: en un eval,
 		// la línea de la orden que lo llama
 		// Devuelve cuántas órdenes se han ejecutado, contando un error de sintaxis
 		static int run_source(t_read_line read_line, void *context, t_input_source source, const char *filename, int first_line) {
-			t_parser	parser;
-			int			outer_line = shell.lineno;
-			int			count = 0;
+			t_parser			parser;
+			int					outer_line = shell.lineno;
+			int					count = 0;
+			int					main_input = g_main_input;
+			t_history_source	history = { read_line, context, NULL };
+			t_text				entry = {0};
+			t_cleanup			entry_cleanup;
+
+			// La entrada principal pasa por el historial: eval, . y las sustituciones no
+			g_main_input = 0;
+			if (main_input) {
+				read_line = read_history_line;
+				context = &history;
+				cleanup_push(&entry_cleanup, release_entry, &entry);
+			}
 
 			parser_init(&parser, read_line(context), read_line, context, source, filename);
 			parser.lexer.line = first_line;
+			if (main_input) {
+				history.lexer = &parser.lexer;
+				parser.lexer.history = &entry;
+			}
 
 			// set -v escribe lo que se lee, salvo el texto de una sustitución, como bash
 			parser.lexer.echo_input = (source != SOURCE_SUBSTITUTION);
 			if (parser.lexer.input) lex_echo_line(&parser.lexer, parser.lexer.input->value);
 
-			if (getenv("SH42_DEBUG_TOKENS"))	shell.exit_code = parser_dump_tokens(&parser);
-			else								count = run_commands(&parser);
+			if (getenv("SH42_DEBUG_TOKENS"))					shell.exit_code = parser_dump_tokens(&parser);
+			else if (main_input && shell.startup.pretty_print)	count = pretty_print_commands(&parser);
+			else												count = run_commands(&parser);
 
 			parser_free(&parser);
+			if (main_input) {
+				cleanup_pop(&entry_cleanup);
+				text_free(&entry);
+			}
 			shell.lineno = outer_line;
 			return (count);
 		}
@@ -546,6 +718,7 @@
 
 	// -c, un script o stdin
 	int no_interactive_input(char *value) {
+		g_main_input = 1;
 		if (shell.mode == MD_ARGUMENT)	return (run_string(value, SOURCE_ARGUMENT), 0);
 		if (shell.mode == MD_STDIN)		return (run_file(NULL, SOURCE_STDIN), 0);
 
@@ -634,11 +807,83 @@
 			array_free(commands);
 		}
 
+		// En el terminal de emacs (eterm), el directorio actual antes de cada prompt, como
+		// send_pwd_to_eterm de bash
+		static void eterm_directory(void) {
+			if (shell.under_emacs != 2) return;
+
+			const char	*pwd = variable_scalar_get(shell.env, "PWD");
+			char		*current = NULL;
+			shell.error = 0;
+			if (!pwd) pwd = current = getcwd(NULL, 0);
+			if (!pwd) pwd = "";
+			dprintf(STDERR_FILENO, "\032/%s\n", pwd);
+			free(current);
+		}
+
 		// PS0, después de leer cada orden y antes de ejecutarla, por la salida de errores
 		static void prompt_ps0(void) {
 			char *ps0 = prompt_expand("PS0", 0);
 			if (ps0 && *ps0) write(STDERR_FILENO, ps0, strlen(ps0));
 			free(ps0);
+		}
+
+		// IGNOREEOF o ignoreeof ha cambiado, como sv_ignoreeof de bash: con valor, ignoreeof se
+		// activa y el valor es cuántos Ctrl+D se ignoran (10 si no es un número); sin ella, se
+		// desactiva. Se mira la que queda visible, que tras unset puede ser la de fuera
+		void ignoreeof_variable_changed(const char *name) {
+			t_var		*var = variable_get(shell.env, name, 1);
+			const char	*value = NULL;
+
+			// Un array cuenta como activada, con el límite de 10, como en bash
+			shell.error = 0;
+			if (var && (var->flags & (VAR_ARRAY | VAR_ASSOCIATIVE)))	value = "";
+			else if (var)											value = var->data.scalar;
+
+			g_eof_count = 0;
+			shell.options.ignoreeof = (value != NULL);
+			if (!value) return;
+			g_eof_limit = 10;
+			if (!*value || strspn(value, "0123456789") != strlen(value)) return;
+			long limit = strtol(value, NULL, 10);
+			g_eof_limit = INT_MAX;
+			if (limit < INT_MAX) g_eof_limit = (int)limit;
+		}
+
+		// set -o ignoreeof pone IGNOREEOF a 10 y set +o la quita, como set_ignoreeof de bash.
+		// La variable decide al final: una de solo lectura se queda como estaba
+		void ignoreeof_option(int value) {
+			variable_unset(shell.env, "ignoreeof", 0);
+			if (value)	variable_scalar_set(shell.env, "IGNOREEOF", "10", 0, VAR_NONE, 0);
+			else		variable_unset(shell.env, "IGNOREEOF", 0);
+			shell.error = 0;
+			ignoreeof_variable_changed("IGNOREEOF");
+		}
+
+		// Tras las opciones de arranque. bash las aplica antes de leer el entorno, así que
+		// IGNOREEOF e ignoreeof vuelven a tomar el valor del entorno, sin cambiar la opción. En
+		// modo interactivo, la del entorno (IGNOREEOF, o si no ignoreeof) decide, como
+		// initialize_shell_variables de bash
+		void ignoreeof_import(const char **envp) {
+			const char	*names[] = { "IGNOREEOF", "ignoreeof" };
+			int			imported[2] = {0};
+
+			for (int i = 0; envp && envp[i]; ++i) {
+				for (int j = 0; j < 2; ++j) {
+					size_t len = strlen(names[j]);
+					if (strncmp(envp[i], names[j], len) || envp[i][len] != '=') continue;
+					const char *entry[] = { envp[i], NULL };
+					variable_from_array(shell.env, entry);
+					imported[j] = 1;
+				}
+			}
+			shell.error = 0;
+			if (!shell.interactive) return;
+			for (int j = 0; j < 2; ++j) {
+				if (!imported[j]) continue;
+				ignoreeof_variable_changed(names[j]);
+				return;
+			}
 		}
 
 		static int end_of_file(void) {
@@ -650,7 +895,8 @@
 			shell.command_count++;
 			if (!terminal.input_closed && jobs_block_exit()) return (0);
 
-			if (shell.options.ignoreeof && !terminal.input_closed && ++g_eof_count < 10) {
+			if (shell.options.ignoreeof && !terminal.input_closed && g_eof_count < g_eof_limit) {
+				g_eof_count++;
 				dprintf(2, "Use \"%s\" to leave the shell.\n", word);
 				return (0);
 			}
@@ -662,42 +908,7 @@
 
 	#pragma endregion
 
-	#pragma region "History"
-
-		// La entrada de la orden que se acaba de leer. Tras un error lleva la línea entera
-		// Sin cmdhist, cada línea es una entrada, como en bash: la primera pasa por HISTCONTROL e
-		// HISTIGNORE, y las siguientes entran sin más si ha entrado la primera
-		static void add_history_entry(t_parser *parser, t_text *entry, int finish_line) {
-			if (finish_line) lex_history_finish_line(&parser->lexer);
-			lex_history_reset(&parser->lexer);
-
-			char *line = text_take(entry);
-			if (!line || !shell.options.history) return (free(line));
-			if (shell.options.cmdhist) {
-				history_add(line, 0);
-				return (free(line));
-			}
-
-			char	*rest = line;
-			char	*newline = strchr(rest, '\n');
-			if (newline) *newline = '\0';
-			int		saved = !history_add(rest, 0);
-			while (newline && saved) {
-				rest = newline + 1;
-				newline = strchr(rest, '\n');
-				if (newline) *newline = '\0';
-				history_add(rest, 1);
-			}
-			free(line);
-		}
-
-	#pragma endregion
-
 	#pragma region "Input"
-
-		static void release_entry(void *data) {
-			text_free(data);
-		}
 
 		// Analiza y ejecuta las órdenes que empiezan en line, que pasa a ser del parser. Como en
 		// bash, cada orden entra en el historial al terminar de leerla, antes de ejecutarla, y las
@@ -756,6 +967,7 @@
 			jobs_notify();
 			prompt_command();
 			if (shell.exit) return (1);
+			eterm_directory();
 			mail_check();
 			prompt_update(PS1);
 			tmout_arm();

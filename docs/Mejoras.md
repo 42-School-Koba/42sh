@@ -499,7 +499,7 @@ Lo que bash tiene y 42sh no, a propósito.
 
 **bash:** `bind` cambia los atajos de readline y lee `~/.inputrc`.
 
-**42sh:** el editor de línea es propio y sus teclas están fijas en el código de cada modo (emacs, vi y tonto), sin mapas de teclas que se puedan cambiar; hacerlos sería reescribir la entrada de los tres modos. Por eso no hay `bind`, ni la acción `binding` de `compgen` y `complete`, que no genera nada. Las opciones del editor que sí se pueden cambiar están en `set -o` (ver *Opciones propias del editor*).
+**42sh:** el editor de línea es propio y sus teclas están fijas en el código de cada modo (emacs, vi y tonto), sin mapas de teclas que se puedan cambiar; hacerlos sería reescribir la entrada de los tres modos. Por eso no hay `bind`, ni la acción `binding` de `compgen` y `complete`, que no genera nada, ni `READLINE_LINE`, `READLINE_POINT`, `READLINE_MARK` y `READLINE_ARGUMENT`, que solo existen mientras se ejecuta una orden de `bind -x`: si se asignan, son variables normales. Las opciones del editor que sí se pueden cambiar están en `set -o` (ver *Opciones propias del editor*).
 
 ### `enable -f` y `enable -d`
 

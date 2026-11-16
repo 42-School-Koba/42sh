@@ -13,7 +13,6 @@
 		typedef struct s_alias {
 			char			*name;
 			char			*value;
-			long			order;		// cuándo se creó: BASH_ALIASES sale en ese orden, como en bash
 			struct s_alias	*next;
 		}	t_alias;
 

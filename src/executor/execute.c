@@ -305,6 +305,8 @@
 	// Las sustituciones de procesos que cree la orden se cierran al terminar, como en bash
 	void execute(const t_node *node) {
 		if (!node || executor_stopped()) return;
+		// set -n para todo lo que queda, también el resto de la línea, como execute_command_internal
+		if (shell.options.noexec) return;
 
 		// Lo que ejecuta un builtin, como eval o ., ya no es el builtin: sus errores siguen
 		// gnu_errfmt

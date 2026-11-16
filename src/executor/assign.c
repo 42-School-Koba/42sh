@@ -712,6 +712,8 @@
 			// valor como otro mientras dura la orden (SECONDS=100 cmd ve siempre 100, RANDOM=5 cmd
 			// ve 5), sin contar de nuevo ni sembrar: al deshacerla sigue como antes
 			if (var) var->flags &= ~(VAR_INTEGER | VAR_LOWER | VAR_UPPER | VAR_CAPITAL | VAR_DYNAMIC);
+			// Las opciones del modo POSIX vuelven a como estaban al acabar la orden, como en bash
+			if (!strcmp(assignment.name, "POSIXLY_CORRECT")) posix_save_options();
 			int failed = variable_scalar_set(shell.env, assignment.name, assignment.value, assignment.append, VAR_EXPORTED, 0);
 			if (failed) assignment_error(NULL, assignment.name, NULL);
 			// El valor que ha quedado, ya con +=, para volver a ponerlo tras las redirecciones
@@ -781,7 +783,9 @@
 		// La lista va de la última asignación a la primera, así con a=1 a=2 queda el original
 		void temporary_hide(t_saved_var *saved_list) {
 			locale_quiet(1);
+			options_quiet(1);
 			for (t_saved_var *saved = saved_list; saved; saved = saved->next) saved_restore(saved, 0);
+			options_quiet(0);
 			locale_quiet(0);
 		}
 
@@ -805,7 +809,9 @@
 			var->flags = saved_list->temporary_flags;
 			dynamic_restored(var);
 			locale_quiet(1);
+			options_quiet(1);
 			specials_set(shell.env, saved_list->name, var->data.scalar);
+			options_quiet(0);
 			locale_quiet(0);
 		}
 

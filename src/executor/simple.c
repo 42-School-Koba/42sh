@@ -307,9 +307,87 @@
 
 	#pragma endregion
 
+	#pragma region "Job Word"
+
+		// %trabajo & se ejecuta en el shell, sin fork, para hacer bg (execute_background)
+		static int g_async_job_word;
+
+		// Las comillas de la palabra, para auto_resume, que no mira las palabras entrecomilladas
+		static int word_quoted(const t_word *word) {
+			return (word && strpbrk(word->text, "'\"\\") != NULL);
+		}
+
+		// fg o bg con argv detrás, como si se hubiera escrito «fg argv...». Devuelve su código
+		static int run_job_builtin(const char *name, int argc, char **argv) {
+			char **arguments = calloc(argc + 2, sizeof(char *));
+			arguments[0] = (char *)name;
+			for (int i = 0; i < argc; ++i) arguments[i + 1] = argv[i];
+
+			t_cleanup cleanup;
+			cleanup_push(&cleanup, free, arguments);
+			int exit_code = run_builtin(find_builtin(name), argc + 1, arguments, 0);
+			cleanup_pop(&cleanup);
+			free(arguments);
+			return (exit_code);
+		}
+
+		// Como execute_simple_command de bash: una orden que empieza por % es fg con esas palabras
+		// (bg si va con &), sin redirecciones ni asignaciones. Con auto_resume y control de trabajos,
+		// una orden de una sola palabra sin comillas ni redirecciones que nombra un trabajo
+		// detenido lo reanuda: exact, la orden entera; substring, una parte (sin distinguir
+		// mayúsculas); otro valor, el principio. Devuelve 1 si la orden era eso, con el código
+		static int run_job_word(t_command *command, const t_node *node, int *exit_code) {
+			int async = g_async_job_word;
+			g_async_job_word = 0;
+
+			// Las asignaciones de delante se hacen y se deshacen, como en bash, y salen en la traza
+			if (command->argv[0][0] == '%') {
+				if (apply_assignments(command, node->simple.assigns, 0, exit_code)) {
+					restore_temporary(&command->saved);
+					return (1);
+				}
+				xtrace_words(command->argc, command->argv);
+				if (async)	*exit_code = run_job_builtin("bg", command->argc, command->argv);
+				else		*exit_code = run_job_builtin("fg", command->argc, command->argv);
+				restore_temporary(&command->saved);
+				return (1);
+			}
+
+			const char *mode = variable_scalar_get(shell.env, "auto_resume");
+			shell.error = 0;
+			if (!mode || async || command->argc != 1 || !command->argv[0][0] || node->redirs) return (0);
+			if (!job_control_active() || word_quoted(node->simple.words)) return (0);
+
+			int match = JOB_MATCH_PREFIX;
+			if (!strcmp(mode, "exact"))				match = JOB_MATCH_EXACT;
+			else if (!strcmp(mode, "substring"))	match = JOB_MATCH_SUBSTRING;
+			t_job *job = job_find_stopped(command->argv[0], match);
+			if (!job) return (0);
+
+			char spec[32];
+			char *argv[] = { spec, NULL };
+			snprintf(spec, sizeof(spec), "%%%d", job->number);
+			xtrace_words(command->argc, command->argv);
+			*exit_code = run_job_builtin("fg", 1, argv);
+			return (1);
+		}
+
+		// a &, con a empezando por %: se ejecuta en el shell, y el código es el de bg
+		int execute_async_job_word(const t_node *node) {
+			g_async_job_word = 1;
+			int exit_code = execute_simple(node);
+			g_async_job_word = 0;
+			return (exit_code);
+		}
+
+	#pragma endregion
+
 	// Como bash: primero las funciones y después los builtins, salvo que en modo POSIX los
 	// builtins especiales van antes que las funciones
 	static int run_command(t_command *command, const t_node *node) {
+		int job_exit_code = 0;
+		if (run_job_word(command, node, &job_exit_code)) return (job_exit_code);
+
 		const t_builtin	*builtin = find_builtin(command->argv[0]);
 		int				special = (builtin && builtin->special);
 		t_function		*function = function_find(command->argv[0]);
@@ -321,20 +399,20 @@
 
 		// Las de un comando externo solo son para su entorno: el locale del shell no avisa
 		locale_quiet(1);
+		options_quiet(1);
 		int failed = apply_assignments(command, node->simple.assigns, 0, &exit_code);
+		if (failed) restore_temporary(&command->saved);
+		options_quiet(0);
 		locale_quiet(0);
-		if (failed) {
-			locale_quiet(1);
-			restore_temporary(&command->saved);
-			locale_quiet(0);
-			return (exit_code);
-		}
+		if (failed) return (exit_code);
 
 		command->text = node_text(node);
 		xtrace_words(command->argc, command->argv);
 		exit_code = run_external(command, command->argv, node->redirs, SEARCH_DEFAULT);
 		locale_quiet(1);
+		options_quiet(1);
 		restore_temporary(&command->saved);
+		options_quiet(0);
 		locale_quiet(0);
 		return (exit_code);
 	}
@@ -485,6 +563,9 @@
 			const char *last = "";
 			if (command.argc) last = command.argv[command.argc - 1];
 			variable_scalar_set(shell.env, "_", last, 0, 0, 0);
+			// Como bind_lastarg de bash, $_ deja de estar exportada
+			t_var *underscore = variable_get(shell.env, "_", 0);
+			if (underscore) underscore->flags &= ~VAR_EXPORTED;
 		}
 
 		command_end(&command);

@@ -7,13 +7,44 @@
 
 #pragma endregion
 
-#pragma region "Index"
+#pragma region "Table"
+
+	// La tabla es la de bash (aliases, de alias.c y hashlib.c): 64 cubetas con FNV-1, cada alias
+	// nuevo al principio de su cubeta, y al llegar al doble de entradas que cubetas, cuatro veces
+	// más cubetas. Así BASH_ALIASES sale en el mismo orden que en bash. unalias -a la deshace
+	#define ALIAS_INITIAL_BUCKETS	64
+
+	static unsigned int alias_hash(const char *key) {
+		unsigned int hash = 2166136261u;
+
+		while (*key) {
+			hash *= 16777619u;
+			hash ^= (unsigned char)*key++;
+		}
+		return (hash);
+	}
 
 	static unsigned int hash_index(const char *key) {
-		unsigned int hash = 0;
+		return (alias_hash(key) & (shell.alias_buckets - 1));
+	}
 
-		while (*key) hash = (hash * 31) + *key++;
-		return (hash % HASH_SIZE);
+	// Cuatro veces más cubetas, recorriendo las de antes en orden, como hash_rehash
+	static void alias_grow(void) {
+		unsigned int	size = shell.alias_buckets * 4;
+		t_alias			**table = calloc(size, sizeof(t_alias *));
+
+		for (unsigned int j = 0; j < shell.alias_buckets; ++j) {
+			t_alias *next = NULL;
+			for (t_alias *item = shell.alias[j]; item; item = next) {
+				next = item->next;
+				unsigned int i = alias_hash(item->name) & (size - 1);
+				item->next = table[i];
+				table[i] = item;
+			}
+		}
+		free(shell.alias);
+		shell.alias = table;
+		shell.alias_buckets = size;
 	}
 
 #pragma endregion
@@ -40,6 +71,7 @@
 		if (!key) return (NULL);
 
 		if (alias_validate(key)) return (shell.error = E_ALIAS_INVALID, NULL);
+		if (!shell.alias) return (NULL);
 
 		unsigned int index = hash_index(key);
 		t_alias *alias = shell.alias[index];
@@ -53,7 +85,7 @@
 	}
 
 	char *alias_get_value(const char *key) {
-		if (!key) return (NULL);
+		if (!key || !shell.alias) return (NULL);
 
 		unsigned int index = hash_index(key);
 		t_alias *alias = shell.alias[index];
@@ -85,7 +117,6 @@
 			return (0);
 		}
 
-		unsigned int index = hash_index(key);
 		new_alias = calloc(1, sizeof(t_alias));
 		if (!new_alias) return (shell.error = E_NO_MEMORY, 1);
 
@@ -100,10 +131,15 @@
 			return (shell.error = E_NO_MEMORY, 1);
 		}
 
-		static long created;
-		new_alias->order = ++created;
+		if (!shell.alias) {
+			shell.alias_buckets = ALIAS_INITIAL_BUCKETS;
+			shell.alias = calloc(shell.alias_buckets, sizeof(t_alias *));
+		}
+		if (shell.alias_count >= shell.alias_buckets * 2) alias_grow();
+		unsigned int index = hash_index(key);
 		new_alias->next = shell.alias[index];
 		shell.alias[index] = new_alias;
+		shell.alias_count++;
 
 		return (0);
 	}
@@ -115,7 +151,7 @@
 	#pragma region "Delete"
 
 		int alias_delete(const char *key) {
-			if (!key) return (1);
+			if (!key || !shell.alias) return (1);
 
 			unsigned int index = hash_index(key);
 			t_alias *alias = shell.alias[index];
@@ -128,6 +164,7 @@
 					free(alias->name);
 					free(alias->value);
 					free(alias);
+					shell.alias_count--;
 					return (0);
 				}
 				prev = alias;
@@ -142,19 +179,19 @@
 	#pragma region "Clear"
 
 		void alias_clear() {
-			for (int i = 0; i < HASH_SIZE; ++i) {
-				if (shell.alias[i]) {
-					t_alias *alias = shell.alias[i];
-					while (alias) {
-						t_alias *next = alias->next;
-						free(alias->name);
-						free(alias->value);
-						free(alias);
-						alias = next;
-					}
-					shell.alias[i] = NULL;
+			for (unsigned int i = 0; shell.alias && i < shell.alias_buckets; ++i) {
+				t_alias *alias = shell.alias[i];
+				while (alias) {
+					t_alias *next = alias->next;
+					free(alias->name);
+					free(alias->value);
+					free(alias);
+					alias = next;
 				}
 			}
+			free(shell.alias);
+			shell.alias = NULL;
+			shell.alias_buckets = shell.alias_count = 0;
 		}
 
 	#pragma endregion
@@ -204,7 +241,7 @@
 		size_t count = 0;
 
 		shell.error = 0;
-		for (unsigned int index = 0; index < HASH_SIZE; index++) {
+		for (unsigned int index = 0; index < shell.alias_buckets; index++) {
 			for (t_alias *alias = shell.alias[index]; alias; alias = alias->next) count++;
 		}
 		if (!count) return (0);
@@ -213,7 +250,7 @@
 		if (!sorted) return (shell.error = E_NO_MEMORY, 1);
 
 		size_t i = 0;
-		for (unsigned int index = 0; index < HASH_SIZE; ++index) {
+		for (unsigned int index = 0; index < shell.alias_buckets; ++index) {
 			for (t_alias *alias = shell.alias[index]; alias; alias = alias->next) sorted[i++] = alias;
 		}
 		qsort(sorted, count, sizeof(t_alias *), alias_compare);

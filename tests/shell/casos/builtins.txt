@@ -230,3 +230,24 @@ set -o posix
 command . local; echo "rc=$?"
 . local
 echo no
+
+@ salida: $_ deja de estar exportada tras cada orden, como bind_lastarg de bash
+env -i _=/x A=1 $0 -c 'export -p | grep -c _=; echo hi; export -p | grep -c _=; env | grep -c "^_=/x"'
+
+@ salida: fc -l tras history -s: la entrada de history -s cuenta como la de la orden, y otro history -s no la borra
+set -o history; history -s 'echo a'; history -s 'echo b'; history; fc -l
+set -o history; history -s x; history -s y; history; history -p '!!'; history
+
+@ salida: set -n deja de ejecutar también el resto de la línea y lo que queda de una función o un bucle
+echo a; set -n; echo b
+$0 -c 'f(){ set -n; echo x; }; f; echo y'; $0 -c 'for i in 1 2; do echo $i; set -n; done'; echo "rc=$?"
+$0 -n -i -c 'echo hi' 2>/dev/null; printf 'set -n\nset -o | grep noexec\necho $-\n' | $0 --norc -i 2>/dev/null
+
+@ salida: alias -p con nombres y sin ningún alias vuelve sin mirarlos
+alias -p a; echo $?; alias b=1; alias -p b; echo $?
+
+@ salida: local acepta las opciones de declare: -f y -F, -g e -I; declare -f nombre=valor avisa
+h(){ :; }; g(){ local a=1; local -a b=(1); local -F; local -f; local -f h; local -F h; local -fp; local -f q; echo "rc=$?"; local -F x y=1; echo "rc=$?"; }; g
+x=out; f(){ local -I x; declare -p x; local -g y=1; declare -p y; }; f; declare -p y
+declare -F x y=1; echo $?; declare -f y=1; echo $?; typeset -f 1=2; echo $?
+declare -ix n=3; f(){ declare -I x; declare -p x; local -I n; declare -p n; declare -I z; declare -p z; }; f

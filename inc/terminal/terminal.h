@@ -52,5 +52,8 @@
 	void		shell_hangup(void) __attribute__((noreturn));
 	int			no_interactive_input(char *value);
 	int			interactive_input(void);
+	void		ignoreeof_variable_changed(const char *name);
+	void		ignoreeof_option(int value);
+	void		ignoreeof_import(const char **envp);
 
 #pragma endregion

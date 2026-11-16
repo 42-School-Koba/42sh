@@ -91,10 +91,10 @@
 		int		base;			// el número de la primera entrada (history_base)
 	} t_fc_range;
 
-	// last_hist = total - rh - añadida: rh es 1 si la orden viene del prompt, que guarda historial;
-	// dentro de lo que ejecuta fc o eval no se guarda, como con SEVAL_NOHIST en bash
+	// last_hist = total - rh - añadida: rh es 1 si se guarda el historial (set -o history), salvo
+	// dentro de lo que ejecuta fc, eval o ., como con SEVAL_NOHIST en bash
 	static void range_init(t_fc_range *range) {
-		int remember = (shell.mode == MD_INTERACTIVE && shell.options.history && !shell.indirection);
+		int remember = (shell.options.history && !shell.indirection);
 		int added = (history_entry_last_if_added() != NULL);
 
 		range->count = (int)history_length();

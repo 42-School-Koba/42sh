@@ -278,8 +278,9 @@
 				if (readed < 0 || c == '\n') break;
 				text_append(&line, &c, 1);
 			}
-			if (!readed && !line.len) {
-				terminal.input_closed = 1;
+			// El fin de un fichero es como Ctrl+D (ignoreeof cuenta), y un error, el terminal cerrado
+			if (readed <= 0 && !line.len) {
+				if (readed < 0) terminal.input_closed = 1;
 				return (NULL);
 			}
 			if (!line.value) return (ft_strdup(""));

@@ -59,6 +59,10 @@
 			int				noediting;				// --noediting
 			const char		*rcfile;				// --rcfile o --init-file, o NULL
 			int				restricted;				// -r, --restricted o invocado como r42sh
+			int				dump_strings;			// -D o --dump-strings: escribe los $"..." sin ejecutar nada
+			int				dump_po;				// --dump-po-strings: lo mismo, en el formato de gettext
+			int				pretty_print;			// --pretty-print: escribe las órdenes del script sin ejecutarlas
+			int				debugger;				// --debugger: extdebug y el fichero de arranque de bashdb
 		} t_startup;
 
 		typedef struct s_env {
@@ -86,6 +90,7 @@
 			int				restricted;				// modo restringido (set -r), como rbash
 			char			*globignore;			// GLOBIGNORE de la última asignación, o NULL
 			int				running_setuid;			// al arrancar, el usuario o el grupo real y el efectivo no coincidían
+			int				under_emacs;			// dentro de emacs (1), o en su terminal, eterm (2), como running_under_emacs
 			int				login_shell;			// True if started as a login shell (argv[0] starts with '-' or invoked with '-l')
 			int				subshell_level;			// Current subshell nesting level
 			int				substitution;			// This process runs a command or process substitution (SUBSHELL_COMSUB in bash)
@@ -122,11 +127,15 @@
 			const char		*name_bin;				// Binary name only (extracted after the last '/' of 'name_exec')
 			const char		*name;					// Name used in messages ("42sh" or "-42sh" for login shells)
 			t_dirs			dirs;					// Internal representation of the current working directory and directory stack
-			t_alias			*alias[HASH_SIZE];		// 
+			t_alias			**alias;				// los alias, como la tabla aliases de bash
+			unsigned int	alias_buckets;			// sus cubetas: 64, o 256... si ha crecido
+			unsigned int	alias_count;			// sus entradas
 			t_builtin		*builtin[HASH_SIZE];	// 
 			struct s_function	*function[HASH_SIZE];	// Functions (executor/function.h)
 			t_dirs			jobs;					// Template para jobs
-			t_hash			*hash[HASH_SIZE];		// 
+			t_hash			**hash;					// la tabla hash de las órdenes, como hashed_filenames de bash
+			unsigned int	hash_buckets;			// sus cubetas: 256, o 1024... si ha crecido
+			unsigned int	hash_count;				// sus entradas
 			t_options		options;				// 
 			t_env			*env;					// Pointer to current execution environment
 			t_startup		startup;				// Arguments of the invocation
@@ -149,6 +158,7 @@
 	void	shell_restrict(void);
 	int		shell_restricted_name(void);
 	void	startup_rcfile(void);
+	void	startup_debugger(void);
 	void	startup_profile(void);
 	void	startup_env(void);
 	void	startup_logout(int previous);

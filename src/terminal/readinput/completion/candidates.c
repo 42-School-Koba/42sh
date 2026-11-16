@@ -174,7 +174,7 @@
 	#pragma region "Tables"
 
 		static void add_aliases(t_matches *matches, const char *prefix) {
-			for (int i = 0; i < HASH_SIZE; ++i)
+			for (unsigned int i = 0; i < shell.alias_buckets; ++i)
 				for (t_alias *alias = shell.alias[i]; alias; alias = alias->next) add_if_prefix(matches, alias->name, prefix, 0);
 		}
 
@@ -191,7 +191,7 @@
 		}
 
 		static void add_hashed(t_matches *matches, const char *prefix) {
-			for (int i = 0; i < HASH_SIZE; ++i)
+			for (unsigned int i = 0; i < shell.hash_buckets; ++i)
 				for (t_hash *entry = shell.hash[i]; entry; entry = entry->next) add_if_prefix(matches, entry->name, prefix, 0);
 		}
 
@@ -406,13 +406,13 @@
 
 		static void add_aliases_sorted(t_matches *matches, const char *prefix) {
 			size_t	count = 0;
-			for (int i = 0; i < HASH_SIZE; ++i)
+			for (unsigned int i = 0; i < shell.alias_buckets; ++i)
 				for (t_alias *alias = shell.alias[i]; alias; alias = alias->next) count++;
 
 			char **names = (count) ? malloc(count * sizeof(char *)) : NULL;
 			if (!names) return;
 			count = 0;
-			for (int i = 0; i < HASH_SIZE; ++i)
+			for (unsigned int i = 0; i < shell.alias_buckets; ++i)
 				for (t_alias *alias = shell.alias[i]; alias; alias = alias->next) names[count++] = alias->name;
 			add_sorted(matches, names, count, prefix);
 		}

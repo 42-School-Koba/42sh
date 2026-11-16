@@ -1,6 +1,7 @@
 #pragma region "Includes"
 
 	#include "executor/executor.h"
+	#include "internal/shell.h"
 	#include "utils/utils.h"
 
 	#include <stdio.h>
@@ -578,8 +579,9 @@
 		}
 
 		// Una definición dentro de otra orden, como bash fuera del modo POSIX
+		// En modo POSIX sin function delante, como print_function_def de bash
 		static void print_function_definition(t_printer *p, const t_node *node) {
-			out(p, "function ");
+			if (!shell.options.posix) out(p, "function ");
 			out(p, node->function.name);
 			out(p, " () \n");
 			indent(p, p->indentation);

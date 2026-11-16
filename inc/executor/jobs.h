@@ -64,6 +64,13 @@
 
 #pragma endregion
 
+#pragma region "Match"
+
+	// Cómo nombra una palabra a un trabajo detenido con auto_resume
+	enum e_job_match { JOB_MATCH_PREFIX, JOB_MATCH_EXACT, JOB_MATCH_SUBSTRING };
+
+#pragma endregion
+
 #pragma region "Methods"
 
 	// Tabla
@@ -106,6 +113,7 @@
 
 	// Referencias %n, %+, %-, %texto y %?texto
 	t_job	*job_find(const char *spec, const char *builtin, int *ambiguous);
+	t_job	*job_find_stopped(const char *name, int match);
 	t_job	*job_of_pid(pid_t pid);
 	int		job_spec_error(const char *builtin, const char *spec, int ambiguous);
 	int		job_kill(const t_job *job, int sig);

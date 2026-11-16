@@ -187,10 +187,11 @@
 		traps_clear();
 		history_clear();
 		history_file_clear();
+		history_expansion_free();
 		compspec_clear();
 		alias_clear();
 		builtin_clear();
-		hash_clear();
+		hash_destroy();
 		mail_clear();
 		variable_invalid_clear();
 		tmp_clear();

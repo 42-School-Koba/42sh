@@ -148,3 +148,68 @@ f(){ local BASH_ALIASES; BASH_ALIASES[q]=1; alias q; }; f
 (unset BASH_ALIASES; BASH_ALIASES[z]=1; alias z; declare -p BASH_ALIASES)
 (readonly BASH_ALIASES; BASH_ALIASES[r]=1; echo no)
 (declare -a BASH_CMDS; echo "a=$?"; set -r; BASH_CMDS[x]=/bin/ls; echo "r=$?"; BASH_CMDS[q]=ls; hash -t x q)
+
+@ salida: IGNOREEOF e ignoreeof: con valor, ignoreeof activa y es cuántos fines de entrada se ignoran (10 si no es un número); set -o ignoreeof pone IGNOREEOF=10 y set +o la quita; la del entorno solo cuenta en modo interactivo, después de las opciones de arranque
+for c in 'set -o ignoreeof' IGNOREEOF=3 IGNOREEOF= IGNOREEOF=x ignoreeof=2 IGNOREEOF=0 'IGNOREEOF=2; set +o ignoreeof' 'f() { local IGNOREEOF=2; }; IGNOREEOF=4; f'; do printf 'unset HISTFILE; %s\n' "$c" | $0 --norc -i 2>&1 >/dev/null | grep -c Use; done
+HISTFILE= IGNOREEOF=1 $0 --norc -i </dev/null 2>&1 | grep -c Use; HISTFILE= IGNOREEOF=1 $0 --norc -i +o ignoreeof </dev/null 2>&1 | grep -c Use; HISTFILE= ignoreeof=3 $0 --norc -i </dev/null 2>&1 | grep -c Use
+IGNOREEOF=4 $0 -o ignoreeof -c 'declare -p IGNOREEOF; set -o | grep ignoreeof'; IGNOREEOF=4 $0 +o ignoreeof -c 'set -o | grep ignoreeof'; $0 -o ignoreeof -c 'declare -p IGNOREEOF'
+IGNOREEOF=3 $0 -c 'set -o | grep ignoreeof; set -o ignoreeof; declare -p IGNOREEOF; IGNOREEOF=; set -o | grep ignoreeof'
+IGNOREEOF=3 $0 -c 'f() { local IGNOREEOF; set -o | grep ignoreeof; }; IGNOREEOF=1; f; set -o | grep ignoreeof; unset IGNOREEOF; set -o | grep ignoreeof; ignoreeof=1; echo $SHELLOPTS'
+
+@ salida: POSIXLY_CORRECT y POSIX_PEDANTIC del entorno ponen el modo POSIX después de las opciones de arranque, y set -o posix pone POSIXLY_CORRECT=y
+for e in X=1 POSIXLY_CORRECT=1 POSIX_PEDANTIC=1 POSIXLY_CORRECT=; do for o in -h +o\ posix --posix -o\ posix; do env $e $0 $o -c 'set -o | grep posix | tr -d "\n\t "; declare -p POSIXLY_CORRECT POSIX_PEDANTIC 2>/dev/null | tr "\n" " "; shopt -p inherit_errexit expand_aliases shift_verbose | tr "\n" " "; echo'; done; done
+
+@ salida: POSIXLY_CORRECT pone o quita el modo POSIX, con las opciones de shopt que cambia; una asignación temporal las deja como estaban
+POSIXLY_CORRECT=1; set -o | grep posix; shopt -u shift_verbose; unset POSIXLY_CORRECT; set -o | grep posix; shopt -p expand_aliases shift_verbose inherit_errexit sourcepath
+shopt -s shift_verbose; POSIXLY_CORRECT=1 true; set -o | grep posix; shopt -p shift_verbose; f(){ local POSIXLY_CORRECT=1; set -o | grep posix; }; f; set -o | grep posix
+POSIXLY_CORRECT=1 eval "set -o | grep posix"; set -o posix; set -o posix; declare -p POSIXLY_CORRECT; POSIXLY_CORRECT=2; set +o posix; declare -p POSIXLY_CORRECT
+POSIX_PEDANTIC=; set -o | grep posix; echo $SHELLOPTS
+
+@ salida: BASH_COMPAT y compat31 a compat44: el nivel activa su opción, un valor fuera de rango avisa, y shopt -s compatNN pone BASH_COMPAT
+f(){ local BASH_COMPAT=43; shopt compat43; }; f; shopt compat43; shopt -s compat31; shopt -u compat31; echo $BASH_COMPAT
+BASH_COMPAT=50; shopt -u compat44; echo $BASH_COMPAT; shopt -s compat40 compat41; shopt | grep "compat.*on"; echo $BASH_COMPAT
+BASH_COMPAT=4.12; unset BASH_COMPAT; shopt -s compat32; declare -p BASH_COMPAT; BASH_COMPAT=; shopt compat32; BASH_COMPAT=30
+BASH_COMPAT=4.4; shopt compat44; BASH_COMPAT=5.2; shopt | grep -c "compat.*on"
+BASH_COMPAT=x $0 -c 'echo $BASH_COMPAT' 2>&1 | sed 's/^[^:]*: //'; BASH_COMPAT=4.3 $0 -c 'shopt compat43'
+BASH_COMPAT=x true; BASH_COMPAT=x /bin/true; BASH_COMPAT=44 /bin/true; shopt compat44; POSIXLY_CORRECT=1 /bin/true; set -o | grep posix
+shopt -s shift_verbose; set -o posix; POSIXLY_CORRECT=1 /bin/true; set +o posix; shopt -p shift_verbose
+
+@ salida: dentro de emacs (INSIDE_EMACS, EMACS=t o EMACS con " (term:", o TERM=emacs) los errores llevan el formato de GNU, y en su terminal (eterm) cada prompt manda el directorio
+for e in X=1 INSIDE_EMACS=1 EMACS=t EMACS=x 'EMACS=22 (term:0.96)' TERM=emacs; do env "$e" $0 --norc -i <<< 'unset HISTFILE; shopt gnu_errfmt' 2>/dev/null; done
+printf 'unset HISTFILE; cd /usr\ncd /\n' | TERM=eterm-color INSIDE_EMACS=251,term:0.96 $0 --norc -i 2>&1 | grep -ao $'\032''/[a-z/]*' | sed 1d | cat -v
+
+@ salida: -D, --dump-strings y --dump-po-strings escriben los $"..." al leerlos, sin ejecutar nada
+cat > d.sh <<'FIN'
+echo $"hola"
+echo "x" $"tres y\"q" $'no'
+f() { echo $"cua
+tro"; }
+x=$(echo $"cinco")
+cat <<E
+$"seis"
+E
+echo ${x:-$"siete"} "$"ocho""
+echo $"a\b"
+FIN
+$0 -D d.sh; echo "rc=$?"; $0 --dump-po-strings d.sh; $0 --dump-po-strings -c 'echo $"uno"' nombre
+$0 --dump-po-strings < d.sh 2>&1 | sed "s/^#: [^:]*sh:/#: SH:/" | head -3; echo 'echo $"z"' | $0 -D -s; $0 -D -c 'echo $"uno"; exit 3'; echo "rc=$?"; $0 +D -c 'echo $"x"'
+
+@ salida: --pretty-print escribe las órdenes del script sin ejecutarlas; con -c se ejecuta; --debug no hace nada
+cat > pp.sh <<'FIN'
+if true;then echo a;fi
+
+
+# c
+for i in 1 2;do echo $i;done; x=1 y=2
+f() { case $1 in a) echo;; esac; }
+a | b && c || ! d &
+cat <<E >f
+hola $x
+E
+(cd /; ls) > /dev/null 2>&1
+FIN
+$0 --pretty-print pp.sh; echo "rc=$?"; $0 --pretty-print -c "echo a"; echo "if a; then" | $0 --pretty-print 2>&1 | sed "s/^[^:]*: //"; echo "rc=$?"; $0 --debug -c "echo debug"
+for t in 'echo a\n\n\necho b\n' 'echo a' '\n\necho a\n#x\n' 'cat <<E\nx\nE\necho y\n'; do printf "$t" | $0 --pretty-print | cat -A; done
+
+@ salida: --debugger activa extdebug y lee el fichero de arranque de bashdb; si no está, avisa y la quita
+[ -e /usr/share/bashdb/bashdb-main.inc ] || $0 --debugger -c 'shopt extdebug; set -o | grep -w "errtrace\|functrace"; echo "${BASH_ARGV[@]}"' a b 2>&1

@@ -61,7 +61,7 @@
 			{NULL, 0, 0}
 		};
 
-		t_parse_result *result = parse_options(argc, argv, "paAcilnrtux", "aAcilnrtux", long_opts, "local [option] name[=value] ...", IGNORE_OFF);
+		t_parse_result *result = parse_options(argc, argv, "fFgIpaAcilnrtux", "aAcilnrtux", long_opts, "local [option] name[=value] ...", IGNORE_OFF);
 		if (!result) return (free_options(result), (shell.error == E_OPT_MAX || shell.error == E_OPT_INVALID || shell.error == E_OPT_NO_ARGUMENT) ? 2 : 1);
 
 		if (find_long_option(result, "help"))		return (free_options(result), bt_local_help(HELP_NORMAL, 0));
@@ -72,14 +72,25 @@
 			return (free_options(result), 1);
 		}
 
-		// Sin nombres, o con -p, las variables locales de la función
-		if (!result->argc || has_option(result, 'p', 0)) {
+		// Las opciones son las de declare, como en bash. Sin nombres, las variables locales de la
+		// función, y con -F, sin sus valores
+		int functions = (has_option(result, 'f', 0) || has_option(result, 'F', 0));
+		if (!result->argc && has_option(result, 'F', 0)) {
+			variable_print(shell.env, VAR_NONE, SORT_NORMAL, 1, 2);
+			return (free_options(result), builtin_write_check("local", 0));
+		}
+		if (!result->argc || (has_option(result, 'p', 0) && !functions)) {
 			int ret = declare_print(result, "local", 1);
 			return (free_options(result), ret);
 		}
+		// Con -f o -F, las funciones, como declare
+		if (functions) {
+			int ret = declare_functions(result, "local");
+			return (free_options(result), builtin_write_check("local", ret));
+		}
 
-		// Las mismas opciones y reglas que declare dentro de una función
-		int ret = declare_names(result, "local", 1);
+		// Las mismas reglas que declare dentro de una función; con -g, globales
+		int ret = declare_names(result, "local", !has_option(result, 'g', 0));
 		return (free_options(result), ret);
 	}
 

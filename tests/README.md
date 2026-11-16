@@ -98,6 +98,7 @@ Los corpus se llenan la primera vez con los casos de `parser/` y `shell/` y con 
 
 Otras dos pruebas:
 - [`fuzz/extglob.py`](fuzz/extglob.py) compara extglob (`[[ ]]`, `case`, `#`, `##`, `%`, `%%`) con un comparador de referencia por fuerza bruta: `tests/fuzz/extglob.py ./42sh bash` (`-n` casos, `-s` semilla, `-v` diferencias).
+- [`fuzz/historial.py`](fuzz/historial.py) compara la expansión del historial con bash: líneas al azar con eventos, palabras, modificadores, comillas y sustituciones, expandidas con `history -p` sobre el mismo historial: `tests/fuzz/historial.py ./42sh bash` (`-H` para hacerlo tras `set -H`, `-n` casos, `-s` semilla, `-v` diferencias).
 - [`editor/fuzz.py`](editor/fuzz.py) manda teclas al azar al editor de `42sh-asan`: `tests/editor/venv/bin/python tests/editor/fuzz.py 600`, con `SEED=N` para repetir una ronda. Los fallos se guardan en `editor/fallos/`.
 
 ## Lo que no se sube

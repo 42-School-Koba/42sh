@@ -918,6 +918,26 @@
 			return (found);
 		}
 
+		// Un trabajo detenido por la orden de alguno de sus procesos, para auto_resume, como
+		// get_job_by_name de bash: del número más alto al más bajo, el primero que encaje
+		t_job *job_find_stopped(const char *name, int match) {
+			t_job	*found = NULL;
+			size_t	len = strlen(name);
+
+			for (t_job *job = g_jobs; job; job = job->next) {
+				if (job->internal || job->launching || !job_is_stopped(job)) continue;
+				for (const t_process *process = job->processes; process; process = process->next) {
+					if (!process->text) continue;
+					int matches = 0;
+					if (match == JOB_MATCH_EXACT)			matches = !strncmp(process->text, name, strlen(process->text));
+					else if (match == JOB_MATCH_SUBSTRING)	matches = (strcasestr(process->text, name) != NULL);
+					else									matches = !strncmp(process->text, name, len);
+					if (matches) found = job;
+				}
+			}
+			return (found);
+		}
+
 	#pragma endregion
 
 	// Como get_job_spec de bash: con o sin %, %%, %+, %-, un número o un texto. Los trabajos

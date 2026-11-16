@@ -32,6 +32,7 @@
 	static size_t		seen_count			= 0;
 	static char			seen_file[4096];				// El fichero de esas huellas
 	
+	static int			pushed				= 0;		// history -s ya ha cambiado la última entrada, como hist_last_line_pushed de bash
 	static int			added				= 0;		// Tracks whether the last added command is still considered active; cleared when ignored, removed, or after navigation
 	static int			begining			= 0;		// Flag set when the history position is at the first entry (can't move up)
 	static int			middle				= 0;		// Flag set when navigating within the history (not at begining or end)
@@ -651,6 +652,7 @@
 			history[length] = NULL;
 			history_set_pos_last();
 			added = 1;
+			pushed = 0;
 			begining = middle = 0;
 
 			return (0);
@@ -751,10 +753,15 @@
 			added = 0;
 		}
 
-		// La última entrada deja de ser la línea de la orden en curso: lo que añade history -s no lo
-		// borra otro history -s de la misma orden
+		// history -s ha cambiado la última entrada: otro history -s o un history -p de la misma
+		// orden no la borran, como hist_last_line_pushed de bash, aunque sigue contando como
+		// añadida para fc
 		void history_keep_last() {
-			added = 0;
+			pushed = 1;
+		}
+
+		int history_last_pushed() {
+			return (pushed);
 		}
 
 	#pragma endregion

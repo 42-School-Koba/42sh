@@ -35,14 +35,19 @@
 		// Los anchos de los caracteres del editor salen de wcwidth, que depende del locale
 		setlocale(LC_ALL, "");
 		initialize(argv, envp);
+		posix_startup(envp);
 		startup_parse(argc, argv);
+		posix_import(envp);
+		ignoreeof_import(envp);
 		signals_set();
 		if (shell.interactive) job_control_initialize();
 		startup_profile();
 		startup_rcfile();
 		if (!shell.exit) startup_env();
+		if (!shell.exit) startup_debugger();
 		// Las restricciones empiezan después del fichero de arranque, como en bash
 		if (shell.options.restricted_shell) shell_restrict();
+		if (shell.interactive) history_histchars_init();
 		if (shell.mode == MD_INTERACTIVE) history_initialize();
 		if (shell.interactive) mail_initialize();
 

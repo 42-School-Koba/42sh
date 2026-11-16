@@ -8,7 +8,6 @@
 			char			*name;
 			char			*path;
 			int				hits;
-			long			order;		// cuándo se creó: BASH_CMDS sale en ese orden, como en bash
 			struct s_hash	*next;
 		} t_hash;
 
@@ -27,6 +26,7 @@
 	//	---------- DELETE ----------
 	int		hash_delete(const char *name);
 	void	hash_clear();
+	void	hash_destroy(void);
 	int		hash_exists();
 	//	---------- PRINT -----------
 	int		hash_print(char *name, int reusable, int print_name);

@@ -65,6 +65,7 @@
 	// Ejecutor
 	void	execute(const t_node *node);
 	int		execute_simple(const t_node *node);
+	int		execute_async_job_word(const t_node *node);
 	void	execute_simple_in_place(const t_node *node, int err_trap) __attribute__((noreturn));
 	int		execute_argv(int argc, char **argv, int flags);
 	int		executor_ignoring_errors(void);

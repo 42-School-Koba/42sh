@@ -86,10 +86,27 @@
 		return (node->pipeline.commands && node->pipeline.commands->next);
 	}
 
+	// La primera palabra empieza por %, quizá entre comillas
+	static int is_job_word(const t_node *node) {
+		const t_word *word = node->simple.words;
+		if (!word || !word->text) return (0);
+
+		const char *text = word->text;
+		while (*text == '"' || *text == '\'') text++;
+		return (*text == '%');
+	}
+
 	// a &: un trabajo en segundo plano. $! guarda el PID de su último proceso
 	void execute_background(const t_node *node) {
 		if (is_plain_pipeline(node)) {
 			shell.exit_code = pipeline_run(node, 1);
+			return;
+		}
+
+		// %trabajo &: bg en el shell, como en bash, que lo mira antes de crear el hijo. Se mira
+		// el texto de la palabra, sin expandirla dos veces
+		if (node->type == NODE_SIMPLE && is_job_word(node)) {
+			shell.exit_code = execute_async_job_word(node);
 			return;
 		}
 

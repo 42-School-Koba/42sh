@@ -227,6 +227,7 @@
 		// con TEXTDOMAIN, y en la entrada se cambia por el resultado entre comillas, que se lee a
 		// continuación. Así también es lo que guarda una función
 		static int scan_translation(t_lexer *lexer, int in_double) {
+			int				line = lexer->line;
 			t_lex_mark		mark = lex_mark(lexer);
 			int				recording = lexer->recording;
 			t_word_builder	scratch = {0};
@@ -241,6 +242,7 @@
 			size_t	start = mark.record_len + 2;
 			size_t	len = (lexer->record.len > start) ? lexer->record.len - start - 1 : 0;
 			char	*message = ft_strndup(lexer->record.value + start, len);
+			if (shell.startup.dump_strings) locale_dump(message, line);
 			char	*translated = locale_translate(message);
 			char	*replacement = locale_quote(translated, in_double);
 

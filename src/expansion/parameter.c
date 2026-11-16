@@ -205,7 +205,7 @@
 				if (active) flags[len++] = letters[i];
 			}
 			if (shell.mode == MD_ARGUMENT)	flags[len++] = 'c';
-			if (shell.mode == MD_STDIN)		flags[len++] = 's';
+			if (shell.mode == MD_STDIN || shell.mode == MD_INTERACTIVE) flags[len++] = 's';
 			flags[len] = '\0';
 			value_add(value, flags);
 		}

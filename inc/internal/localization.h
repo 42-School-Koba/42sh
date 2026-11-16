@@ -7,6 +7,7 @@
 	void	locale_variable_changed(const char *name);
 	void	locale_quiet(int quiet);
 	char	*locale_translate(const char *message);
+	void	locale_dump(const char *message, int line);
 	char	*locale_quote(const char *text, int in_double);
 
 #pragma endregion

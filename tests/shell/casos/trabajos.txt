@@ -391,3 +391,8 @@ sleep 0.1 & a=$!; true & fin $a $!; sleep 0; wait %1; jobs
 @ salida script: en modo POSIX, wait PID olvida el trabajo y su estado
 set -o posix
 true & sleep 0.2; wait $!; wait $! 2>/dev/null; echo $?; wait %1; echo $?
+
+@ salida: una orden que empieza por % es fg (bg si va con &), sin redirecciones; las asignaciones de delante salen en la traza
+sleep 0.1 & %1; echo $?; %1 & echo $?; wait
+set -m; sleep 0.2 & %1 >/dev/null; x=1 %1; %1 2>/dev/null; echo $?; sleep 0.1 & "%1"; echo $?; sleep 1 & %1 &
+wait; set -x; x=1 %1; set +x

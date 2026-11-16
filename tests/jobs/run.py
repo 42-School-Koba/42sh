@@ -363,6 +363,29 @@ def test_salir_con_trabajos_detenidos(home):
 	return finish(term, ok, "" if ok else f"aviso={warned} salió={exited}; pantalla: {screen(term)}")
 
 
+def test_porcentaje_y_auto_resume(home):
+	"""%n como orden es fg, y con & es bg; con auto_resume, el nombre de un trabajo detenido lo
+	reanuda (exact, substring o el principio)."""
+	term = start(home)
+	term.action("sleep 4246 &\r", quiet=0.5)
+	term.action("kill -STOP %1\r", quiet=0.6)
+	term.action("%1 &\r", quiet=0.5)
+	background = has_line(term, r"^\[1\]\+ sleep 4246 &$")
+	term.action("%1\r", quiet=0.6)
+	term.action("\x1a", quiet=0.6)
+	term.action("auto_resume=exact; sleep\r", quiet=0.6)
+	exact = has_line(term, r"missing operand")
+	term.action("auto_resume=substring; EEP\r", quiet=0.6)
+	substring = screen(term).count("sleep 4246") >= 2
+	term.action("\x1a", quiet=0.6)
+	term.action("auto_resume=; sle\r", quiet=0.6)
+	prefix = screen(term).count("sleep 4246") >= 3
+	term.action("\x03", quiet=0.6)
+	ok = background and exact and substring and prefix and alive_and_responds(term)
+	detail = f"bg={background} exact={exact} substring={substring} prefix={prefix}; pantalla: {screen(term)}"
+	return finish(term, ok, "" if ok else detail)
+
+
 #pragma endregion
 
 #pragma region "Main"

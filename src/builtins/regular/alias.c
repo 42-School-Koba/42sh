@@ -82,6 +82,8 @@
 				else							error_print("alias: write error: %s", strerror(errno));
 				return (free_options(result), 1);
 			}
+			// Sin ningún alias, bash vuelve aquí sin mirar los nombres
+			if (!shell.alias_count) return (free_options(result), 0);
 		}
 
 		// nombre=valor define; nombre solo escribe la definición. Si el primer = está al

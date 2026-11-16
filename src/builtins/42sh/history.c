@@ -97,7 +97,7 @@
 		static int append_args(t_parse_result *result) {
 			if (!result->argc) return (0);
 
-			history_remove_last_if_added(1);
+			if (shell.options.history && !history_last_pushed()) history_remove_last_if_added(1);
 
 			char *line = NULL;
 			for (int i = 0; i < result->argc; i++) {
@@ -118,22 +118,29 @@
 
 	#pragma region "(-p) Expansion"
 
+		// Como expand_and_print_history de bash: cada argumento expandido en una línea; uno que
+		// falla da un error y la orden devuelve 1
 		static int expansion_history(t_parse_result *result) {
+			int exit_code = 0;
 			if (!result->argc) return (0);
 
-			history_remove_last_if_added(1);
+			if (!history_last_pushed()) history_remove_last_if_added(1);
 
 			print(STDOUT_FILENO, NULL, P_RESET);
-
 			for (int i = 0; i < result->argc; i++) {
-				char *line = ft_strdup(result->argv[i]);
-				expand_history(&line, 0, 0);
-				print(STDOUT_FILENO, ft_strjoin(line, "\n", J_FREE_VAL_1), P_FREE_JOIN);
+				char *line = NULL;
+				// Como builtin_error, lo escrito antes sale antes que el error
+				if (history_expand_line(result->argv[i], 0, &line) < 0) {
+					print(STDOUT_FILENO, NULL, P_PRINT);
+					print(STDOUT_FILENO, NULL, P_RESET);
+					error_print("history: %s: history expansion failed", result->argv[i]);
+					exit_code = 1;
+				} else print(STDOUT_FILENO, ft_strjoin(line, "\n", J_FREE_NONE), P_FREE_JOIN);
+				free(line);
 			}
-
 			print(STDOUT_FILENO, NULL, P_PRINT);
 
-			return (0);
+			return (exit_code);
 		}
 
 	#pragma endregion

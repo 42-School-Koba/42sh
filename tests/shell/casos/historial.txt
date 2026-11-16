@@ -1,0 +1,62 @@
+Expansión del historial, como la de readline con bash: history -p, la entrada principal con
+set -o history y -H, y el modo interactivo sin terminal.
+
+@ salida script: history -p: eventos, palabras, modificadores, sustituciones, ^a^b, !#, comillas y errores
+set -o history
+history -s 'echo uno dos tres'
+history -s 'ls -l /usr/bin/x.tar.gz > out 2>&1 | grep "a b" $(echo x y)'
+history -s "printf '%s\n' a'b c' \"d e\""
+history -s 'cd /tmp; vim foo.c'
+history -p '!!' '!-2' '!1' '!ec' '!?bin?' '!?bin?:%' '!$' '!^' '!*' '!:0' '!:2-4' '!:2-' '!:-2' '!:2*' '!-4:1-$' '!!:$:h' '!-3:3:t' '!-3:3:r' '!-3:3:e' '!-3:3:r:r' '!-3:3:h:t'
+history -p '!!:s/vim/nano/' '!!:gs/o/0/' '!!:s/o/0/:&' '!!:g&' '!!:Gs/o/0/' '!!:s/x/y/' '!!:s/foo/&&/' '!!:s/foo/\&/' '!!:s;foo;b\;r;' '^vim^emacs' '^vim^emacs^' '^c^C^:p'
+history -p '!!:q' '!-2:x' '!!:p' 'a !# b' 'x !#:0' 'echo \!! '"'"'!!'"'"' "!!" "!$"' '$! ${!x} [!a] !=' 'echo !!#c' '!!:z' '!:9' '!nope' '!?zz?' '!-99' '!0' '!99999999999'
+history -p 'echo !!:1' '!?dos' '!?' '!?:%' '!ls:1' 'echo $(!!)' 'x !' 'x !!;' '!;' '!:$' '!:^' 'echo a#!!' 'echo #!!'
+echo "rc=$?"
+histchars='%;'; history -p '%%' ';uno;UNO' '!!'
+histchars='!^@'; history -p 'echo @!!' 'echo #!!'
+histchars=; history -p '!!'
+unset histchars; history -p '!!'
+
+@ salida script: con set -o history, la entrada principal guarda cada orden, y con -H se expande al leer cada línea; eval, . y las sustituciones no
+set -o history -H
+echo a
+echo !nope; echo after
+echo b
+echo !!:p
+history
+echo "x
+!!"
+eval "echo e"
+. /dev/null
+x=$(echo s)
+history
+
+@ salida: . no guarda ni expande sus órdenes
+printf 'echo in1\necho in2 !!\n' > h3.sh; printf 'set -o history -H\necho a\n. ./h3.sh\nhistory\n' | $0 2>&1
+$0 -c $'set -o history -H\necho a\necho !!\nhistory' 2>&1
+printf 'set -o history\nshopt -u cmdhist\nfor i in 1 2; do\necho $i\ndone\nhistory\n' | $0
+
+@ salida: en modo interactivo, cada línea se expande antes de leerla; :p la muestra sin ejecutarla; histchars cambia los caracteres
+$0 --norc -i 2>/dev/null <<'FIN'
+unset HISTFILE; PS1=; PS2=
+echo a b c
+echo !$ !^ !:2 !*
+^b^x
+echo !!:s/a/z/
+echo !-2:t
+ls /usr/bin/x
+echo !$:h !#
+echo !nope
+echo !!:p
+echo '!!' "!!" \!! $'!!'
+echo "a
+!!"
+echo 'a
+!!'
+echo #!!
+echo x!!
+histchars='%^@'
+echo %% !!
+echo @%%
+echo %?usr?:%
+FIN

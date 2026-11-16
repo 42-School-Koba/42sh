@@ -1,6 +1,8 @@
 #pragma region "Includes"
 
 	#include "terminal/colors.h"
+	#include "terminal/terminal.h"
+	#include "terminal/readinput/history.h"
 	#include "internal/shell.h"
 	#include "parser/lexer.h"
 	#include "executor/function.h"
@@ -127,6 +129,182 @@
 
 #pragma endregion
 
+#pragma region "Posix"
+
+	// Las opciones que posix_initialize toca, guardadas por una asignación temporal de
+	// POSIXLY_CORRECT (un nivel, como en bash), y si se ignoran los cambios
+	static int	*g_posix_vars[] = { &shell.options.interactive_comments, &shell.options.sourcepath, &shell.options.expand_aliases, &shell.options.inherit_errexit, &shell.options.shift_verbose };
+	static int	g_posix_saved[5];
+	static int	g_posix_has_saved;
+	static int	g_posix_quiet;		// options_quiet
+
+	// Como posix_initialize de bash: al activar el modo POSIX, las opciones que pide; al
+	// quitarlo, las guardadas o, si no hay, expand_aliases como en modo interactivo y
+	// shift_verbose a off
+	static void posix_initialize(int on) {
+		if (on) {
+			shell.options.interactive_comments = shell.options.sourcepath = 1;
+			shell.options.expand_aliases = shell.options.inherit_errexit = shell.options.shift_verbose = 1;
+			return;
+		}
+		if (g_posix_has_saved) {
+			for (int i = 0; i < 5; ++i) *g_posix_vars[i] = g_posix_saved[i];
+			g_posix_has_saved = 0;
+			return;
+		}
+		shell.options.expand_aliases = shell.interactive;
+		shell.options.shift_verbose = 0;
+	}
+
+	// Antes de una asignación temporal de POSIXLY_CORRECT
+	void posix_save_options(void) {
+		if (g_posix_quiet) return;
+		for (int i = 0; i < 5; ++i) g_posix_saved[i] = *g_posix_vars[i];
+		g_posix_has_saved = 1;
+	}
+
+	// Mientras se ocultan y se vuelven a poner las asignaciones temporales de una orden, y en
+	// las de un comando externo, que son solo para su entorno: POSIXLY_CORRECT y BASH_COMPAT
+	// no cambian nada, como en bash
+	void options_quiet(int quiet) {
+		g_posix_quiet = quiet;
+	}
+
+	// POSIXLY_CORRECT ha cambiado (o POSIX_PEDANTIC, la del entorno), como sv_strict_posix de
+	// bash: con valor, modo POSIX. Se mira la que queda visible, que tras unset puede ser otra
+	void posix_variable_changed(const char *name) {
+		if (g_posix_quiet) return;
+
+		t_var *var = variable_get(shell.env, name, 1);
+		shell.error = 0;
+		shell.options.posix = (var && ((var->flags & (VAR_ARRAY | VAR_ASSOCIATIVE)) || var->data.scalar));
+		posix_initialize(shell.options.posix);
+	}
+
+	// set -o posix pone POSIXLY_CORRECT=y y set +o la quita, como set_posix_mode de bash
+	static void posix_option(int value) {
+		if ((value != 0) == (shell.options.posix != 0)) return;
+		shell.options.posix = (value != 0);
+		if (value)	variable_scalar_set(shell.env, "POSIXLY_CORRECT", "y", 0, VAR_NONE, 0);
+		else		variable_unset(shell.env, "POSIXLY_CORRECT", 0);
+		shell.error = 0;
+		posix_variable_changed("POSIXLY_CORRECT");
+	}
+
+	// Antes de las opciones de arranque: POSIXLY_CORRECT o POSIX_PEDANTIC en el entorno ponen el
+	// modo POSIX, sin más, como el getenv del principio de main en bash
+	void posix_startup(const char **envp) {
+		for (int i = 0; envp && envp[i]; ++i)
+			if (!strncmp(envp[i], "POSIXLY_CORRECT=", 16) || !strncmp(envp[i], "POSIX_PEDANTIC=", 15)) shell.options.posix = 1;
+	}
+
+	// Después de las opciones de arranque, en el orden de bash: con el modo POSIX, POSIXLY_CORRECT=y;
+	// después, las del entorno vuelven a su valor y la que haya (POSIXLY_CORRECT, o si no
+	// POSIX_PEDANTIC) decide
+	void posix_import(const char **envp) {
+		const char	*names[] = { "POSIXLY_CORRECT", "POSIX_PEDANTIC" };
+		int			imported[2] = {0};
+
+		if (shell.options.posix) {
+			variable_scalar_set(shell.env, "POSIXLY_CORRECT", "y", 0, VAR_NONE, 0);
+			posix_variable_changed("POSIXLY_CORRECT");
+		}
+		for (int i = 0; envp && envp[i]; ++i) {
+			for (int j = 0; j < 2; ++j) {
+				size_t len = strlen(names[j]);
+				if (strncmp(envp[i], names[j], len) || envp[i][len] != '=') continue;
+				const char *entry[] = { envp[i], NULL };
+				variable_from_array(shell.env, entry);
+				imported[j] = 1;
+			}
+		}
+		shell.error = 0;
+		for (int j = 0; j < 2; ++j) {
+			if (!imported[j]) continue;
+			posix_variable_changed(names[j]);
+			return;
+		}
+	}
+
+#pragma endregion
+
+#pragma region "Compatibility"
+
+	// El nivel de compatibilidad, de 31 a 52, como shell_compatibility_level de bash. 42sh no
+	// cambia nada según el nivel (la referencia es bash 5.2): solo lo reflejan BASH_COMPAT y las
+	// opciones compat31 a compat44
+	#define COMPAT_DEFAULT	52
+	#define COMPAT_MIN		31
+
+	static int g_compat_level = COMPAT_DEFAULT;
+
+	static const struct { const char *name; int level; } g_compat_options[] = {
+		{ "compat31", 31 }, { "compat32", 32 }, { "compat40", 40 }, { "compat41", 41 },
+		{ "compat42", 42 }, { "compat43", 43 }, { "compat44", 44 }
+	};
+
+	static int *compat_option(int index) {
+		for (int i = 0; options[i].name; ++i)
+			if (!strcmp(options[i].name, g_compat_options[index].name)) return (options[i].value);
+		return (NULL);
+	}
+
+	// Como set_compatibility_opts: solo la opción del nivel queda activada
+	static void compat_options_from_level(void) {
+		for (int i = 0; i < 7; ++i) {
+			int *value = compat_option(i);
+			if (value) *value = (g_compat_options[i].level == g_compat_level);
+		}
+	}
+
+	// BASH_COMPAT ha cambiado, como sv_shcompat: 4.2 o 42, de 31 a 52; otro valor avisa y deja
+	// el nivel por defecto
+	void compat_variable_changed(const char *name) {
+		if (g_posix_quiet) return;
+
+		const char *value = variable_scalar_get(shell.env, name);
+		shell.error = 0;
+
+		g_compat_level = COMPAT_DEFAULT;
+		if (value && *value) {
+			int level = -1;
+			if (isdigit((unsigned char)value[0]) && value[1] == '.' && isdigit((unsigned char)value[2]) && !value[3])	level = (value[0] - '0') * 10 + value[2] - '0';
+			else if (isdigit((unsigned char)value[0]) && isdigit((unsigned char)value[1]) && !value[2])					level = (value[0] - '0') * 10 + value[1] - '0';
+			if (level < COMPAT_MIN || level > COMPAT_DEFAULT)	error_print("%s: %s: compatibility value out of range", name, value);
+			else												g_compat_level = level;
+		}
+		compat_options_from_level();
+	}
+
+	// shopt -s o -u compatNN, como set_compatibility_level: activar una quita las demás; el nivel
+	// sale de la que quede, y BASH_COMPAT lo refleja
+	static void compat_option_set(int *target, int value) {
+		int old_level = g_compat_level;
+
+		if (value) {
+			for (int i = 0; i < 7; ++i) {
+				int *option = compat_option(i);
+				if (option) *option = 0;
+			}
+		}
+		*target = value;
+
+		int level = 0;
+		for (int i = 0; i < 7 && !level; ++i) {
+			int *option = compat_option(i);
+			if (option && *option) level = g_compat_options[i].level;
+		}
+		if (!level && !(old_level > 44 && g_compat_level < COMPAT_DEFAULT)) level = COMPAT_DEFAULT;
+		if (level) g_compat_level = level;
+
+		char number[16];
+		snprintf(number, sizeof(number), "%d", g_compat_level);
+		variable_scalar_set(shell.env, "BASH_COMPAT", number, 0, VAR_NONE, 0);
+		shell.error = 0;
+	}
+
+#pragma endregion
+
 #pragma region "Set"
 
 	// Sin @, la quita de COMP_WORDBREAKS; con ella, la pone delante si no está. Si no existe, nada
@@ -178,6 +356,27 @@
 					return (0);
 				}
 
+				// ignoreeof pone o quita IGNOREEOF, que es la que decide
+				if (!strcmp(options[i].name, "ignoreeof")) {
+					ignoreeof_option(value);
+					return (0);
+				}
+
+				if (!strcmp(options[i].name, "posix")) {
+					posix_option(value);
+					return (0);
+				}
+				if (!strncmp(options[i].name, "compat", 6) && isdigit((unsigned char)options[i].name[6])) {
+					compat_option_set(options[i].value, value);
+					return (0);
+				}
+
+				if (value && !strcmp(options[i].name, "histexpand")) history_histchars_init();
+				if (!strcmp(options[i].name, "noexec") && shell.interactive) {
+					shell.options.noexec = 0;
+					return (0);
+				}
+
 				// set +p pasa al usuario y al grupo reales, como disable_priv_mode
 				if (!value && !strcmp(options[i].name, "privileged")) shell_drop_privileges(0);
 
@@ -193,7 +392,10 @@
 		for (int i = 0; options[i].name; ++i) {
 			if (options[i].short_opt == c) {
 				if (!value && c == 'p') shell_drop_privileges(0);
+				if (value && c == 'H') history_histchars_init();
 				*options[i].value = value;
+				// set -n no vale en un shell interactivo, como change_flag de bash
+				if (c == 'n' && shell.interactive) shell.options.noexec = 0;
 				return (0);
 			}
 		}
@@ -217,14 +419,14 @@
 
 #pragma region "Letters"
 
-	// Letras de las opciones de set, en el orden de la tabla, para el uso de 42sh --help
+	// Letras de las opciones de set, en el orden en que las escribe bash, para el uso de 42sh --help
 	void options_letters(char *out, size_t size) {
-		size_t len = 0;
+		const char	*order = "abefhkmnptuvxBCEHPT";
+		size_t		len = 0;
 
 		if (!size) return;
-		for (int i = 0; options[i].name && len + 1 < size; ++i) {
-			if (options[i].type == O_SET && options[i].short_opt) out[len++] = options[i].short_opt;
-		}
+		for (const char *c = order; *c && len + 1 < size; ++c)
+			if (option_get_char(*c) != -1) out[len++] = *c;
 		out[len] = '\0';
 	}
 

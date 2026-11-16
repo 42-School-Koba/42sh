@@ -46,6 +46,7 @@
 			if (!strcmp(key, "HISTTIMEFORMAT"))		history_hist_timeformat_set(value);
 			if (!strcmp(key, "HISTCONTROL"))		history_hist_control_set(value);
 			if (!strcmp(key, "HISTIGNORE"))			history_hist_ignore_set(value);
+			if (!strcmp(key, "histchars") && !g_importing) history_histchars_set(value);
 
 			// PATH
 			if (!strcmp(key, "PATH"))				hash_clear();
@@ -62,6 +63,15 @@
 			if (!strcmp(key, "OPTIND"))				getopts_reset(value);
 			if (!strcmp(key, "OPTERR"))				getopts_opterr(value);
 			if (!strcmp(key, "BASH_XTRACEFD"))		xtrace_fd_check(value);
+
+			// IGNOREEOF o ignoreeof activan ignoreeof; las del entorno, solo en modo interactivo,
+			// después de leer las opciones (ignoreeof_import)
+			if ((!strcmp(key, "IGNOREEOF") || !strcmp(key, "ignoreeof")) && !g_importing) ignoreeof_variable_changed(key);
+
+			// POSIXLY_CORRECT pone el modo POSIX (la del entorno y POSIX_PEDANTIC, en posix_import),
+			// y BASH_COMPAT el nivel de compatibilidad, también la del entorno
+			if (!strcmp(key, "POSIXLY_CORRECT") && !g_importing) posix_variable_changed(key);
+			if (!strcmp(key, "BASH_COMPAT"))		compat_variable_changed(key);
 
 			// El aviso de correo rehace la lista de buzones o pone el reloj en marcha
 			if (!strcmp(key, "MAIL") || !strcmp(key, "MAILPATH") || !strcmp(key, "MAILCHECK")) mail_variable_changed(key);
@@ -83,6 +93,7 @@
 			if (!strcmp(key, "HISTTIMEFORMAT"))		history_hist_timeformat_set(NULL);
 			if (!strcmp(key, "HISTCONTROL"))		history_hist_control_set(NULL);
 			if (!strcmp(key, "HISTIGNORE"))			history_hist_ignore_set(NULL);
+			if (!strcmp(key, "histchars"))			history_histchars_set(NULL);
 
 			// PATH
 			if (!strcmp(key, "PATH"))				hash_clear();
@@ -96,6 +107,9 @@
 
 			if (!strcmp(key, "OPTIND"))				getopts_reset(NULL);
 			if (!strcmp(key, "OPTERR"))				getopts_opterr(NULL);
+			if (!strcmp(key, "IGNOREEOF") || !strcmp(key, "ignoreeof")) ignoreeof_variable_changed(key);
+			if (!strcmp(key, "POSIXLY_CORRECT"))	posix_variable_changed(key);
+			if (!strcmp(key, "BASH_COMPAT"))		compat_variable_changed(key);
 			if (!strcmp(key, "MAIL") || !strcmp(key, "MAILPATH") || !strcmp(key, "MAILCHECK")) mail_variable_changed(key);
 
 			// LC_*, LANG, TEXTDOMAIN y TEXTDOMAINDIR cambian el locale o la traducción de $"...".
@@ -111,7 +125,7 @@
 		void specials_restore(t_env *popped) {
 			if (!popped || !shell.env) return;
 
-			const char *names[] = { "GLOBIGNORE", "PATH", "OPTIND", "OPTERR", "MAIL", "MAILPATH", "MAILCHECK", "LANG", "LC_ALL", "LC_CTYPE", "LC_COLLATE", "LC_MESSAGES", "LC_NUMERIC", "LC_TIME", "TEXTDOMAIN", "TEXTDOMAINDIR", NULL };
+			const char *names[] = { "GLOBIGNORE", "histchars", "IGNOREEOF", "ignoreeof", "POSIXLY_CORRECT", "BASH_COMPAT", "PATH", "OPTIND", "OPTERR", "MAIL", "MAILPATH", "MAILCHECK", "LANG", "LC_ALL", "LC_CTYPE", "LC_COLLATE", "LC_MESSAGES", "LC_NUMERIC", "LC_TIME", "TEXTDOMAIN", "TEXTDOMAINDIR", NULL };
 			for (int i = 0; names[i]; ++i) {
 				int local = 0;
 				for (t_var *var = popped->variable[hash_index(names[i])]; var; var = var->next)
@@ -828,6 +842,8 @@
 					env_insert(env, var, hash);
 
 					if (value) specials_set(env, key, value);
+					// local IGNOREEOF sin valor tapa la de fuera: ignoreeof se desactiva, como en bash
+					if (!value && (!strcmp(key, "IGNOREEOF") || !strcmp(key, "ignoreeof"))) ignoreeof_variable_changed(key);
 					return (0);
 				}
 
@@ -1713,6 +1729,8 @@
 				if (reuse)	text = ft_strjoin_sep("declare ", var_type, var->key, J_FREE_NONE);
 				else		text = ft_strdup(var->key);
 				if (!text) return (shell.error = E_NO_MEMORY, NULL);
+				// 2: una escalar sin el valor, como local -F en bash
+				if (reuse == 2 && !(var->flags & (VAR_ARRAY | VAR_ASSOCIATIVE))) return (text);
 
 				char *value = NULL;
 				if (var->flags & VAR_ARRAY)				value = format_array_values((t_var *)var);

@@ -150,5 +150,11 @@
 	int		option_print(const char *name, int type, int reusable, int suppress);
 	int		options_print(int type, int reusable, int suppress, int filter);
 	void	options_initialize();
+	void	posix_save_options(void);
+	void	options_quiet(int quiet);
+	void	posix_variable_changed(const char *name);
+	void	posix_startup(const char **envp);
+	void	posix_import(const char **envp);
+	void	compat_variable_changed(const char *name);
 
 #pragma endregion

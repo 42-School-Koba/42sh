@@ -89,6 +89,7 @@
 	int			declare_names(t_parse_result *result, const char *builtin, int local);
 	int			declare_name(const char *arg, int set, int unset, int local, const char *builtin);
 	int			declare_print(t_parse_result *result, const char *builtin, int local);
+	int			declare_functions(t_parse_result *result, const char *builtin);
 	int			declare_attribute(const char *arg, int attribute, int undo, int type, const char *builtin);
 	int			declare_is_declaration(const char *name);
 	int			attribute_type(t_parse_result *result, const char *arg);

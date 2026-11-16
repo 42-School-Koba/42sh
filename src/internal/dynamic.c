@@ -165,39 +165,30 @@
 		free(groups);
 	}
 
-	// BASH_ALIASES y BASH_CMDS: los nombres y valores de la tabla de alias o de la de hash. bash
-	// recorre su tabla, donde cada cubeta tiene primero el más nuevo, y los inserta al principio
-	// de las cubetas de la nueva: insertarlos del más nuevo al más antiguo da el mismo orden
-	// (mientras su tabla no haya crecido, con más de 128 alias o 512 órdenes)
+	// BASH_ALIASES y BASH_CMDS: los nombres y valores de la tabla de alias o de la de hash, como
+	// build_aliasvar y build_hashcmd de bash: se recorre la tabla, que es como la suya, y se
+	// insertan en ese orden en una con las mismas cubetas
 	typedef struct s_entry {
 		const char	*name;
 		const char	*value;
-		long		order;
 	} t_entry;
 
-	static int compare_newest(const void *a, const void *b) {
-		const t_entry *first = a;
-		const t_entry *second = b;
-
-		return ((first->order < second->order) - (first->order > second->order));
-	}
-
 	static void table_refresh(t_var *var) {
-		int aliases = !strcmp(var->key, "BASH_ALIASES");
-		int count = 0;
+		int				aliases = !strcmp(var->key, "BASH_ALIASES");
+		int				count = (int)shell.hash_count;
+		unsigned int	buckets = shell.hash_buckets;
 
-		for (int i = 0; i < HASH_SIZE; ++i) {
-			if (aliases)	for (t_alias *alias = shell.alias[i]; alias; alias = alias->next) count++;
-			else			for (t_hash *hash = shell.hash[i]; hash; hash = hash->next) count++;
+		if (aliases) {
+			count = (int)shell.alias_count;
+			buckets = shell.alias_buckets;
 		}
 
 		t_entry *entries = calloc((size_t)count + 1, sizeof(t_entry));
 		int n = 0;
-		for (int i = 0; i < HASH_SIZE; ++i) {
-			if (aliases)	for (t_alias *alias = shell.alias[i]; alias; alias = alias->next) entries[n++] = (t_entry){alias->name, alias->value, alias->order};
-			else			for (t_hash *hash = shell.hash[i]; hash; hash = hash->next) entries[n++] = (t_entry){hash->name, hash->path, hash->order};
-		}
-		qsort(entries, (size_t)count, sizeof(t_entry), compare_newest);
+		for (unsigned int i = 0; aliases && i < buckets; ++i)
+			for (t_alias *alias = shell.alias[i]; alias && n < count; alias = alias->next) entries[n++] = (t_entry){alias->name, alias->value};
+		for (unsigned int i = 0; !aliases && i < buckets; ++i)
+			for (t_hash *hash = shell.hash[i]; hash && n < count; hash = hash->next) entries[n++] = (t_entry){hash->name, hash->path};
 
 		const char **keys = calloc((size_t)count + 1, sizeof(char *));
 		const char **values = calloc((size_t)count + 1, sizeof(char *));
@@ -206,9 +197,9 @@
 			values[i] = entries[i].value;
 			if (!values[i]) values[i] = "";
 		}
-		// Las cubetas de las tablas de alias y de ficheros de bash
-		unsigned int buckets = 256;
-		if (aliases) buckets = 64;
+		// Sin tabla, las cubetas con las que bash la crearía
+		if (!buckets && aliases)	buckets = 64;
+		if (!buckets)				buckets = 256;
 		variable_assoc_replace(var, keys, values, count, buckets);
 		free(keys);
 		free(values);

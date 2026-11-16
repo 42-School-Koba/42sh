@@ -50,7 +50,10 @@
 #pragma region "Methods"
 
 	//	-------- EXPANSION ---------
-	int			expand_history(char **input, int show_expansion, int quote);
+	int			history_expand_line(const char *line, int quote, char **output);
+	void		history_histchars_set(const char *value);
+	void		history_histchars_init(void);
+	void		history_expansion_free(void);
 	//	---------- SEARCH ----------
 	int			history_search();
 	void		history_search_redisplay();
@@ -82,6 +85,7 @@
 	void		history_remove_current(int remove_event);
 	void		history_remove_last_if_added(int remove_event);
 	void		history_keep_last();
+	int			history_last_pushed();
 	//	---------- CLEAR -----------
 	void		history_clear();
 	void		history_forget();
