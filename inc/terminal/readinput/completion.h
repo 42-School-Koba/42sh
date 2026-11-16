@@ -152,6 +152,7 @@
 	void	matches_sort(t_matches *matches);
 	void	matches_action(t_matches *matches, t_comp_action action, const char *word);
 	void	matches_paths(t_matches *matches, const char *word, int directories);
+	void	matches_fignore(t_matches *matches);
 
 	// Autocompletado programable. -D, -E e -I se guardan con los nombres de bash
 	#define COMPSPEC_DEFAULT	"_DefaultCmD_"

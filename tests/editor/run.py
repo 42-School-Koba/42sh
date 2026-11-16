@@ -646,6 +646,42 @@ def test_no_empty_cmd_completion(home):
 	return True, ""
 
 
+def test_fignore(home):
+	"""FIGNORE: Tab no ofrece los ficheros, directorios ni órdenes que acaban en uno de sus sufijos
+	(más largos que él), y la parte común sale de los que quedan. Si todos se ignoran, sin
+	force_fignore se ofrecen igual. Con complete, solo con -o filenames o -o default. Como bash."""
+	d = os.path.join(home, "fi")
+	os.makedirs(os.path.join(d, "d.o"))
+	for name in ("a.c", "a.o", "b.o", "xa1.c", "xa2.c", "x.o", ".o", "zz.o", "zz.ox"):
+		open(os.path.join(d, name), "w").close()
+	base = [f"cd {d}", "FIGNORE=.o:ias"]
+	unforced = base + ["shopt -u force_fignore"]
+	spec = base + ["complete -o filenames -W 'q.o q.c' cf", "complete -W 'w.o w.c' cw", "complete -o default -W '' cd2"]
+	checks = [
+		(base, "ls a\t", "ls a.c "),
+		(base, "ls b\t", "ls b"),
+		(base, "ls x\t", "ls xa"),
+		(base, "ls d\t", "ls d"),
+		(base, "ls zz\t", "ls zz.ox "),
+		(base, "ls .\t\t", "ls ."),
+		(base, "unal\t", "unal"),
+		(unforced, "ls b\t", "ls b.o "),
+		(unforced, "ls d\t", "ls d.o/"),
+		(unforced, "unal\t", "unalias "),
+		(unforced, "ls zz\t", "ls zz.ox "),
+		(spec, "cf q\t", "cf q.c "),
+		(spec, "cw w\t", "cw w."),
+		(spec, "cd2 a\t", "cd2 a.c "),
+	]
+	for setup, keys, expected in checks:
+		prompt, lines, line = completion_line(home, setup, keys)
+		if line != (prompt + expected).rstrip():
+			return False, f"{setup[1:]} {keys!r}: la línea queda {line!r}, se esperaba {expected!r}"
+		if keys == "ls .\t\t" and not any(".o" in row.split() for row in lines):
+			return False, f".o es tan largo como el sufijo y no se ignora: {[row for row in lines if row]}"
+	return True, ""
+
+
 def test_completar_programable(home):
 	"""complete como bash: -F con COMPREPLY, -W, -o nospace y filenames, -D, -E y compopt dentro de
 	la función. Una orden sin especificación se completa como siempre."""

@@ -679,6 +679,44 @@
 
 #pragma endregion
 
+#pragma region "FIGNORE"
+
+	// Un nombre más largo que alguno de los sufijos de FIGNORE que acaba en él, como
+	// name_is_acceptable de bash
+	static int name_ignored(const char *name, const char *suffixes) {
+		size_t len = strlen(name);
+
+		while (*suffixes) {
+			size_t suffix_len = strcspn(suffixes, ":");
+			if (suffix_len && len > suffix_len && !strncmp(name + len - suffix_len, suffixes, suffix_len)) return (1);
+			suffixes += suffix_len;
+			if (*suffixes == ':') suffixes++;
+		}
+		return (0);
+	}
+
+	// Quita los nombres que FIGNORE ignora, como _ignore_completion_names de bash. Si no queda
+	// ninguno, sin force_fignore se quedan todos
+	void matches_fignore(t_matches *matches) {
+		const char *suffixes = variable_scalar_get(shell.env, "FIGNORE");
+		shell.error = 0;
+		if (!suffixes || !*suffixes || !matches->count) return;
+
+		size_t kept = 0;
+		for (size_t i = 0; i < matches->count; ++i)
+			if (!name_ignored(matches->items[i].name, suffixes)) kept++;
+		if (!kept && !shell.options.force_fignore) return;
+
+		kept = 0;
+		for (size_t i = 0; i < matches->count; ++i) {
+			if (name_ignored(matches->items[i].name, suffixes)) free(matches->items[i].name);
+			else matches->items[kept++] = matches->items[i];
+		}
+		matches->count = kept;
+	}
+
+#pragma endregion
+
 #pragma region "Collect"
 
 	// Todas las opciones del contexto, ordenadas y sin repetir

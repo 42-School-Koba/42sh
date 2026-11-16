@@ -544,6 +544,7 @@
 			}
 			to_matches(names, count, options, matches);
 			array_free(names);
+			if (options & COPT_FILENAMES) matches_fignore(matches);
 			compspec_free(&spec);
 
 			return (options);
@@ -661,6 +662,11 @@
 		}
 	}
 
+	// Lo que readline completa como nombres de ficheros, a los que se aplica FIGNORE
+	static int filename_kind(t_complete_kind kind) {
+		return (kind == COMPLETE_FILE || kind == COMPLETE_EXECUTABLE || kind == COMPLETE_DIRECTORY || kind == COMPLETE_COMMAND || kind == COMPLETE_USER);
+	}
+
 	void autocomplete(void) {
 		t_completion	completion;
 		t_matches		matches;
@@ -681,6 +687,7 @@
 			return;
 		}
 		matches_collect(&completion, &matches);
+		if (filename_kind(completion.kind)) matches_fignore(&matches);
 		finish_completion(&completion, &matches, repeated);
 		matches_free(&matches);
 		completion_free(&completion);
