@@ -95,3 +95,13 @@ rm .bash_profile .42sh_profile; $0 -l -c 'echo sin profile'; rm .bash_login .42s
 (exec -a -nombre $0 -c 'echo argv0')
 rm .bash* .42sh* .profile
 
+@ salida: BASH_ENV en un shell no interactivo (no en modo POSIX ni con -p), expandido y sin aviso si no existe; ENV en uno interactivo en modo POSIX, que no lee el fichero de arranque
+echo 'echo leido $1' > envf; echo 'exit 7' > ex; printf 'echo dentro\n' > sc; chmod +x sc; echo 'echo rc' > .bashrc; echo 'echo rc' > .42shrc
+export HOME=$PWD
+BASH_ENV=$PWD/envf $0 -c 'echo c'; BASH_ENV=$PWD/envf $0 sc; echo 'echo stdin' | BASH_ENV=$PWD/envf $0
+BASH_ENV=$PWD/envf $0 --posix -c 'echo posix'; BASH_ENV=$PWD/envf $0 -p -c 'echo p'; BASH_ENV='$HOME/envf' $0 -c 'echo expandido'
+BASH_ENV=nada $0 -c 'echo noexiste'; BASH_ENV=$PWD/envf $0 -c './sc'; BASH_ENV=$PWD/ex $0 -c 'echo no'; echo rc=$?
+BASH_ENV=$PWD $0 -c 'echo directorio' 2>&1 | sed 's/.*: //'
+ENV=$PWD/envf $0 --posix -i -c 'echo envposix' </dev/null 2>/dev/null; ENV=$PWD/envf $0 --norc --posix -i -c 'echo norc' </dev/null 2>/dev/null
+rm envf ex sc .bashrc .42shrc
+

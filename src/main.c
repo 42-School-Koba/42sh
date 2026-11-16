@@ -40,6 +40,7 @@
 		if (shell.interactive) job_control_initialize();
 		startup_profile();
 		startup_rcfile();
+		if (!shell.exit) startup_env();
 		// Las restricciones empiezan después del fichero de arranque, como en bash
 		if (shell.options.restricted_shell) shell_restrict();
 		if (shell.mode == MD_INTERACTIVE) history_initialize();

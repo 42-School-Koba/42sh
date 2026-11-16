@@ -149,6 +149,7 @@
 	int		shell_restricted_name(void);
 	void	startup_rcfile(void);
 	void	startup_profile(void);
+	void	startup_env(void);
 	void	startup_logout(int previous);
 
 #pragma endregion

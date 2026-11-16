@@ -5,6 +5,7 @@
 	#include "terminal/readinput/prompt.h"
 	#include "terminal/input.h"
 	#include "internal/cleanup.h"
+	#include "expansion/expansion.h"
 
 	#include <errno.h>
 
@@ -332,6 +333,12 @@
 
 	#pragma region "Login"
 
+		// Como _maybe_execute_file de bash, un directorio con su propio mensaje
+		static void startup_file_error(const char *path, int error) {
+			if (error == EISDIR)	error_print("%s: is a directory", path);
+			else					error_print("%s: %s", path, strerror(error));
+		}
+
 		// Un fichero de arranque, con ~/ al principio en el HOME, como maybe_execute_file de bash.
 		// Devuelve 1 si no existe; si no se puede leer, avisa
 		static int startup_file(const char *name) {
@@ -348,7 +355,7 @@
 			int missing = 0;
 			if (run_sourced(path) == -1) {
 				missing = (errno == ENOENT);
-				if (!missing) error_print("%s: %s", path, strerror(errno));
+				if (!missing) startup_file_error(path, errno);
 			}
 			cleanup_pop(&cleanup);
 			free(path);
@@ -385,13 +392,43 @@
 
 	#pragma endregion
 
+	#pragma region "Environment File"
+
+		// $BASH_ENV en un shell no interactivo y $ENV en uno interactivo en modo POSIX, como
+		// execute_env_file de bash: el valor se expande como entre comillas dobles, y si el
+		// fichero no existe no se avisa. Ninguno en modo privilegiado, ni BASH_ENV en modo POSIX
+		void startup_env(void) {
+			if (shell.options.privileged || shell.running_setuid) return;
+
+			const char *name = NULL;
+			if (!shell.interactive && !shell.options.posix)	name = "BASH_ENV";
+			if (shell.interactive && shell.options.posix)	name = "ENV";
+			const char *value = (name) ? variable_scalar_get(shell.env, name) : NULL;
+			shell.error = 0;
+			if (!value || !*value) return;
+
+			int		exit_code = shell.exit_code;
+			char	*path = expand_text(value, strlen(value), SEGMENT_DOUBLE, 0);
+			shell.exit_code = exit_code;
+			shell.discard = DISCARD_NONE;
+			if (!path || !*path) return (free(path));
+
+			t_cleanup cleanup;
+			cleanup_push(&cleanup, free, path);
+			if (run_sourced(path) == -1 && errno != ENOENT) startup_file_error(path, errno);
+			cleanup_pop(&cleanup);
+			free(path);
+		}
+
+	#pragma endregion
+
 	// Como ~/.bashrc en bash: en modo interactivo se lee ~/.42shrc, o el de --rcfile, salvo con
 	// --norc. Si no existe no se avisa, como en bash. Tampoco si al arrancar el usuario o el
 	// grupo real y el efectivo no coincidían
 	void startup_rcfile(void) {
 		if (!shell.interactive || shell.startup.norc || shell.running_setuid) return;
-		// Un shell de login no lo lee, como bash
-		if (shell.login_shell && !shell.options.posix) return;
+		// Un shell de login no lo lee, ni uno en modo POSIX, que lee $ENV, como bash
+		if (shell.login_shell || shell.options.posix) return;
 
 		char *path = NULL;
 		if (shell.startup.rcfile)	path = ft_strdup(shell.startup.rcfile);
