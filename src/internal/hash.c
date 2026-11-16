@@ -46,6 +46,7 @@
 	// Como hashed_filenames de bash: la tabla existe desde que se guarda la primera orden, y
 	// vaciarla no la borra. hash -d solo avisa de un nombre que falta si ya existe
 	static int hash_created = 0;
+	static long g_created;			// entradas creadas, para el orden de BASH_CMDS
 
 	int hash_exists() {
 		return (hash_created);
@@ -80,6 +81,7 @@
 		}
 		
 		unsigned int index = hash_index(name);
+		new_hash->order = ++g_created;
 		new_hash->next = shell.hash[index];
 		shell.hash[index] = new_hash;
 		hash_created = 1;
@@ -133,6 +135,7 @@
 		}
 		
 		unsigned int index = hash_index(name);
+		new_hash->order = ++g_created;
 		new_hash->next = shell.hash[index];
 		shell.hash[index] = new_hash;
 		hash_created = 1;

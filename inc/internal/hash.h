@@ -8,6 +8,7 @@
 			char			*name;
 			char			*path;
 			int				hits;
+			long			order;		// cuándo se creó: BASH_CMDS sale en ese orden, como en bash
 			struct s_hash	*next;
 		} t_hash;
 

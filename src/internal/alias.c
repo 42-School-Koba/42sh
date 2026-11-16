@@ -100,6 +100,8 @@
 			return (shell.error = E_NO_MEMORY, 1);
 		}
 
+		static long created;
+		new_alias->order = ++created;
 		new_alias->next = shell.alias[index];
 		shell.alias[index] = new_alias;
 

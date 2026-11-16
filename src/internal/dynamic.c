@@ -39,6 +39,9 @@
 //	BASHOPTS		lo mismo con las de shopt
 //	DIRSTACK		array con el directorio actual y la pila de pushd; asignar un elemento que ya
 //					está en la pila lo cambia, como en bash
+//	BASH_ALIASES	asociativo con los alias, y BASH_CMDS, con la tabla hash: se rehacen al leerlos,
+//					como en bash (unset de un elemento no quita nada: vuelve al leer), y asignar un
+//					elemento crea el alias o la entrada, sin guardarlo en el array
 //	GROUPS			array con los grupos del usuario, el real primero. Se llena la primera vez que
 //					se lee y no se rehace, aunque se borren sus elementos, como en bash. Asignarla
 //					no hace nada (VAR_NOASSIGN)
@@ -162,12 +165,63 @@
 		free(groups);
 	}
 
+	// BASH_ALIASES y BASH_CMDS: los nombres y valores de la tabla de alias o de la de hash. bash
+	// recorre su tabla, donde cada cubeta tiene primero el más nuevo, y los inserta al principio
+	// de las cubetas de la nueva: insertarlos del más nuevo al más antiguo da el mismo orden
+	// (mientras su tabla no haya crecido, con más de 128 alias o 512 órdenes)
+	typedef struct s_entry {
+		const char	*name;
+		const char	*value;
+		long		order;
+	} t_entry;
+
+	static int compare_newest(const void *a, const void *b) {
+		const t_entry *first = a;
+		const t_entry *second = b;
+
+		return ((first->order < second->order) - (first->order > second->order));
+	}
+
+	static void table_refresh(t_var *var) {
+		int aliases = !strcmp(var->key, "BASH_ALIASES");
+		int count = 0;
+
+		for (int i = 0; i < HASH_SIZE; ++i) {
+			if (aliases)	for (t_alias *alias = shell.alias[i]; alias; alias = alias->next) count++;
+			else			for (t_hash *hash = shell.hash[i]; hash; hash = hash->next) count++;
+		}
+
+		t_entry *entries = calloc((size_t)count + 1, sizeof(t_entry));
+		int n = 0;
+		for (int i = 0; i < HASH_SIZE; ++i) {
+			if (aliases)	for (t_alias *alias = shell.alias[i]; alias; alias = alias->next) entries[n++] = (t_entry){alias->name, alias->value, alias->order};
+			else			for (t_hash *hash = shell.hash[i]; hash; hash = hash->next) entries[n++] = (t_entry){hash->name, hash->path, hash->order};
+		}
+		qsort(entries, (size_t)count, sizeof(t_entry), compare_newest);
+
+		const char **keys = calloc((size_t)count + 1, sizeof(char *));
+		const char **values = calloc((size_t)count + 1, sizeof(char *));
+		for (int i = 0; i < count; ++i) {
+			keys[i] = entries[i].name;
+			values[i] = entries[i].value;
+			if (!values[i]) values[i] = "";
+		}
+		// Las cubetas de las tablas de alias y de ficheros de bash
+		unsigned int buckets = 256;
+		if (aliases) buckets = 64;
+		variable_assoc_replace(var, keys, values, count, buckets);
+		free(keys);
+		free(values);
+		free(entries);
+	}
+
 	void dynamic_refresh(t_var *var) {
 		if (!var || !(var->flags & VAR_DYNAMIC)) return;
 		var->flags &= ~VAR_FRESH;
 		if (!strcmp(var->key, "SECONDS")) var->flags |= VAR_INTEGER;
 		if (!strcmp(var->key, "DIRSTACK") && (var->flags & VAR_ARRAY)) return (dirstack_refresh(var));
 		if (!strcmp(var->key, "GROUPS") && (var->flags & VAR_ARRAY)) return (groups_fill(var));
+		if ((var->flags & VAR_ASSOCIATIVE) && (!strcmp(var->key, "BASH_ALIASES") || !strcmp(var->key, "BASH_CMDS"))) return (table_refresh(var));
 		if (!var->data.scalar) return;
 		if (var->flags & (VAR_ARRAY | VAR_ASSOCIATIVE)) return;
 
@@ -307,6 +361,32 @@
 		fixed_block(var);
 	}
 
+	// Un elemento de BASH_ALIASES crea el alias, y uno de BASH_CMDS la entrada de la tabla hash,
+	// como assign_aliasvar y assign_hashcmd de bash. Con +=, se suma al valor que tiene. Un
+	// nombre de alias no válido avisa, y en modo restringido una ruta con / también. Nada de
+	// eso es un error de la asignación
+	int dynamic_assoc_assign(t_var *var, const char *key, const char *value, int append) {
+		int		aliases = !strcmp(var->key, "BASH_ALIASES");
+		char	*text = NULL;
+
+		if (aliases && alias_validate(key)) {
+			error_print("`%s': invalid alias name", key);
+			return (shell.error = 0, 0);
+		}
+		const char *old = NULL;
+		if (append && aliases)	old = alias_get_value(key);
+		else if (append)		old = hash_get(key, 1);
+		text = ft_strjoin((old) ? old : "", (value) ? value : "", J_FREE_NONE);
+		if (!text) return (shell.error = E_NO_MEMORY, 1);
+
+		if (!aliases && shell.restricted && strchr(text, '/'))	error_print("%s: restricted", text);
+		else if (aliases)										alias_add(key, text);
+		else													hash_add_path(key, text);
+		free(text);
+		shell.error = 0;
+		return (0);
+	}
+
 	// Después de asignar un elemento de un array dinámico
 	void dynamic_element_assigned(t_var *var, long index, const char *value) {
 		if (!strcmp(var->key, "DIRSTACK")) dirs_assign_element(index, value);
@@ -349,6 +429,14 @@
 		dynamic_add(env, "BASH_COMMAND", VAR_NONE);
 		dynamic_add(env, "BASH_ARGV0", VAR_NONE);
 		dynamic_add(env, "HISTCMD", VAR_INTEGER);
+
+		// BASH_ALIASES y BASH_CMDS, asociativos vacíos hasta que se leen
+		const char *tables[2] = {"BASH_ALIASES", "BASH_CMDS"};
+		for (int i = 0; i < 2; ++i) {
+			if (variable_scalar_set(env, tables[i], NULL, 0, VAR_NONE, 0) || variable_array_convert(env, tables[i], 1)) continue;
+			t_var *var = variable_get_stored(env, tables[i], 0);
+			if (var) var->flags = (var->flags & ~VAR_UNASSIGNED) | VAR_DYNAMIC;
+		}
 
 		// DIRSTACK y GROUPS son arrays, vacíos hasta que se leen, como en bash (set los muestra así)
 		const char *arrays[2] = {"DIRSTACK", "GROUPS"};

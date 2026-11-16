@@ -560,6 +560,38 @@
 
 	#pragma region "Replace"
 
+		// Lo mismo con un asociativo: sus elementos pasan a ser keys y values, en ese orden de
+		// inserción, en una tabla nueva de buckets cubetas (una potencia de 2), como las que crean
+		// get_aliasvar y get_hashcmd de bash: el orden de ${!a[@]} depende de ellas. Si ya lo
+		// son, no se toca nada
+		void variable_assoc_replace(t_var *var, const char **keys, const char **values, int count, unsigned int buckets) {
+			if (!var || !(var->flags & VAR_ASSOCIATIVE)) return;
+
+			int same = (var->data.array && (int)var->count == count && var->buckets == buckets);
+			for (int i = 0; same && i < count; ++i) {
+				const t_var *elem = table_find(var, keys[i]);
+				same = (elem && elem->data.scalar && !strcmp(elem->data.scalar, values[i]));
+			}
+			if (same) return;
+
+			t_var **table = calloc(buckets, sizeof(t_var *));
+			if (!table) return;
+			if (var->data.array) {
+				table_empty(var);
+				free(var->data.array);
+			}
+			var->data.array = table;
+			var->buckets = buckets;
+			var->count = 0;
+			for (int i = 0; i < count; ++i) {
+				t_var *elem = calloc(1, sizeof(t_var));
+				elem->key = ft_strdup(keys[i]);
+				elem->data.scalar = ft_strdup(values[i]);
+				table_insert(var, elem);
+			}
+			var->flags &= ~VAR_UNASSIGNED;
+		}
+
 		// Los elementos de un array indexado pasan a ser values, del 0 al count - 1. Si ya lo son, no
 		// se toca nada: una variable dinámica como DIRSTACK se rehace al leerla, y quien tenga el
 		// puntero de un elemento de una lectura anterior no lee memoria liberada
@@ -1242,6 +1274,9 @@
 				t_var	*var = store_target(env, key, local);
 				char	*number = NULL;
 				int		integer = 0;
+				// BASH_ALIASES y BASH_CMDS: el elemento va a la tabla de alias o a la de hash
+				int dynamic = (var && (var->flags & VAR_DYNAMIC) && (var->flags & VAR_ASSOCIATIVE) && !(var->flags & VAR_READONLY));
+				if (dynamic && assoc_key && *assoc_key) return (dynamic_assoc_assign(var, assoc_key, value, append));
 				if (var && (var->flags & VAR_ASSOCIATIVE) && assoc_key && *assoc_key) {
 					const char *old = variable_assoc_get(env, key, assoc_key);
 					integer = integer_first(var, 0, old, value, append, &number);

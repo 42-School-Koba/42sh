@@ -134,3 +134,17 @@ printf 'BASH_ARGV0=m\necho (\n' | $0 2>&1 | sed 's/: [^ ]*sh: line/: SH: line/'
 
 @ salida: con -c y un nombre, los errores de sintaxis y los avisos del lexer llevan ese nombre, como $0
 $0 -c 'echo (' x 2>&1; $0 -c 'cat <<F' x 2>&1; $0 -c 'echo $(echo ( )' x 2>&1
+
+@ salida: BASH_ALIASES y BASH_CMDS reflejan los alias y la tabla hash al leerlos; asignar un elemento crea el alias o la entrada, y unset de un elemento no quita nada
+set | grep '^BASH_ALIASES\|^BASH_CMDS'; alias ll='ls -l' zz=1 a=2 m=3; unalias a; alias a=0 zz=9 b=1; declare -p BASH_ALIASES
+BASH_ALIASES[g]=grep; alias g; unset 'BASH_ALIASES[ll]'; alias ll; echo "${!BASH_ALIASES[@]}"
+BASH_ALIASES[k]+=x; alias k; alias k=v; BASH_ALIASES[k]+=w; alias k; BASH_ALIASES[e]=; alias e
+BASH_ALIASES[a b]=x; echo "inv=$?"; BASH_ALIASES[a=b]=x; BASH_ALIASES[1x]=y; alias 'a=b' 1x
+BASH_ALIASES=([x]=y); alias x ll; unalias -a; echo "[${!BASH_ALIASES[@]}]"
+hash cat ls grep env tr; echo "${!BASH_CMDS[@]}"; hash -r; hash wc ls cat; echo "${!BASH_CMDS[@]} ${BASH_CMDS[ls]}"
+BASH_CMDS[foo]=/bin/echo; foo hola; unset 'BASH_CMDS[foo]'; hash -t foo; BASH_CMDS=([e]=/bin/echo); hash -t e; BASH_CMDS[n]+=/bin/ls; hash -t n
+BASH_CMDS[x]=noexiste; hash -t x; x; hash -r; echo "[${!BASH_CMDS[@]}]"
+f(){ local BASH_ALIASES; BASH_ALIASES[q]=1; alias q; }; f
+(unset BASH_ALIASES; BASH_ALIASES[z]=1; alias z; declare -p BASH_ALIASES)
+(readonly BASH_ALIASES; BASH_ALIASES[r]=1; echo no)
+(declare -a BASH_CMDS; echo "a=$?"; set -r; BASH_CMDS[x]=/bin/ls; echo "r=$?"; BASH_CMDS[q]=ls; hash -t x q)

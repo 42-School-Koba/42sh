@@ -74,6 +74,7 @@
 	int		variable_validate(const char *key);
 	int		variable_elements(const t_var *var, t_var ***elements);
 	void	variable_array_replace(t_var *var, const char **values, int count);
+	void	variable_assoc_replace(t_var *var, const char **keys, const char **values, int count, unsigned int buckets);
 	int		variable_array_count(const t_var *var);
 	long	variable_array_max_index(t_var *var);
 
@@ -126,6 +127,7 @@
 	void	dynamic_assigned(t_var *var);
 	int		dynamic_assign(t_var *var, const char *value, int append, char **stored);
 	void	dynamic_element_assigned(t_var *var, long index, const char *value);
+	int		dynamic_assoc_assign(t_var *var, const char *key, const char *value, int append);
 	void	dynamic_restored(t_var *var);
 
 #pragma endregion
