@@ -215,6 +215,12 @@
 			return (free_options(result), 2);
 		}
 
+		// En modo restringido, un nombre con barra no vale, como en bash
+		if (shell.restricted && strchr(result->argv[0], '/')) {
+			error_print("%s: %s: restricted", argv[0], result->argv[0]);
+			return (free_options(result), 1);
+		}
+
 		// Sin pila para anidar más, descarta la orden, como el SOURCENEST_MAX de bash
 		if (executor_stack_exhausted()) {
 			error_print("%s: maximum source nesting level exceeded (%d)", result->argv[0], shell.source_level);

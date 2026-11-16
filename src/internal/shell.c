@@ -7,6 +7,7 @@
 	#include "terminal/readinput/prompt.h"
 	#include "internal/shell.h"
 	#include "executor/function.h"
+	#include "internal/builtin.h"
 	#include "utils/utils.h"
 
 	#include <unistd.h>
@@ -90,7 +91,9 @@
 	// el usuario o el grupo real y el efectivo no coinciden. En ese caso tampoco valen CDPATH ni
 	// GLOBIGNORE del entorno, y sin -p se pasa al usuario y al grupo reales
 	void shell_import_environment(void) {
-		int privileged = (shell.options.privileged || shell.running_setuid);
+		// Arrancado restringido tampoco se importan, como en bash
+		shell.options.restricted_shell = (shell.startup.restricted || shell_restricted_name());
+		int privileged = (shell.options.privileged || shell.running_setuid || shell.options.restricted_shell);
 
 		dynamic_import_options(privileged);
 		functions_import(g_envp, privileged);
@@ -104,3 +107,23 @@
 	}
 
 #pragma endregion
+
+#pragma region "Restricted"
+
+	// Invocado como r42sh, también como shell de login (-r42sh), como rbash
+	int shell_restricted_name(void) {
+		return (shell.name_bin && !strcmp(shell.name_bin, "r42sh"));
+	}
+
+	// El modo restringido, como maybe_make_restricted de bash: PATH, SHELL, ENV, BASH_ENV y
+	// HISTFILE pasan a ser de solo lectura (las que no existen, declaradas sin valor)
+	void shell_restrict(void) {
+		const char *names[] = { "PATH", "SHELL", "ENV", "BASH_ENV", "HISTFILE", NULL };
+
+		for (int i = 0; names[i]; ++i) declare_attribute(names[i], VAR_READONLY, 0, 0, "readonly");
+		shell.error = 0;
+		shell.restricted = 1;
+	}
+
+#pragma endregion
+

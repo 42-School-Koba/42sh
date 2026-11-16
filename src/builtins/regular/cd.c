@@ -326,6 +326,12 @@
 			{NULL, 0, 0}
 		};
 
+		// En modo restringido no se cambia de directorio, tampoco con pushd ni popd, como en bash
+		if (shell.restricted) {
+			error_print("%s: restricted", argv[0]);
+			return (1);
+		}
+
 		t_parse_result *result = parse_options(argc, argv, "LPe", NULL, long_opts, "cd [-L|[-P [-e]] [-@]] [dir]", IGNORE_OFF);
 		if (!result) return (free_options(result), (shell.error == E_OPT_MAX || shell.error == E_OPT_INVALID || shell.error == E_OPT_NO_ARGUMENT) ? 2 : 1);
 

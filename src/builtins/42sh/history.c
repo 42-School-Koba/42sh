@@ -189,9 +189,17 @@
 	#pragma region "(-w) Write / (-a) Append"
 
 		// Como bash, un fichero que no se puede escribir no da mensaje, solo el 1
+		// En modo restringido, un fichero con barra no vale, como en bash
+		static int restricted_file(const char *filename) {
+			if (!shell.restricted || !filename || !strchr(filename, '/')) return (0);
+			error_print("history: %s: restricted", filename);
+			return (1);
+		}
+
 		static int write_history(t_parse_result *result, int append) {
 			const char *filename = (result->argc > 0) ? result->argv[0] : NULL;
 
+			if (restricted_file(filename)) return (1);
 			return (history_write(filename, append) != 0);
 		}
 
@@ -203,6 +211,7 @@
 		static int read_history(t_parse_result *result, int append) {
 			const char *filename = (result->argc > 0) ? result->argv[0] : NULL;
 
+			if (restricted_file(filename)) return (1);
 			if (append) return (history_read_append(filename) != 0);
 			return (history_read(filename) != 0);
 		}

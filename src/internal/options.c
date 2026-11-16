@@ -169,6 +169,15 @@
 					if (value) function_args_init();
 				}
 
+				// restricted_shell no se cambia: shopt la deja como estaba la primera vez que se
+				// usa, según el modo restringido y el nombre, como set_restricted_shell de bash
+				if (!strcmp(options[i].name, "restricted_shell")) {
+					static int saved = -1;
+					if (saved == -1) saved = (shell.restricted || shell_restricted_name());
+					*options[i].value = saved;
+					return (0);
+				}
+
 				// set +p pasa al usuario y al grupo reales, como disable_priv_mode
 				if (!value && !strcmp(options[i].name, "privileged")) shell_drop_privileges(0);
 

@@ -393,3 +393,15 @@ ilegible
 1
 --- stderr
 --- ficheros
+
+@ mejora: set -r con -c pone de solo lectura PATH, SHELL, ENV, BASH_ENV y HISTFILE, como en un script
+set -r; PATH=x; echo no llega
+echo $?
+@@
+rc: 0
+--- stdout
+1
+--- stderr
+42sh: line 1: PATH: readonly variable
+--- ficheros
+

@@ -167,7 +167,7 @@
 			{NULL, 0, 0}
 		};
 
-		t_parse_result *result = parse_options(argc, argv, "abefhkmno.ptuvxBCEHPTSVXLFN", "abefhkmno.ptuvxBCEHPT", long_opts, "set [-abefhkmnptuvxBCEHPT] [-o option-name] [--] [-] [arg ...]", IGNORE_OFF);
+		t_parse_result *result = parse_options(argc, argv, "abefhkmno.prtuvxBCEHPTSVXLFN", "abefhkmno.prtuvxBCEHPT", long_opts, "set [-abefhkmnptuvxBCEHPT] [-o option-name] [--] [-] [arg ...]", IGNORE_OFF);
 		if (!result) return (free_options(result), (shell.error == E_OPT_MAX || shell.error == E_OPT_INVALID || shell.error == E_OPT_NO_ARGUMENT) ? 2 : 1);
 
 		if (find_long_option(result, "help"))		return (free_options(result), bt_set_help(HELP_NORMAL, 0));
@@ -229,6 +229,14 @@
 						ret = 1;
 					}
 				}
+			} else if (curr->opt == 'r') {
+				// set -r entra en el modo restringido; set +r no puede salir, como en bash
+				if (!enable) {
+					error_print("set: +r: invalid option");
+					dprintf(STDERR_FILENO, "set: usage: set [-abefhkmnptuvxBCEHPT] [-o option-name] [--] [-] [arg ...]\n");
+					return (free_options(result), 1);
+				}
+				shell_restrict();
 			} else {
 				if (option_set_char(curr->opt, enable)) {
 					if (shell.error == E_SOPT_INVALID) {

@@ -226,6 +226,12 @@
 				return (free_options(result), 0);
 			}
 
+			// En modo restringido no se sustituye el shell, como en bash
+			if (shell.restricted) {
+				error_print("exec: restricted");
+				return (free_options(result), 1);
+			}
+
 			t_exec exec;
 			memset(&exec, 0, sizeof(exec));
 			exec.options = result;

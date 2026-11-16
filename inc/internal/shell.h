@@ -58,6 +58,7 @@
 			int				noprofile;				// --noprofile
 			int				noediting;				// --noediting
 			const char		*rcfile;				// --rcfile o --init-file, o NULL
+			int				restricted;				// -r, --restricted o invocado como r42sh
 		} t_startup;
 
 		typedef struct s_env {
@@ -81,6 +82,7 @@
 			int				pid;					// Process ID of the current shell instance
 			int				parent_pid;				// Parent process ID (PPID)
 			int				uid, euid;				// Real user ID and effective user ID
+			int				restricted;				// modo restringido (set -r), como rbash
 			char			*globignore;			// GLOBIGNORE de la última asignación, o NULL
 			int				running_setuid;			// al arrancar, el usuario o el grupo real y el efectivo no coincidían
 			int				login_shell;			// True if started as a login shell (argv[0] starts with '-' or invoked with '-l')
@@ -142,6 +144,8 @@
 	int	startup_parse(int argc, const char **argv);
 	void	shell_import_environment(void);
 	void	shell_drop_privileges(int startup);
+	void	shell_restrict(void);
+	int		shell_restricted_name(void);
 	void	startup_rcfile(void);
 
 #pragma endregion

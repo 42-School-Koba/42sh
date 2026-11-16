@@ -4,6 +4,7 @@
 	#include "utils/utils.h"
 	#include "utils/getopt.h"
 	#include "executor/function.h"
+	#include "executor/executor.h"
 
 #pragma endregion
 
@@ -81,6 +82,23 @@
 		int delete		= has_option(result, 'd', 0);
 		int reusable	= has_option(result, 'l', 0);
 		const char *pathname = get_option_value(result, 'p', 0);
+
+		// En modo restringido, -p con una barra no vale, y sin ella tiene que estar en el PATH,
+		// como en bash
+		if (shell.restricted && pathname && strchr(pathname, '/')) {
+			error_print("hash: %s: restricted", pathname);
+			return (free_options(result), 1);
+		}
+		if (shell.restricted && pathname) {
+			char *found = command_path(pathname, variable_scalar_get(shell.env, "PATH"));
+			shell.error = 0;
+			int executable = (found && *found && !access(found, X_OK));
+			free(found);
+			if (!executable) {
+				error_print("hash: %s: not found", pathname);
+				return (free_options(result), 1);
+			}
+		}
 
 		// Como hash_builtin de bash: -t y -d necesitan nombres
 		if (!result->argc && (delete || targets)) {

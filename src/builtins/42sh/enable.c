@@ -83,6 +83,12 @@
 			return (free_options(result), builtin_write_check("enable", 0));
 		}
 
+		// En modo restringido se pueden deshabilitar, pero no habilitar, como en bash
+		if (shell.restricted && !has_option(result, 'n', 0)) {
+			error_print("enable: restricted");
+			return (free_options(result), 1);
+		}
+
 		int		ret = 0;
 		char	*invalues = NULL;
 		for (int i = 0; result->argv[i]; ++i) {

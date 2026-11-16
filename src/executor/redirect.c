@@ -322,6 +322,12 @@
 
 		// Abre el fichero y avisa si no puede
 		static int open_reporting(t_redir_type type, const char *name) {
+			// En modo restringido no se redirige la salida a un fichero, como en bash
+			if (shell.restricted && type != REDIR_IN) {
+				error_print("%s: restricted: cannot redirect output", name);
+				return (-1);
+			}
+
 			int fd = open_target(type, name);
 
 			if (fd < 0 && errno == EEXIST && shell.options.noclobber)	error_print("%s: cannot overwrite existing file", name);

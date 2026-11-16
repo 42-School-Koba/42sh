@@ -1,0 +1,65 @@
+Modo restringido, como rbash: -r, --restricted, invocado como r42sh y set -r. Las órdenes
+van en un script que se ejecuta con $0, para que el modo restringido no afecte al runner.
+
+@ salida: lo que no se puede hacer con -r
+cat > s <<'FIN'
+shopt restricted_shell; echo $-; set -o | grep restricted
+cd /tmp; echo cd=$?
+PATH=/x; echo $?; unset SHELL; echo $?; HISTFILE=x; ENV=x; BASH_ENV=x; declare -p PATH SHELL HISTFILE ENV BASH_ENV 2>&1 | cut -c1-60
+/bin/echo hola; echo $?; ./x; echo $?
+. /etc/hostname; echo $?; source ./x; echo $?; . nada; echo $?
+history -r /tmp/h; echo $?; history -w ./h; echo $?
+hash -p /bin/ls ls; echo $?; hash -p ls2 ls; echo $?
+echo a > f; echo $?; echo a >> f; echo $?; echo a >| f; echo $?; echo a &> f; echo $?; echo a <> f; echo $?; echo a >&2; echo $?; echo a 2>&1; echo $?; echo a > /dev/null; echo $?
+exec echo x; echo exec=$?
+enable -n echo; echo $?; enable echo; echo $?
+command -p ls; echo $?; command ls / >/dev/null; echo $?
+set +r; echo $?; shopt -u restricted_shell; echo $?; echo $-
+export PATH=/y; echo $?; readonly PATH; echo $?; declare PATH=1; echo $?; local PATH 2>&1; f() { local PATH=1; echo $?; }; f; PATH=2 true; echo $?
+declare -p PATH | cut -c1-40
+FIN
+$0 -r s; rm -f s f
+
+@ salida: set -r en un script
+cat > s <<'FIN'
+set -r; echo $?; shopt restricted_shell; echo $-; cd /; echo $?
+exec 3<r2.sh; echo exec=$?; exec 4>/dev/null; echo exec4=$?; exec; echo e=$?
+pushd /tmp; echo $?; popd; echo $?; builtin cd /; echo $?; command cd /; echo $?
+ls >/dev/null 2>&1; echo $?
+f() { echo f; }; export -f f; type f | head -1
+BASH_ENV=1; echo $?
+FIN
+$0 s; rm -f s
+
+@ salida: pushd -n, command, funciones con barra, descriptores, restricted_shell y subshells
+cat > s <<'FIN'
+pushd -n /tmp >/dev/null; echo n=$?; dirs
+command /bin/true; echo c=$?; command -v ls >/dev/null; echo v=$?; command -pv ls; echo pv=$?
+f/x() { echo funcslash; }; f/x
+exec 3>&-; echo cierre=$?; echo a >&3 3>&1; echo dup=$?
+shopt -s restricted_shell; shopt restricted_shell; set -o | grep -c restricted
+echo "$SHELLOPTS"; declare -p ENV BASH_ENV HISTFILE 2>&1
+(cd /; echo sub=$?); x=$(echo $-); echo "$x"
+FIN
+$0 -r s; rm -f s
+
+@ salida: un script sin #! se ejecuta sin restricciones
+printf 'PATH=/x; echo p=$?; declare -p ENV 2>&1; shopt restricted_shell; cd /; echo cd=$?\n' > sc; chmod +x sc
+PATH=$PATH:. $0 -r -c 'sc; ./sc'; rm -f sc
+
+@ salida: -r no importa funciones, SHELLOPTS ni BASHOPTS; +r tras -r no vale
+env 'BASH_FUNC_f%%=() { echo func; }' SHELLOPTS=noglob BASHOPTS=dotglob $0 -r -c 'f; echo $SHELLOPTS; shopt dotglob' 2>&1 | sed 's/^[^:]*: line 1: //'
+$0 +r -c 'echo $-'; $0 --restricted -c 'echo $-; shopt restricted_shell'; $0 -r +r -c true 2>&1 | head -1 | sed 's/^[^:]*: //'
+
+@ mejora: invocado como r42sh (el rbash de 42sh), también como shell de login
+ln -s $0 r42sh; ./r42sh -c 'echo $-; shopt restricted_shell; cd /' 2>&1 | sed 's/^[^:]*: //'
+(exec -a -r42sh $0 -c 'echo $-'); rm -f r42sh
+@@
+rc: 0
+--- stdout
+hrBc
+restricted_shell	on
+line 1: cd: restricted
+hrBc
+--- stderr
+--- ficheros

@@ -426,6 +426,18 @@ $ 42sh -c 'v="a b"; set -x; for x in $v; do :; done'
 
 **42sh:** no vuelve a leer un fichero que ya se está leyendo (y no pasa de 32 niveles de `$include`), lee las líneas enteras, y con `HOSTFILE` sin valor o ilegible usa `/etc/hosts`, como dice el manual.
 
+## `set -r` con `-c`
+
+**bash:** `set -r` pone de solo lectura `PATH`, `SHELL`, `ENV`, `BASH_ENV` y `HISTFILE` en un script, por la entrada estándar o en modo interactivo, pero no en `bash -c 'set -r; ...'`: ahí las demás restricciones sí valen, y esas variables se pueden seguir cambiando, con lo que `PATH=/otro/sitio` deja ejecutar cualquier cosa.
+
+**42sh:** `set -r` hace lo mismo en todos los modos.
+
+## El nombre del shell restringido
+
+**bash:** se restringe al invocarlo como `rbash`.
+
+**42sh:** se restringe al invocarlo como `r42sh`, su nombre con una `r` delante, como `rbash`; también como shell de login (`-r42sh`).
+
 ## Ausencias
 
 Lo que bash tiene y 42sh no, a propósito.
@@ -435,3 +447,10 @@ Lo que bash tiene y 42sh no, a propósito.
 **bash:** `bind` cambia los atajos de readline y lee `~/.inputrc`.
 
 **42sh:** el editor de línea es propio y sus teclas están fijas en el código de cada modo (emacs, vi y tonto), sin mapas de teclas que se puedan cambiar; hacerlos sería reescribir la entrada de los tres modos. Por eso no hay `bind`, ni la acción `binding` de `compgen` y `complete`, que no genera nada. Las opciones del editor que sí se pueden cambiar están en `set -o` (ver *Opciones propias del editor*).
+
+### `enable -f` y `enable -d`
+
+**bash:** `enable -f fichero nombre` carga un builtin de una biblioteca compartida escrita para bash (con la API de `loadables`), y `enable -d` lo quita.
+
+**42sh:** los builtins de bash cargables dependen de sus estructuras internas, así que no podrían funcionar con 42sh. `enable` no acepta `-f` ni `-d` (opción no válida) y su ayuda no las nombra.
+

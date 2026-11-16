@@ -194,13 +194,14 @@
 
 		// $-: las opciones de una letra activas, en el orden de bash, y c o s según la entrada
 		static void special_flags(t_value *value) {
-			const char	*letters = "abefhikmnptuvxBCEHPT";
+			const char	*letters = "abefhikmnprtuvxBCEHPT";
 			char		flags[32];
 			size_t		len = 0;
 
 			for (size_t i = 0; letters[i]; ++i) {
 				int active = option_get_char(letters[i]) > 0;
 				if (letters[i] == 'i') active = (shell.mode == MD_INTERACTIVE);
+				if (letters[i] == 'r') active = shell.restricted;
 				if (active) flags[len++] = letters[i];
 			}
 			if (shell.mode == MD_ARGUMENT)	flags[len++] = 'c';

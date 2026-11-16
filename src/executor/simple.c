@@ -140,6 +140,12 @@
 	// command->text tiene que estar relleno para los mensajes de una muerte por señal. Sin
 	// redirecciones, un comando que no existe no necesita hijo
 	static int run_external(t_command *command, char **argv, const t_redir *redirs, int flags) {
+		// En modo restringido no se ejecuta nada por su ruta, como en bash
+		if (shell.restricted && strchr(argv[0], '/')) {
+			error_print("%s: restricted: cannot specify `/' in command names", argv[0]);
+			return (1);
+		}
+
 		command->path = command_search(argv[0], flags);
 		if (!command->path && !redirs) {
 			command_not_found(argv[0]);

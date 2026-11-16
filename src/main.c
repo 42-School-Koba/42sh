@@ -39,6 +39,8 @@
 		signals_set();
 		if (shell.mode == MD_INTERACTIVE) job_control_initialize();
 		startup_rcfile();
+		// Las restricciones empiezan después del fichero de arranque, como en bash
+		if (shell.options.restricted_shell) shell_restrict();
 		if (shell.mode == MD_INTERACTIVE) history_initialize();
 		if (shell.mode == MD_INTERACTIVE) mail_initialize();
 

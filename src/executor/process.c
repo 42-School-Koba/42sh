@@ -236,7 +236,8 @@
 
 			char **script_argv = calloc(count + 3, sizeof(char *));
 			if (!script_argv) return;
-			script_argv[0] = (char *)shell.name_exec;
+			// El script se ejecuta sin restricciones, como en bash: el nombre r42sh no pasa
+			script_argv[0] = (char *)((shell_restricted_name()) ? PROYECTNAME : shell.name_exec);
 			script_argv[1] = "--";
 			script_argv[2] = (char *)path;
 			for (int i = 1; i < count; ++i) script_argv[i + 2] = argv[i];

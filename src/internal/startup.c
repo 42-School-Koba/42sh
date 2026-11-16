@@ -61,10 +61,11 @@
 				"\t--norc\n"
 				"\t--posix\n"
 				"\t--rcfile\n"
+				"\t--restricted\n"
 				"\t--verbose\n"
 				"\t--version\n"
 				"Shell options:\n"
-				"\t-ils or -c command or -O shopt_option\t\t(invocation only)\n"
+				"\t-ilrs or -c command or -O shopt_option\t\t(invocation only)\n"
 				"\t-%s or -o option\n",
 				PROYECTNAME, PROYECTNAME, letters);
 		}
@@ -174,6 +175,7 @@
 			else if (!strcmp(option, "--posix"))					add_pending(arguments, 0, "posix", O_SET, 1);
 			else if (!strcmp(option, "--verbose"))					add_pending(arguments, 'v', NULL, O_SET, 1);
 			else if (!strcmp(option, "--noediting"))				shell.startup.noediting = 1;
+			else if (!strcmp(option, "--restricted"))				shell.startup.restricted = 1;
 			else {
 				dprintf(STDERR_FILENO, "%s: %s: invalid option\n", PROYECTNAME, option);
 				finish(arguments, 2, 1);
@@ -210,6 +212,10 @@
 				else if (value && letter == 's')	shell.startup.read_stdin = 1;
 				else if (value && letter == 'i')	shell.startup.interactive = 1;
 				else if (value && letter == 'l')	shell.login_shell = shell.options.login_shell = 1;
+				else if (value && letter == 'r')	shell.startup.restricted = 1;
+				// +r solo puede deshacer un -r anterior, y eso no se puede, como en bash
+				else if (letter == 'r' && shell.startup.restricted)	invalid_short_option(arguments, sign, option);
+				else if (letter == 'r')				;
 				else if (letter == 'o' || letter == 'O') named_option(arguments, letter, value);
 				else if (option_get_char(letter) != -1)	add_pending(arguments, letter, NULL, O_SET, value);
 				else invalid_short_option(arguments, sign, option);

@@ -86,6 +86,10 @@
 			if (option->opt == 'v') flags = DESCRIBE_REUSABLE;
 		}
 		int standard_path = has_option(result, 'p', 0);
+		if (standard_path && shell.restricted) {
+			error_print("command: -p: restricted");
+			return (free_options(result), 1);
+		}
 
 		if (flags) {
 			int found_any = 0;
