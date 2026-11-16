@@ -6,7 +6,7 @@
 | [`Mejoras.md`](Mejoras.md) | Lo que 42sh hace distinto de bash a propósito, porque bash se cae, pierde datos o muestra basura. Cada apartado tiene sus casos en `tests/shell/casos/mejoras.txt` |
 | [`History.md`](History.md) | El historial: el formato del fichero, cómo lo comparten varias sesiones y la expansión con `!` |
 | [`Jobs.md`](Jobs.md) | El control de trabajos: grupos de procesos, el terminal, pipelines y subshells |
-| [`evaluacion/`](evaluacion/) | Dos hojas de evaluación antiguas de la intra (transcritas y en PDF), que sirven de muestra de lo que suele probar un evaluador y no de requisitos (la real no se ve hasta entregar), y el ensayo a mano de la defensa, con sus scripts |
+| [`evaluacion/`](evaluacion/) | La hoja de evaluación supuesta (`hoja.md`, con las pruebas para copiar y pegar), hecha con las dos hojas antiguas de la intra (en PDF) y el enunciado, porque la real no se ve hasta entregar; y el ensayo de la defensa, con sus scripts |
 
 Las pruebas automáticas se explican en [`tests/README.md`](../tests/README.md).
 

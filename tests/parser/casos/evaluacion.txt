@@ -1,4 +1,4 @@
-Casos de sintaxis de docs/evaluacion/hoja-modular.md.
+Casos de sintaxis de docs/evaluacion/hoja.md.
 
 @ sintaxis: subshell vacío
 ()

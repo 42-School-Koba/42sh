@@ -6,7 +6,7 @@
 #		SIN_SUPRESIONES=1 docs/evaluacion/lanzar.sh		el mismo valgrind, sin supresiones
 #		SIN_VALGRIND=1 docs/evaluacion/lanzar.sh			sin valgrind (emacs y vim van mucho más rápidos)
 #
-# La hoja (docs/evaluacion/hoja-basica.md) solo pide vigilar la memoria con top. El valgrind de aquí es
+# La hoja (docs/evaluacion/hoja.md) solo pide vigilar la memoria con top. El valgrind de aquí es
 # el que suelen usar los evaluadores, con las opciones más duras.
 #
 # Con --trace-children valgrind vigila también los programas que lanza 42sh (ls, sort, emacs...)
