@@ -54,6 +54,7 @@ More than 1300 cases are run in both 42sh and bash and compared: output, errors 
 ```sh
 make test           # parser and shell, compared with bash
 make test_valgrind  # every suite under valgrind
+make leaks          # 42sh under valgrind, to try it by hand (arguments in ARGS="...")
 make docs           # the manual, after running each of its examples in 42sh
 ```
 

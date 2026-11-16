@@ -54,6 +54,7 @@ Más de 1300 casos se ejecutan en 42sh y en bash y se comparan: la salida, los e
 ```sh
 make test           # parser y shell, comparados con bash
 make test_valgrind  # todas las baterías bajo valgrind
+make leaks          # 42sh bajo valgrind, para probarlo a mano (argumentos en ARGS="...")
 make docs           # el manual, tras ejecutar en 42sh cada uno de sus ejemplos
 ```
 
