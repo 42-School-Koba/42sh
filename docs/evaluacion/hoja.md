@@ -1,6 +1,6 @@
 # Hoja de evaluación
 
-La hoja con la que se evaluará el proyecto no se puede ver hasta entregarlo. Esta es una suposición hecha con lo que hay: las dos hojas antiguas de la intra (`hoja-basica.pdf`, sin fecha, y `hoja-modular.pdf`, de enero de 2020, las dos de versiones anteriores del proyecto) y el enunciado 5.0, que es lo único que obliga. Sigue el orden del enunciado: parte obligatoria, módulos (hay que tener al menos 6) y bonus. Cada sección dice de dónde salen sus pruebas: *básica*, *modular* o *enunciado* (lo que pide el enunciado y ninguna hoja prueba).
+La hoja con la que se evaluará el proyecto no se puede ver hasta entregarlo. Esta es una suposición hecha con lo que hay: las dos hojas antiguas de la intra (la *básica*, sin fecha, y la *modular*, de enero de 2020, las dos de versiones anteriores del proyecto; ya no están en el repositorio: todo lo que probaban está aquí) y el enunciado 5.0, que es lo único que obliga. Sigue el orden del enunciado: parte obligatoria, módulos (hay que tener al menos 6) y bonus. Cada sección dice de dónde salen sus pruebas: *básica*, *modular* o *enunciado* (lo que pide el enunciado y ninguna hoja prueba).
 
 Las reglas de las dos hojas son las mismas: un crash o una sola fuga de memoria es un 0, y cada sección vale si pasan todas sus pruebas. Los módulos solo se miran si la parte obligatoria está perfecta, y el bonus si además lo están los módulos.
 

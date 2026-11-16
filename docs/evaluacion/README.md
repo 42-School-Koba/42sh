@@ -1,6 +1,6 @@
 # Ensayo de la evaluación
 
-Cómo lanzar 42sh para ensayar la defensa, cómo leer valgrind y lo que conviene saber explicar. Las pruebas, para copiar y pegar, están en `hoja.md`: una hoja supuesta a partir de las dos antiguas de la intra (`hoja-basica.pdf` y `hoja-modular.pdf`) y del enunciado 5.0, que es lo único que obliga.
+Cómo lanzar 42sh para ensayar la defensa, cómo leer valgrind y lo que conviene saber explicar. Las pruebas, para copiar y pegar, están en `hoja.md`: una hoja supuesta a partir de las dos antiguas de la intra (la básica y la modular, cuyas pruebas recoge entera) y del enunciado 5.0, que es lo único que obliga.
 
 Lo que se puede comparar con bash está además en los tests (`make test`): `tests/shell/casos/basicos.txt`, `redirecciones.txt`, `builtins.txt` y `modulos.txt`, y la sintaxis en `tests/parser/casos/evaluacion.txt`. `make test_editor` y `make test_jobs` cubren el editor y los trabajos. Lo que queda para el ensayo es lo que solo se ve en un terminal real: teclas, programas interactivos y valgrind.
 

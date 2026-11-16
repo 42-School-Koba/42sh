@@ -6,7 +6,7 @@
 | [`manual/`](manual/) | Las fuentes del manual: las páginas en Markdown (`paginas/`), los datos de la referencia (`datos/`), y las herramientas que lo construyen y comprueban sus ejemplos contra 42sh (`herramientas/`) |
 | [`Mejoras.md`](Mejoras.md) | Lo que 42sh hace distinto de bash a propósito, porque bash se cae, pierde datos o muestra basura. Cada apartado tiene sus casos en `tests/shell/casos/mejoras.txt`, y es también el capítulo *Mejoras sobre bash* del manual |
 | [`42sh 5.0.pdf`](42sh%205.0.pdf) | El enunciado, versión 5.0 |
-| [`evaluacion/`](evaluacion/) | La hoja de evaluación supuesta (`hoja.md`, con las pruebas para copiar y pegar), hecha con las dos hojas antiguas de la intra (en PDF) y el enunciado, porque la real no se ve hasta entregar; y el ensayo de la defensa, con sus scripts |
+| [`evaluacion/`](evaluacion/) | La hoja de evaluación supuesta (`hoja.md`, con las pruebas para copiar y pegar), hecha con las dos hojas antiguas de la intra y el enunciado, porque la real no se ve hasta entregar; y el ensayo de la defensa, con sus scripts |
 
 Las pruebas automáticas se explican en [`tests/README.md`](../tests/README.md).
 
