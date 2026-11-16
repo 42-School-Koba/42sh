@@ -682,6 +682,20 @@ def test_fignore(home):
 	return True, ""
 
 
+def test_segundo_tab_lista(home):
+	"""Con un Tab que completa solo una parte, el siguiente ya lista las opciones (readline pita y
+	espera a un tercero; docs/Mejoras.md)."""
+	d = os.path.join(home, "st")
+	os.mkdir(d)
+	for name in ("xa1.c", "xa2.c"):
+		open(os.path.join(d, name), "w").close()
+	prompt, lines, line = completion_line(home, [f"cd {d}"], "ls x\t\t")
+	listing = [entry for row in lines for entry in re.split(r"\s{2,}", row) if entry]
+	if line == prompt + "ls xa" and "xa1.c" in listing and "xa2.c" in listing:
+		return True, ""
+	return False, f"pantalla: {[row for row in lines if row]}"
+
+
 def test_completar_programable(home):
 	"""complete como bash: -F con COMPREPLY, -W, -o nospace y filenames, -D, -E y compopt dentro de
 	la función. Una orden sin especificación se completa como siempre."""

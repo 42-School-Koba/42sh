@@ -438,6 +438,12 @@ $ 42sh -c 'v="a b"; set -x; for x in $v; do :; done'
 
 **42sh:** se restringe al invocarlo como `r42sh`, su nombre con una `r` delante, como `rbash`; también como shell de login (`-r42sh`).
 
+## El segundo Tab tras completar una parte
+
+**bash:** si un Tab completa solo una parte (`ls x` → `ls xa`, con `xa1.c` y `xa2.c`), el siguiente vuelve a completar, no cambia nada y pita; hay que pulsar un tercero para ver la lista.
+
+**42sh:** el segundo Tab ya lista las opciones.
+
 ## Ausencias
 
 Lo que bash tiene y 42sh no, a propósito.
