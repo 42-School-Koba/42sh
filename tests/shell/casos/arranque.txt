@@ -86,3 +86,12 @@ $0 --norc -ic "$(cat s)" </dev/null 2>&1 | grep -v "job control\|process group" 
 $0 --norc -i s </dev/null 2>&1 | grep -v "job control\|process group" | sed 's/^[a-z0-9]*: //'; echo "rc=${PIPESTATUS[0]}"
 rm s
 
+@ salida: shell de login: /etc/profile y el primero de ~/.42sh_profile (o .bash_profile), ~/.42sh_login y ~/.profile, sin el fichero de arranque; al salir con exit o logout, ~/.42sh_logout
+for p in bash 42sh; do echo 'echo profile' > .${p}_profile; echo 'echo login' > .${p}_login; echo 'echo rc' > .${p}rc; echo 'echo logout $?' > .${p}_logout; done; echo 'echo dotprofile' > .profile
+export HOME=$PWD
+$0 -l -c 'echo cmd'; $0 -l -c 'false; exit 3'; echo rc=$?; $0 -l -c 'false'; $0 --noprofile -l -c 'echo noprofile'; $0 --posix -l -c 'echo posix'
+$0 --login -c 'logout 4'; echo rc=$?; $0 -l -c '(exit 2); echo $?'
+rm .bash_profile .42sh_profile; $0 -l -c 'echo sin profile'; rm .bash_login .42sh_login; $0 -l -c 'echo solo profile'
+(exec -a -nombre $0 -c 'echo argv0')
+rm .bash* .42sh* .profile
+

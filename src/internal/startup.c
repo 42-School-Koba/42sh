@@ -330,11 +330,68 @@
 
 #pragma region "Startup File"
 
+	#pragma region "Login"
+
+		// Un fichero de arranque, con ~/ al principio en el HOME, como maybe_execute_file de bash.
+		// Devuelve 1 si no existe; si no se puede leer, avisa
+		static int startup_file(const char *name) {
+			char *path = NULL;
+			if (!strncmp(name, "~/", 2)) {
+				char *home = get_home();
+				if (home) path = ft_strjoin(home, name + 1, J_FREE_VAL_1);
+			}
+			else path = ft_strdup(name);
+			if (!path) return (1);
+
+			t_cleanup cleanup;
+			cleanup_push(&cleanup, free, path);
+			int missing = 0;
+			if (run_sourced(path) == -1) {
+				missing = (errno == ENOENT);
+				if (!missing) error_print("%s: %s", path, strerror(errno));
+			}
+			cleanup_pop(&cleanup);
+			free(path);
+			return (missing);
+		}
+
+		// Un shell de login (-l, --login o un - delante del nombre), como bash, sea interactivo o
+		// no: /etc/profile y el primero de ~/.42sh_profile, ~/.42sh_login y ~/.profile. No con
+		// --noprofile, en modo POSIX ni con el usuario real y el efectivo distintos
+		void startup_profile(void) {
+			if (!shell.login_shell || shell.startup.noprofile || shell.options.posix || shell.running_setuid) return;
+
+			startup_file("/etc/profile");
+			if (shell.exit) return;
+			if (startup_file("~/.42sh_profile") && !shell.exit && startup_file("~/.42sh_login") && !shell.exit) startup_file("~/.profile");
+		}
+
+		// Al salir un shell de login con exit, logout o el fin de la entrada en modo interactivo,
+		// ~/.42sh_logout, una sola vez y no en un subshell, como bash_logout. $? es el de antes
+		// de exit
+		void startup_logout(int previous) {
+			static int done;
+
+			if (!shell.login_shell || shell.is_child || done) return;
+			done = 1;
+
+			int code = shell.exit_code;
+			shell.exit = 0;
+			shell.exit_code = previous;
+			startup_file("~/.42sh_logout");
+			if (!shell.exit) shell.exit_code = code;
+			shell.exit = 1;
+		}
+
+	#pragma endregion
+
 	// Como ~/.bashrc en bash: en modo interactivo se lee ~/.42shrc, o el de --rcfile, salvo con
 	// --norc. Si no existe no se avisa, como en bash. Tampoco si al arrancar el usuario o el
 	// grupo real y el efectivo no coincidían
 	void startup_rcfile(void) {
 		if (!shell.interactive || shell.startup.norc || shell.running_setuid) return;
+		// Un shell de login no lo lee, como bash
+		if (shell.login_shell && !shell.options.posix) return;
 
 		char *path = NULL;
 		if (shell.startup.rcfile)	path = ft_strdup(shell.startup.rcfile);

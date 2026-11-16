@@ -67,42 +67,12 @@
 
 		if (shell.interactive && !shell.is_child)	print(STDERR_FILENO, "logout\n", P_RESET_PRINT);
 
+		int previous = shell.exit_code;
 		int exit_code = exit_request(result->argc, result->argv);
+		if (shell.exit) startup_logout(previous);
+		exit_code = shell.exit_code;
 		free_options(result);
 		return (exit_code);
 	}
-
-#pragma endregion
-
-#pragma region "Info"
-
-	// int login_shell = 0;
-	// int interactive_shell = 0; // 
-
-	// // Detectar si es login shell (llamado como "-42sh" o si pasaron -l o --login)
-	// if (argv[0][0] == '-' || has_flag("--login") || has_flag("-l")) login_shell = 1;
-
-	// if (login_shell) {
-	//     source_file("/etc/profile");	// 1º (configuración global del sistema)
-	// 	// El primero disponible de los siguientes
-	// 	source_file("~/.42sh_profile");	// 2º (preferido por 42sh)
-	// 	source_file("~/.42sh_login");	// 2º (archivo alternativo)
-	// 	source_file("~/.profile");		// 2º (POSIX, compatible con todos los shells)
-	// } else if (interactive_shell) {
-	// 	source_file("~/.bashrc");		// 1º (configuración interactiva)
-	// }
-
-	// // Builtin logout:
-	// int bt_logout() {
-	//     if (!login_shell) {
-	//         fprintf(stderr, "logout: not login shell: use 'exit'\n");
-	//         return (1);
-	//     }
-
-	//     source_file("~/.42sh_logout");	// Ejecutar si existe
-
-	// 	// Cleanup
-	//     exit(0);
-	// }
 
 #pragma endregion

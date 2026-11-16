@@ -656,6 +656,7 @@
 			}
 
 			dprintf(2, "%s\n", word);
+			startup_logout(shell.exit_code);
 			return (1);
 		}
 

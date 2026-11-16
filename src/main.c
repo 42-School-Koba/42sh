@@ -38,6 +38,7 @@
 		startup_parse(argc, argv);
 		signals_set();
 		if (shell.interactive) job_control_initialize();
+		startup_profile();
 		startup_rcfile();
 		// Las restricciones empiezan después del fichero de arranque, como en bash
 		if (shell.options.restricted_shell) shell_restrict();

@@ -111,7 +111,10 @@
 		// Con trabajos detenidos, el primer exit solo avisa, como bash
 		if (jobs_block_exit()) return (free_options(result), 1);
 
+		int previous = shell.exit_code;
 		int exit_code = exit_request(result->argc, result->argv);
+		if (shell.exit) startup_logout(previous);
+		exit_code = shell.exit_code;
 		free_options(result);
 		return (exit_code);
 	}
