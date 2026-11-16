@@ -169,6 +169,9 @@
 					if (value) function_args_init();
 				}
 
+				// set +p pasa al usuario y al grupo reales, como disable_priv_mode
+				if (!value && !strcmp(options[i].name, "privileged")) shell_drop_privileges(0);
+
 				*options[i].value = value;
 				return (0);
 			}
@@ -180,6 +183,7 @@
 	int option_set_char(char c, int value) {
 		for (int i = 0; options[i].name; ++i) {
 			if (options[i].short_opt == c) {
+				if (!value && c == 'p') shell_drop_privileges(0);
 				*options[i].value = value;
 				return (0);
 			}

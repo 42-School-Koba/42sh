@@ -108,6 +108,8 @@
 	int		variable_unset(t_env *env, const char *key, int reference);
 	void	variable_make_unset(t_var *var);
 	void	variable_clear_table(t_var **table);
+	void	variable_invalid_add(const char *entry);
+	void	variable_invalid_clear(void);
 	void	variable_clear(t_env *env);
 	//	---------- EXPORT ----------
 	char	**variable_to_array(t_env *env);
@@ -117,6 +119,7 @@
 	int		variable_initialize(t_env *env, const char **envp);
 	//	--------- DYNAMIC ----------
 	void	dynamic_initialize(t_env *env);
+	void	dynamic_import_options(int privileged);
 	void	dynamic_refresh(t_var *var);
 	void	dynamic_assigned(t_var *var);
 	int		dynamic_assign(t_var *var, const char *value, int append, char **stored);

@@ -274,22 +274,30 @@
 		}
 
 		// Al arrancar: BASH_FUNC_nombre%%=() { ... } en el entorno
-		void functions_import(const char **envp) {
-			const size_t prefix_len = strlen(EXPORT_PREFIX);
+		// En modo privilegiado no se importa ninguna, como en bash. Las que no se importan, y las
+		// que no son una función, pasan tal cual al entorno de los hijos
+		void functions_import(const char **envp, int privileged) {
+			const size_t	prefix_len = strlen(EXPORT_PREFIX);
+			const char		*name_chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_";
 
 			for (int i = 0; envp && envp[i]; ++i) {
 				if (strncmp(envp[i], EXPORT_PREFIX, prefix_len)) continue;
 
-				const char *name = envp[i] + prefix_len;
-				const char *end = strstr(name, EXPORT_SUFFIX "=");
-				if (!end || end == name) continue;
+				// Con un nombre de variable válido delante del =, es una variable más
+				const char *equals = strchr(envp[i], '=');
+				if (!equals || strspn(envp[i], name_chars) >= (size_t)(equals - envp[i])) continue;
 
-				const char *value = end + strlen(EXPORT_SUFFIX "=");
-				if (strncmp(value, "() {", 4)) continue;
+				const char	*name = envp[i] + prefix_len;
+				size_t		suffix_len = strlen(EXPORT_SUFFIX);
+				int			function = (equals - name > (long)suffix_len && !strncmp(equals - suffix_len, EXPORT_SUFFIX, suffix_len));
+				if (!function || privileged || strncmp(equals + 1, "() {", 4)) {
+					variable_invalid_add(envp[i]);
+					continue;
+				}
 
-				char *function_name = ft_strndup(name, end - name);
+				char *function_name = ft_strndup(name, equals - suffix_len - name);
 				if (!function_name) continue;
-				if (!strchr(function_name, '/') && !strchr(function_name, '=')) function_import(function_name, value);
+				if (!strchr(function_name, '/')) function_import(function_name, equals + 1);
 				free(function_name);
 			}
 		}

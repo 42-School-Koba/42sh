@@ -38,6 +38,12 @@
 //	DIRSTACK		array con el directorio actual y la pila de pushd; asignar un elemento que ya
 //					está en la pila lo cambia, como en bash
 
+#pragma region "Inherited"
+
+	static char	*g_inherited[2];		// SHELLOPTS y BASHOPTS del entorno, hasta aplicarlas
+
+#pragma endregion
+
 #pragma region "Variables"
 
 	#define DYNAMIC_SIZE	64
@@ -285,13 +291,26 @@
 		}
 		shell.error = 0;
 
-		// SHELLOPTS y BASHOPTS del entorno activan sus opciones, como en bash, y siguen exportadas
+		// SHELLOPTS y BASHOPTS del entorno activan sus opciones después de las de la línea de
+		// órdenes (dynamic_import_options), como en bash, y siguen exportadas
 		const char *names[2] = {"SHELLOPTS", "BASHOPTS"};
-		const int types[2] = {O_SET, O_SHOPT};
 		for (int i = 0; i < 2; ++i) {
 			const char *inherited = variable_scalar_get(env, names[i]);
-			if (inherited) options_from_names(types[i], inherited);
+			free(g_inherited[i]);
+			g_inherited[i] = (inherited) ? ft_strdup(inherited) : NULL;
 			dynamic_add(env, names[i], VAR_READONLY);
+		}
+		shell.error = 0;
+	}
+
+	// Las opciones de SHELLOPTS y BASHOPTS del entorno, salvo en modo privilegiado
+	void dynamic_import_options(int privileged) {
+		const int types[2] = {O_SET, O_SHOPT};
+
+		for (int i = 0; i < 2; ++i) {
+			if (g_inherited[i] && !privileged) options_from_names(types[i], g_inherited[i]);
+			free(g_inherited[i]);
+			g_inherited[i] = NULL;
 		}
 	}
 

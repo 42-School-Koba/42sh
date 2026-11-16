@@ -81,6 +81,8 @@
 			int				pid;					// Process ID of the current shell instance
 			int				parent_pid;				// Parent process ID (PPID)
 			int				uid, euid;				// Real user ID and effective user ID
+			char			*globignore;			// GLOBIGNORE de la última asignación, o NULL
+			int				running_setuid;			// al arrancar, el usuario o el grupo real y el efectivo no coincidían
 			int				login_shell;			// True if started as a login shell (argv[0] starts with '-' or invoked with '-l')
 			int				subshell_level;			// Current subshell nesting level
 			int				substitution;			// This process runs a command or process substitution (SUBSHELL_COMSUB in bash)
@@ -138,6 +140,8 @@
 
 	int	initialize(const char **argv, const char **envp);
 	int	startup_parse(int argc, const char **argv);
+	void	shell_import_environment(void);
+	void	shell_drop_privileges(int startup);
 	void	startup_rcfile(void);
 
 #pragma endregion

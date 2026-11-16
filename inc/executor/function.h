@@ -65,7 +65,7 @@
 
 	// Entorno: export -f
 	char		**functions_environment(char **envp);
-	void		functions_import(const char **envp);
+	void		functions_import(const char **envp, int privileged);
 
 	// Llamadas
 	int			function_call(t_function *function, int argc, char **argv);

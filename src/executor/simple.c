@@ -7,6 +7,7 @@
 	#include "executor/function.h"
 	#include "internal/cleanup.h"
 	#include "internal/shell.h"
+	#include "internal/localization.h"
 	#include "internal/trap.h"
 	#include "utils/utils.h"
 
@@ -312,15 +313,23 @@
 		if (function) return (run_in_shell(command, node, function, NULL, 0));
 		if (builtin || is_autocd(command->argv[0])) return (run_in_shell(command, node, NULL, builtin, special));
 
-		if (apply_assignments(command, node->simple.assigns, 0, &exit_code)) {
+		// Las de un comando externo solo son para su entorno: el locale del shell no avisa
+		locale_quiet(1);
+		int failed = apply_assignments(command, node->simple.assigns, 0, &exit_code);
+		locale_quiet(0);
+		if (failed) {
+			locale_quiet(1);
 			restore_temporary(&command->saved);
+			locale_quiet(0);
 			return (exit_code);
 		}
 
 		command->text = node_text(node);
 		xtrace_words(command->argc, command->argv);
 		exit_code = run_external(command, command->argv, node->redirs, SEARCH_DEFAULT);
+		locale_quiet(1);
 		restore_temporary(&command->saved);
+		locale_quiet(0);
 		return (exit_code);
 	}
 

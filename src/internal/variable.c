@@ -10,6 +10,7 @@
 	#include "expansion/expansion.h"
 	#include "utils/utils.h"
 
+	#include <ctype.h>
 	#include <limits.h>
 	#include <stdio.h>
 	#include <sys/stat.h>
@@ -22,6 +23,8 @@
 #pragma region "Common"
 
 	#pragma region "Specials"
+
+		static int g_importing;		// leyendo el entorno del arranque
 
 		char *specials_get(t_env *env, const char *key) {
 			if (!env || !key) return (NULL);
@@ -46,8 +49,13 @@
 			// PATH
 			if (!strcmp(key, "PATH"))				hash_clear();
 
-			// GLOBIGNORE con algo activa dotglob, como en bash
-			if (!strcmp(key, "GLOBIGNORE") && value && *value)	shell.options.dotglob = 1;
+			// GLOBIGNORE, como sv_globignore de bash: la del entorno no cuenta hasta que se asigna,
+			// y en modo privilegiado no cuenta nunca. Con algo activa dotglob
+			if (!strcmp(key, "GLOBIGNORE") && !g_importing && !shell.options.privileged) {
+				free(shell.globignore);
+				shell.globignore = ft_strdup((value) ? value : "");
+				if (value && *value) shell.options.dotglob = 1;
+			}
 
 			// Asignar OPTIND reinicia getopts, y OPTERR decide si avisa
 			if (!strcmp(key, "OPTIND"))				getopts_reset(value);
@@ -57,8 +65,10 @@
 			// El aviso de correo rehace la lista de buzones o pone el reloj en marcha
 			if (!strcmp(key, "MAIL") || !strcmp(key, "MAILPATH") || !strcmp(key, "MAILCHECK")) mail_variable_changed(key);
 
-			// LC_*, LANG, TEXTDOMAIN y TEXTDOMAINDIR cambian el locale o la traducción de $"..."
-			if (locale_variable(key))				locale_variable_changed(key);
+			// LC_*, LANG, TEXTDOMAIN y TEXTDOMAINDIR cambian el locale o la traducción de $"...".
+			// Las del entorno ya cuentan desde el setlocale del arranque: solo LC_ALL lo vuelve
+			// a poner, con su aviso, como bash
+			if (locale_variable(key) && (!g_importing || !strcmp(key, "LC_ALL") || !strncmp(key, "TEXTDOMAIN", 10))) locale_variable_changed(key);
 		}
 
 		void specials_unset(t_env *env, const char *key) {
@@ -76,15 +86,21 @@
 			// PATH
 			if (!strcmp(key, "PATH"))				hash_clear();
 
-			// Sin GLOBIGNORE, dotglob se desactiva, como en bash
-			if (!strcmp(key, "GLOBIGNORE"))			shell.options.dotglob = 0;
+			// Sin GLOBIGNORE, dotglob se desactiva, como en bash, salvo en modo privilegiado
+			if (!strcmp(key, "GLOBIGNORE") && !shell.options.privileged) {
+				free(shell.globignore);
+				shell.globignore = NULL;
+				shell.options.dotglob = 0;
+			}
 
 			if (!strcmp(key, "OPTIND"))				getopts_reset(NULL);
 			if (!strcmp(key, "OPTERR"))				getopts_opterr(NULL);
 			if (!strcmp(key, "MAIL") || !strcmp(key, "MAILPATH") || !strcmp(key, "MAILCHECK")) mail_variable_changed(key);
 
-			// LC_*, LANG, TEXTDOMAIN y TEXTDOMAINDIR cambian el locale o la traducción de $"..."
-			if (locale_variable(key))				locale_variable_changed(key);
+			// LC_*, LANG, TEXTDOMAIN y TEXTDOMAINDIR cambian el locale o la traducción de $"...".
+			// Las del entorno ya cuentan desde el setlocale del arranque: solo LC_ALL lo vuelve
+			// a poner, con su aviso, como bash
+			if (locale_variable(key) && (!g_importing || !strcmp(key, "LC_ALL") || !strncmp(key, "TEXTDOMAIN", 10))) locale_variable_changed(key);
 		}
 
 		static unsigned int hash_index(const char *key);
@@ -1457,6 +1473,8 @@
 
 	#pragma region "Array"
 
+		static char **invalid_environment(char **envp);
+
 		char **variable_to_array(t_env *env) {
 			if (!env) return (NULL);
 
@@ -1540,11 +1558,58 @@
 			}
 			array[index] = NULL;
 
-			// Y las funciones de export -f
+			// Y las funciones de export -f, y lo que llegó en el entorno con un nombre que no vale
 			array = functions_environment(array);
 			if (!array) return (shell.error = E_NO_MEMORY, NULL);
+			return (invalid_environment(array));
+		}
 
-			return (array);
+	#pragma endregion
+
+	#pragma region "Invalid Environment"
+
+		// Lo que llega en el entorno con un nombre que no es de variable, como el invalid_env de
+		// bash: no se ve ni se cambia, y pasa tal cual al entorno de los hijos
+		static char		**g_invalid;
+		static size_t	g_invalid_count;
+
+		static int valid_name(const char *name) {
+			if (!name || !(isalpha((unsigned char)*name) || *name == '_')) return (0);
+			for (++name; *name; ++name)
+				if (!(isalnum((unsigned char)*name) || *name == '_')) return (0);
+			return (1);
+		}
+
+		void variable_invalid_add(const char *entry) {
+			char **grown = realloc(g_invalid, (g_invalid_count + 2) * sizeof(char *));
+			g_invalid = grown;
+			g_invalid[g_invalid_count++] = ft_strdup(entry);
+			g_invalid[g_invalid_count] = NULL;
+		}
+
+		void variable_invalid_clear(void) {
+			array_free(g_invalid);
+			g_invalid = NULL;
+			g_invalid_count = 0;
+		}
+
+		// Se añaden al final, salvo si ya hay una entrada con el mismo nombre (una función de
+		// export -f que se llama igual que una que no se importó)
+		static char **invalid_environment(char **envp) {
+			size_t count = 0;
+			while (envp[count]) count++;
+
+			for (size_t i = 0; i < g_invalid_count; ++i) {
+				size_t	len = strcspn(g_invalid[i], "=") + 1;
+				int		repeated = 0;
+				for (size_t j = 0; j < count && !repeated; ++j) repeated = !strncmp(envp[j], g_invalid[i], len);
+				if (repeated) continue;
+
+				envp = realloc(envp, (count + 2) * sizeof(char *));
+				envp[count++] = ft_strdup(g_invalid[i]);
+				envp[count] = NULL;
+			}
+			return (envp);
 		}
 
 	#pragma endregion
@@ -1981,16 +2046,25 @@
 
 	#pragma region "From Array"
 
+		// Cada nombre=valor del entorno es una variable exportada, con el valor tal cual. Las de
+		// un nombre que no vale (a-b=1) no son variables, pero pasan a los hijos, como en bash;
+		// las funciones (BASH_FUNC_) las mira functions_import
 		void variable_from_array(t_env *env, const char **array) {
 			if (!env || !array) return;
 
+			g_importing = 1;
 			for (size_t i = 0; array[i]; i++) {
-				char *key = NULL, *value = NULL;
-				get_key_value(array[i], &key, &value, '=');
-				if (!key) continue;
-				variable_scalar_set(env, key, value, 0, VAR_EXPORTED, 0);
-				free(key); free(value);
+				const char *equals = strchr(array[i], '=');
+				if (!equals) continue;
+
+				char *key = ft_strndup(array[i], equals - array[i]);
+				if (!valid_name(key)) {
+					if (strncmp(key, "BASH_FUNC_", 10)) variable_invalid_add(array[i]);
+				}
+				else variable_scalar_set(env, key, equals + 1, 0, VAR_EXPORTED, 0);
+				free(key);
 			}
+			g_importing = 0;
 		}
 
 	#pragma endregion

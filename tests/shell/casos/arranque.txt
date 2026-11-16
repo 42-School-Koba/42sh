@@ -53,3 +53,25 @@ echo w >> otro; touch -m -d @$((T+1200)) otro; touch -a -d @2000 otro
 MAILCHECK=-1; echo c > md/new/3; touch -m -d @$((T+1300)) md/new/3 md/new
 FIN
 $0 --norc -i < ordenes 2>/dev/null | sed "s|$PWD|DIR|g"
+
+@ salida: entorno: nombres que no son de variable y funciones que no se importan pasan a los hijos, y los valores van tal cual
+env 'a-b=1' '1x=2' 'BASH_FUNC_g%%=xx' 'BASH_FUNC_x=y' "NL=x
+" $0 -c 'env | grep -E "^(a-b|1x|BASH_FUNC|NL)" | sort; printf "%q\n" "$NL"; declare -p BASH_FUNC_x'
+
+@ salida: -p no importa funciones ni SHELLOPTS y BASHOPTS, que pasan igual a los hijos; CDPATH y GLOBIGNORE sí llegan
+cat > s <<'FIN'
+f; echo "$SHELLOPTS"; shopt dotglob; set -o | grep -E "noglob|privileged"; declare -p CDPATH GLOBIGNORE; echo $-
+env | grep -E "^BASH_FUNC" | sort
+FIN
+for o in -p +p "-o privileged" "+o noglob" "-O extglob" "+O dotglob"; do echo "== $o"; env 'BASH_FUNC_f%%=() { echo func; }' SHELLOPTS=noglob BASHOPTS=dotglob CDPATH=/tmp GLOBIGNORE='*.x' $0 $o s 2>&1 | sed 's/^[^:]*: line 1: //'; done
+rm s
+
+@ salida: set +p y set -p
+$0 -p -c 'echo $-; set +p; echo $-; set -p; echo $-; shopt -o privileged'; $0 -c 'set -o privileged; echo $-'
+
+@ salida: GLOBIGNORE del entorno no cuenta hasta asignarla, y con -p no cuenta nunca
+touch a.x b .h
+env GLOBIGNORE='*.x' $0 -c 'echo *; shopt dotglob; GLOBIGNORE=*.x; echo *; shopt dotglob; GLOBIGNORE=:; unset GLOBIGNORE; shopt dotglob; GLOBIGNORE=:; shopt dotglob'
+env GLOBIGNORE='*.x' $0 -p -c 'echo *; GLOBIGNORE=*.x; echo *; shopt dotglob; unset GLOBIGNORE; shopt dotglob'
+f() { local GLOBIGNORE=b; echo *; }; f; echo *
+

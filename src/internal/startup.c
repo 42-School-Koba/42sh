@@ -305,6 +305,7 @@
 		choose_mode();
 		apply_pending(&arguments);
 		free(arguments.pending);
+		shell_import_environment();
 
 		// Sin edición, el editor usa el modo tonto. Como en bash, fuera del modo interactivo
 		// no hay edición aunque se pida con -o
@@ -320,9 +321,10 @@
 #pragma region "Startup File"
 
 	// Como ~/.bashrc en bash: en modo interactivo se lee ~/.42shrc, o el de --rcfile, salvo con
-	// --norc. Si no existe no se avisa, como en bash
+	// --norc. Si no existe no se avisa, como en bash. Tampoco si al arrancar el usuario o el
+	// grupo real y el efectivo no coincidían
 	void startup_rcfile(void) {
-		if (shell.mode != MD_INTERACTIVE || shell.startup.norc) return;
+		if (shell.mode != MD_INTERACTIVE || shell.startup.norc || shell.running_setuid) return;
 
 		char *path = NULL;
 		if (shell.startup.rcfile)	path = ft_strdup(shell.startup.rcfile);

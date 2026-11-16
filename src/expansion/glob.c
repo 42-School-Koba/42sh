@@ -261,9 +261,9 @@
 #pragma region "Ignore"
 
 	// GLOBIGNORE: patrones separados por : que quitan resultados. Si tiene algo, . y .. tampoco
-	// salen nunca, como en bash
+	// salen nunca, como en bash. Es el valor de la última asignación (shell.globignore)
 	static int glob_ignored(const char *path) {
-		const char *ignore = variable_scalar_get(shell.env, "GLOBIGNORE");
+		const char *ignore = shell.globignore;
 		if (!ignore || !*ignore) return (0);
 
 		size_t end = strlen(path);
@@ -311,7 +311,7 @@
 	// Las rutas que coinciden con el patrón, ordenadas, o NULL si no hay ninguna
 	char **glob_paths(const char *pattern, int *count) {
 		t_glob		glob = {0};
-		const char	*ignore = variable_scalar_get(shell.env, "GLOBIGNORE");
+		const char	*ignore = shell.globignore;
 
 		*count = 0;
 		glob.hidden = (shell.options.dotglob || (ignore && *ignore));

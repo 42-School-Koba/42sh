@@ -1,3 +1,5 @@
+#define _GNU_SOURCE
+
 #pragma region "Includes"
 
 	#include "terminal/terminal.h"
@@ -7,12 +9,14 @@
 	#include "executor/function.h"
 	#include "utils/utils.h"
 
+	#include <unistd.h>
 
 #pragma endregion
 
 #pragma region "Variables"
 
-	t_shell	shell;
+	t_shell				shell;
+	static const char	**g_envp;		// el entorno del arranque, hasta importar las funciones
 
 #pragma endregion
 
@@ -40,6 +44,7 @@
 		shell.parent_pid = getppid();
 		shell.uid = getuid();
 		shell.euid = geteuid();
+		shell.running_setuid = (getuid() != geteuid() || getgid() != getegid());
 		shell.started = seconds_since(0);
 		srand(shell.started);
 
@@ -47,12 +52,55 @@
 		options_initialize();
 		shell.options.login_shell = shell.login_shell;
 		variable_initialize(shell.env, envp);
-		functions_import(envp);
+		g_envp = envp;
 		shell.mode = MD_NO_INTERACTIVE;
 		shell.subshell_level = 0;
 		shell.dirs.cwd = get_cwd("shell-init");
 
 		return (0);
+	}
+
+#pragma endregion
+
+#pragma region "Privileged"
+
+	// Como disable_priv_mode de bash: el usuario y el grupo efectivos pasan a ser los reales.
+	// Al arrancar, EUID ya existe y se corrige; después, como en bash, se queda como estaba
+	void shell_drop_privileges(int startup) {
+		uid_t uid = getuid();
+		gid_t gid = getgid();
+
+		if (setresuid(uid, uid, uid) < 0) error_print_system("cannot set uid to %d: effective uid %d", (int)uid, (int)geteuid());
+		if (setresgid(gid, gid, gid) < 0) error_print_system("cannot set gid to %d: effective gid %d", (int)gid, (int)getegid());
+		shell.euid = geteuid();
+		if (!startup) return;
+
+		t_var *euid = variable_get(shell.env, "EUID", 0);
+		char *value = ft_itoa(shell.euid);
+		if (euid && value) {
+			free(euid->data.scalar);
+			euid->data.scalar = value;
+		}
+		else free(value);
+		shell.error = 0;
+	}
+
+	// Lo que se importa del entorno después de las opciones de la línea de órdenes, como bash:
+	// las opciones de SHELLOPTS y BASHOPTS y las funciones, salvo en modo privilegiado (-p) o si
+	// el usuario o el grupo real y el efectivo no coinciden. En ese caso tampoco valen CDPATH ni
+	// GLOBIGNORE del entorno, y sin -p se pasa al usuario y al grupo reales
+	void shell_import_environment(void) {
+		int privileged = (shell.options.privileged || shell.running_setuid);
+
+		dynamic_import_options(privileged);
+		functions_import(g_envp, privileged);
+		g_envp = NULL;
+		if (!shell.running_setuid) return;
+
+		variable_unset(shell.env, "CDPATH", 0);
+		variable_unset(shell.env, "GLOBIGNORE", 0);
+		shell.error = 0;
+		if (!shell.options.privileged) shell_drop_privileges(1);
 	}
 
 #pragma endregion

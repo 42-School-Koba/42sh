@@ -192,12 +192,14 @@
 		builtin_clear();
 		hash_clear();
 		mail_clear();
+		variable_invalid_clear();
 		tmp_clear();
 		prompt_clear(BOTH);
 		readinput_free();
 		parser_free_all();
 		free(shell.dirs.cwd);
 		free(shell.bash_command);
+		free(shell.globignore);
 		dirs_clear();
 
 		while (shell.env) {

@@ -53,3 +53,7 @@ LC_ALL=xx_YY true; LC_ALL=xx_YY; unset LC_ALL; LC_ALL=zz true
 x=é; LC_ALL=C.UTF-8; echo ${#x}; LC_ALL=C; echo ${#x}; [[ é == ? ]] && echo uno || echo dos
 unset LC_ALL; LANG=C.UTF-8; echo ${#x}; [[ é == ? ]] && echo uno || echo dos; LC_CTYPE=C; echo ${#x}
 LC_CTYPE=C.UTF-8 eval 'echo ${#x}'; echo ${#x}
+
+@ salida: del entorno, solo un LC_ALL que no existe avisa, sin número de línea
+LC_ALL=xx_YY $0 -c 'echo uno'; LANG=xx_YY $0 -c 'echo dos'; LC_CTYPE=xx_YY LC_MESSAGES=xx_YY $0 -c 'echo tres'
+
