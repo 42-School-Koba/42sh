@@ -468,6 +468,12 @@ $ 42sh -c 'v="a b"; set -x; for x in $v; do :; done'
 
 **42sh:** con `-i` y `-c` o un script, el shell es interactivo en todo lo demás (fichero de arranque, alias, `PS1`, señales, control de trabajos, mensajes), pero el historial solo lo usa el modo interactivo que lee órdenes: no se guardan las líneas del script ni se expande `!`, y `history` y `histexpand` siguen desactivadas.
 
+## Fin de la entrada dentro de unas comillas
+
+**bash:** si un script o `-c` acaba dentro de unas comillas (`"`, `'`, `` ` `` o `${`), avisa (`unexpected EOF while looking for matching`) pero no pone el código de un error de sintaxis: sale con el de la última orden, y solo si era 0 con 2. Tras `false` sale con 1 y tras una orden que no existe con 127, como si no hubiera error. Con `$(` o `{` sin cerrar, en cambio, sale con 2.
+
+**42sh:** sale con 2, como con cualquier otro error de sintaxis.
+
 ## Ausencias
 
 Lo que bash tiene y 42sh no, a propósito.

@@ -405,3 +405,13 @@ rc: 0
 42sh: line 1: PATH: readonly variable
 --- ficheros
 
+@ mejora script: un script que acaba dentro de unas comillas sale con 2, el código de un error de sintaxis
+false
+echo "sin cerrar
+@@
+rc: 2
+--- stdout
+--- stderr
+caso.sh: line 2: unexpected EOF while looking for matching `"'
+--- ficheros
+
