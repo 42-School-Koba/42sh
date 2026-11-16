@@ -120,3 +120,17 @@ declare -A GROUPS; echo "A=$?"; export GROUPS=1; echo "x=$?"; declare -p GROUPS 
 (n=${#GROUPS[@]}; unset 'GROUPS[0]'; echo $(( n - ${#GROUPS[@]} )); unset 'GROUPS[@]'; echo "${#GROUPS[@]}"; declare -p GROUPS)
 (readonly GROUPS; GROUPS=1; echo "r=$?"; unset GROUPS; echo "u=$?")
 unset GROUPS; echo "u=$?"; GROUPS=(1 2); echo "${GROUPS[@]}"; declare -p GROUPS
+
+@ salida: BASH_ARGV0 es $0: asignarla cambia $0 (también desde una función o con read) y el nombre de los mensajes de error; local, una asignación temporal o un elemento no lo cambian, y tras unset es normal
+$0 -c 'set | grep -c ^BASH_ARGV0; echo "$BASH_ARGV0"; set | grep ^BASH_ARGV0; BASH_ARGV0=nuevo; echo "$0 $BASH_ARGV0"' x
+$0 -c 'f(){ BASH_ARGV0=g; }; f; echo $0; read BASH_ARGV0 <<< r; echo $0; BASH_ARGV0=q true; BASH_ARGV0=q eval "echo \$0"' x
+$0 -c 'f(){ local BASH_ARGV0=l; echo "$0 $BASH_ARGV0"; }; f; BASH_ARGV0[1]=e; echo "$0 ${BASH_ARGV0[@]}"' x
+$0 -c 'BASH_ARGV0+=a; echo $0; echo $BASH_ARGV0 >/dev/null; BASH_ARGV0+=b; echo $0' x
+$0 -c 'declare -iu BASH_ARGV0; BASH_ARGV0=1+a; echo "$0 $BASH_ARGV0"; BASH_ARGV0=$(printf "%0300d" 0); echo ${#0}' x
+$0 -c 'cd /no; BASH_ARGV0=mio; cd /no; f(){ cd /no; }; f; (exit) | noexiste; echo "$(echo $0)"' x 2>&1
+$0 -c 'unset BASH_ARGV0; BASH_ARGV0=w; echo "$0 $BASH_ARGV0"; readonly r; BASH_ARGV0=k; r=1' x 2>&1
+printf 'BASH_ARGV0=m\ncat <<F\n' | $0 2>&1 | sed 's/: [^ ]*sh: line/: SH: line/'
+printf 'BASH_ARGV0=m\necho (\n' | $0 2>&1 | sed 's/: [^ ]*sh: line/: SH: line/'
+
+@ salida: con -c y un nombre, los errores de sintaxis y los avisos del lexer llevan ese nombre, como $0
+$0 -c 'echo (' x 2>&1; $0 -c 'cat <<F' x 2>&1; $0 -c 'echo $(echo ( )' x 2>&1

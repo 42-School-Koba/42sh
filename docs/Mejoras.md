@@ -376,6 +376,17 @@ read: 0
 lista: 0
 ```
 
+## `BASH_ARGV0` en el entorno
+
+**bash:** asignar `BASH_ARGV0` cambia `$0`, pero el valor guardado de la variable solo se pone al día cuando se lee. Si está exportada, los comandos reciben el último valor leído, no el asignado: tras `export BASH_ARGV0; BASH_ARGV0=k`, `env` sigue mostrando el `$0` de antes.
+
+**42sh:** la asignación guarda también el valor, así que el entorno de los comandos lleva el mismo que `$0` y que `$BASH_ARGV0`.
+
+```
+$ 42sh -c 'export BASH_ARGV0; BASH_ARGV0=k; env | grep ^BASH_ARGV0' x
+BASH_ARGV0=k
+```
+
 ## `set -x` en `for` y `select`
 
 **bash:** la cabecera de un `for` o un `select` se escribe como está en el script, sin expandir: `+ for x in $v`. En los comandos simples, en cambio, `set -x` escribe las palabras ya expandidas, y en `select` la cabecera sale una sola vez, antes del menú.

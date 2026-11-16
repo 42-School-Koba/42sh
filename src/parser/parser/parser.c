@@ -140,16 +140,24 @@
 			snprintf(out, size, "%s: eval%s%d", name, at, line);
 		}
 
-		// Mismo formato que bash. Fuera del modo interactivo, la segunda línea repite la línea del error
+		// Stdin, como parser_error de bash: el nombre de los mensajes ($0) y, si ya no es el del
+		// shell (BASH_ARGV0=otro), también el de la entrada
+		static void stdin_prefix(char *out, size_t size, const char *at, int line) {
+			if (strcmp(shell.message_name, shell.name))	snprintf(out, size, "%s: %s%s%d", shell.message_name, shell.name, at, line);
+			else										snprintf(out, size, "%s%s%d", shell.name, at, line);
+		}
+
+		// Mismo formato que bash. Fuera del modo interactivo, la segunda línea repite la línea del
+		// error. Con -c, el nombre es el de los mensajes: el $0 dado a -c o el de BASH_ARGV0
 		static void print_error(const t_parser *parser, const char *message, int line, int show_line) {
 			char prefix[4096];
 
 			const char *at = line_separator(0);
 			switch (parser->source) {
 				case SOURCE_INTERACTIVE:	snprintf(prefix, sizeof(prefix), "%s", shell.name);								break;
-				case SOURCE_ARGUMENT:		snprintf(prefix, sizeof(prefix), "%s: -c%s%d", shell.name, at, line);				break;
+				case SOURCE_ARGUMENT:		snprintf(prefix, sizeof(prefix), "%s: -c%s%d", shell.message_name, at, line);		break;
 				case SOURCE_FILE:			snprintf(prefix, sizeof(prefix), "%s%s%d", parser->filename, at, line);			break;
-				case SOURCE_STDIN:			snprintf(prefix, sizeof(prefix), "%s%s%d", shell.name, at, line);					break;
+				case SOURCE_STDIN:			stdin_prefix(prefix, sizeof(prefix), at, line);									break;
 				case SOURCE_EVAL:			eval_prefix(prefix, sizeof(prefix), at, line);									break;
 				case SOURCE_SUBSTITUTION:
 					snprintf(prefix, sizeof(prefix), "%s: command substitution%s%d", substitution_base(parser->outer), at, line);
@@ -176,7 +184,7 @@
 			const char *at = line_separator(0);
 			if (!parser || parser->source == SOURCE_INTERACTIVE)	dprintf(2, "%s: warning: %s\n", shell.name, message);
 			else if (parser->source == SOURCE_FILE)				dprintf(2, "%s%s%d: warning: %s\n", parser->filename, at, line, message);
-			else												dprintf(2, "%s%s%d: warning: %s\n", shell.name, at, line, message);
+			else												dprintf(2, "%s%s%d: warning: %s\n", shell.message_name, at, line, message);
 		}
 
 	#pragma endregion

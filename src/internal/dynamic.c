@@ -33,6 +33,8 @@
 //	LINENO			la línea de la orden; asignarla no cambia nada, como en bash
 //	HISTCMD			el número de la orden en curso en el historial, 0 sin historial
 //	BASH_COMMAND	la orden que se ejecuta (shell.bash_command)
+//	BASH_ARGV0		$0; asignarla cambia $0 y el nombre de los mensajes de error, como en bash. Sin
+//					leerla antes, += suma al valor vacío, como en bash
 //	SHELLOPTS		las opciones de set activadas; de solo lectura. Si llega en el entorno, las activa
 //	BASHOPTS		lo mismo con las de shopt
 //	DIRSTACK		array con el directorio actual y la pila de pushd; asignar un elemento que ya
@@ -191,12 +193,15 @@
 			long number = 0;
 			if (shell.options.history) number = (long)history_histcmd() - (history_entry_last_if_added() != NULL);
 			snprintf(value, DYNAMIC_SIZE, "%ld", number);
-		} else if (!strcmp(key, "BASH_COMMAND")) {
-			// El texto cambia de largo: se cambia solo entre orden y orden, nunca a mitad de una
-			// expansión, así que liberar el anterior es seguro
-			const char *command = (shell.bash_command) ? shell.bash_command : "";
-			if (strcmp(value, command)) {
-				char *copy = ft_strdup(command);
+		} else if (!strcmp(key, "BASH_COMMAND") || !strcmp(key, "BASH_ARGV0")) {
+			// El texto cambia de largo: BASH_COMMAND se cambia solo entre orden y orden, nunca a
+			// mitad de una expansión, y $0 solo al asignar BASH_ARGV0, que ya cambia el valor
+			// guardado, así que liberar el anterior es seguro
+			const char *text = shell.bash_command;
+			if (!strcmp(key, "BASH_ARGV0")) text = shell.env->argv0;
+			if (!text) text = "";
+			if (strcmp(value, text)) {
+				char *copy = ft_strdup(text);
 				if (copy) {
 					free(var->data.scalar);
 					var->data.scalar = copy;
@@ -215,7 +220,7 @@
 
 	// Cambia el valor guardado por un bloque de tamaño fijo, con el mismo texto
 	static int fixed_block(t_var *var) {
-		if (!strcmp(var->key, "BASH_COMMAND")) return (0);
+		if (!strcmp(var->key, "BASH_COMMAND") || !strcmp(var->key, "BASH_ARGV0")) return (0);
 
 		size_t size = block_size(var->key);
 		char *block = calloc(size, 1);
@@ -249,11 +254,28 @@
 	// por su cuenta: un error se avisa pero no corta la orden, y RANDOM se queda como estaba y
 	// SECONDS vuelve a contar desde 0. Devuelve -1 si es una asignación normal, 0 si no hay que
 	// guardar nada y 1 si hay que guardar *stored, que hay que liberar
+	// BASH_ARGV0: el valor, tal cual (sin -i, -u...), pasa a ser $0 en todos los entornos, también
+	// fuera de la función que lo asigna, y el nombre de los mensajes de error de -c y stdin. En
+	// modo interactivo, también el del shell (los mensajes y \s del prompt), como shell_name en bash
+	static void argv0_assign(const t_var *var, const char *value, int append) {
+		char *text = NULL;
+
+		if (append)	text = ft_strjoin((var->data.scalar) ? var->data.scalar : "", (value) ? value : "", J_FREE_NONE);
+		else		text = ft_strdup((value) ? value : "");
+		if (!text) return;
+		for (t_env *env = shell.env; env; env = env->parent) env->argv0 = text;
+		shell.message_name = text;
+		if (shell.interactive) shell.name = text;
+		free(shell.argv0_assigned);
+		shell.argv0_assigned = text;
+	}
+
 	int dynamic_assign(t_var *var, const char *value, int append, char **stored) {
 		*stored = NULL;
 		if (!var || !(var->flags & VAR_DYNAMIC) || (var->flags & (VAR_ARRAY | VAR_ASSOCIATIVE))) return (-1);
 
 		const char *key = var->key;
+		if (!strcmp(key, "BASH_ARGV0")) argv0_assign(var, value, append);
 		if (!strcmp(key, "BASHPID") || !strcmp(key, "EPOCHSECONDS") || !strcmp(key, "EPOCHREALTIME")) return (0);
 		if (append || (strcmp(key, "RANDOM") && strcmp(key, "SECONDS"))) return (-1);
 
@@ -302,7 +324,10 @@
 #pragma region "Initialize"
 
 	static void dynamic_add(t_env *env, const char *key, int flags) {
-		if (variable_scalar_set(env, key, "0", 0, flags, 0)) return;
+		const char *initial = "0";
+
+		if (!strcmp(key, "BASH_ARGV0")) initial = "";
+		if (variable_scalar_set(env, key, initial, 0, flags, 0)) return;
 
 		t_var *var = variable_get(env, key, 0);
 		shell.error = 0;
@@ -322,6 +347,7 @@
 		dynamic_add(env, "BASHPID", VAR_INTEGER);
 		dynamic_add(env, "LINENO", VAR_NONE);
 		dynamic_add(env, "BASH_COMMAND", VAR_NONE);
+		dynamic_add(env, "BASH_ARGV0", VAR_NONE);
 		dynamic_add(env, "HISTCMD", VAR_INTEGER);
 
 		// DIRSTACK y GROUPS son arrays, vacíos hasta que se leen, como en bash (set los muestra así)

@@ -131,6 +131,7 @@
 			t_env			*env;					// Pointer to current execution environment
 			t_startup		startup;				// Arguments of the invocation
 			const char		*message_name;			// Name before ": line N" in -c and stdin: "42sh" or the $0 given to -c
+			char			*argv0_assigned;		// $0 asignado con BASH_ARGV0, o NULL
 		} t_shell;
 
 	#pragma endregion

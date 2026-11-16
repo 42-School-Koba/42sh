@@ -433,3 +433,12 @@ rc: 0
 --- stderr
 --- ficheros
 
+
+@ mejora: tras asignar BASH_ARGV0, el entorno de los comandos lleva el valor nuevo
+export BASH_ARGV0; BASH_ARGV0=k; env | grep ^BASH_ARGV0
+@@
+rc: 0
+--- stdout
+BASH_ARGV0=k
+--- stderr
+--- ficheros

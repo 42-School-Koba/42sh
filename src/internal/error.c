@@ -200,6 +200,7 @@
 		free(shell.dirs.cwd);
 		free(shell.bash_command);
 		free(shell.globignore);
+		free(shell.argv0_assigned);
 		dirs_clear();
 
 		while (shell.env) {
