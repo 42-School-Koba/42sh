@@ -24,9 +24,9 @@
 #
 # El ejecutor: cada entrada es un script que 42sh-afl ejecuta en un proceso nuevo, sin
 # execve, con 64 procesos como mucho y con kill y ulimit acotados (src/internal/sandbox.c).
-# AFL corre en espacios de nombres propios de usuario, PID y montajes (unshare), con tmpfs
+# AFL corre en espacios de nombres propios de usuario, PID, montajes y red (unshare), con tmpfs
 # sobre /tmp, /home, /mnt, /run, /var/tmp y /dev/shm: ni un kill -1 ni un > fichero llegan
-# fuera. El PATH está vacío. Un hijo que muere por una señal de fallo hace abortar al shell,
+# fuera, ni un /dev/tcp sale de la máquina. El PATH está vacío. Un hijo que muere por una señal de fallo hace abortar al shell,
 # y LeakSanitizer mira las fugas de cada proceso al salir. El estado de AFL queda en
 # tests/fuzz/afl, y una vuelta nueva sigue donde lo dejó la anterior.
 
@@ -136,7 +136,7 @@
 	# /tmp/afl: bin (el binario y el diccionario), in (el corpus), out (el estado de AFL) y
 	# work (el directorio de trabajo y HOME de las entradas)
 	sandbox() {
-		unshare --user --map-root-user --pid --mount --fork --mount-proc --kill-child=SIGKILL \
+		unshare --user --map-root-user --pid --mount --net --fork --mount-proc --kill-child=SIGKILL \
 			bash -c '
 				set -e
 				root="$1" corpus="${2#"$1"/}" state="${3#"$1"/}"

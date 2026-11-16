@@ -1,13 +1,12 @@
 
 <div align="center">
 
-![WIP](https://img.shields.io/badge/work%20in%20progress-yellow?style=for-the-badge)
 ![System & Kernel](https://img.shields.io/badge/System-brown?style=for-the-badge)
 ![Unix Shell](https://img.shields.io/badge/Unix-Shell-blue?style=for-the-badge)
-![POSIX Compliance](https://img.shields.io/badge/Compliance-POSIX-green?style=for-the-badge)
+![bash 5.2](https://img.shields.io/badge/Compatible-bash%205.2-green?style=for-the-badge)
 ![C Language](https://img.shields.io/badge/Language-C-red?style=for-the-badge)
 
-*Una implementación desde cero de un shell interactivo compatible con POSIX*
+*Una shell para Unix escrita en C desde cero, compatible con bash 5.2*
 
 </div>
 
@@ -19,157 +18,68 @@
 
 [README in English](README.md)
 
-### <span style="color:yellow;">**🚨 ESTE README ES UN TEMPLATE Y NO REFLEJA EL ESTADO ACTUAL DEL PROYECTO 🚨**</span>
+`42sh` es una shell para Unix escrita en C desde cero, sin readline, termcap ni ninguna otra biblioteca. Su referencia de comportamiento es bash 5.2: lo que funciona en bash funciona igual en 42sh, con la misma sintaxis, la misma salida, los mismos códigos de salida y los mismos mensajes de error. Donde bash se cae, pierde datos o muestra basura, 42sh lo hace mejor, y cada una de esas diferencias está documentada.
 
-`42sh` es una implementación personalizada de un shell Unix compatible con POSIX.
+Es el proyecto 42sh de la escuela 42 (enunciado 5.0), llevado mucho más allá del enunciado: cubre el lenguaje de bash casi entero.
 
-Diseñado como un proyecto educativo, este shell proporciona una interfaz potente para la ejecución de comandos, scripting y manipulación de procesos, con soporte para edición de línea de comandos en modo `readline` y `vi`.
+📖 **El manual completo es [`docs/42sh.pdf`](docs/42sh.pdf)**: cómo usarlo, el lenguaje, la referencia de cada builtin, opción y variable, cómo está hecho y cómo se prueba.
 
-Además, se han implementado características avanzadas como globbing, redirecciones, job control y ejecución de scripts.
+## ✨ Qué tiene
 
-## ✨ Características
+- **Un editor de línea propio**: modos emacs y vi, líneas de varias filas, caracteres anchos y emojis, deshacer, anillo de cortes, portapapeles del sistema (OSC 52), pegado entre corchetes y repintado al cambiar el tamaño.
+- **Historial** compartido entre sesiones sin perder órdenes, búsqueda con `Ctrl+R` y la expansión con `!` completa de readline (palabras, modificadores, `^viejo^nuevo`).
+- **Autocompletado según el contexto** de órdenes, ficheros, variables, usuarios y máquinas, y el autocompletado programable de bash (`complete`, `compgen`, `compopt`).
+- **El lenguaje de bash**: comillas, todas las redirecciones (también `/dev/tcp`), pipelines, todas las expansiones, arrays indexados y asociativos, `[[ ]]` con expresiones regulares, extglob y globstar, funciones, `case`, `select`, `coproc`, trampas y aritmética.
+- **Control de trabajos** completo: `Ctrl+Z`, `fg`, `bg`, `jobs`, `wait`, `disown` y los avisos de bash.
+- **63 builtins** con las opciones de bash, las 30 opciones de `set -o` y las 57 de `shopt`.
+- **Estabilidad**: ninguna entrada lo hace caer, ni siquiera las que tiran a bash, y nunca pierde memoria ni descriptores, tampoco en sus hijos.
 
-- `Readline personalizado`: Creado desde cero con historial, búsqueda, autocompletado y edición en tiempo real.
-- `Modos de edición`: Soporte para los modos **emacs** y **vi**, permitiendo navegación y edición eficiente.
-- `Globbing`: Soporte para una gran variedad de patrones.
-- `Redirecciones`: Manejo de entrada y salida con redirecciones todas los tipos de redirecciones.
-- `Pipes`: Soporte para encadenamiento de comandos mediante tuberías.
-- `Builtins`: Gran cantidad de builtins esenciales para la funcionalidad del shell.
-- `Scripting`: Soporte completo para ejecución de scripts.
-- `Señales`: Manejo adecuado de todas las señales.
-- `Variables`: Soporte para variables de shell y de entorno.
+## 🔧 Compilar y ejecutar
 
-## Builtins
-
-42sh incluye los siguientes builtins:
-
-### Alias
-- `alias` - Define alias para comandos.
-- `unalias` - Elimina alias definidos.
-
-### Variables de entorno
-- `declare` - Declara variables y atributos.
-- `export` - Define variables de entorno.
-- `readonly` - Marca variables como de solo lectura.
-- `set` - Muestra o define opciones del shell.
-- `shopt` - Configura opciones del shell.
-- `unset` - Elimina variables de entorno.
-
-### Sistema de archivos
-- `cd` - Cambia el directorio actual.
-- `hash` - Mantiene un caché de comandos.
-- `pwd` - Muestra el directorio de trabajo actual.
-
-### Historial
-- `fc` - Edita y ejecuta comandos previos.
-- `history` - Muestra el historial de comandos.
-
-### Gestión de trabajos
-- `bg` - Reanuda un trabajo en segundo plano.
-- `fg` - Trae un trabajo al primer plano.
-- `jobs` - Lista los trabajos en ejecución.
-- `kill` - Envía señales a procesos.
-- `wait` - Espera la finalización de un proceso.
-
-### Expresiones matemáticas
-- `let` - Evalúa expresiones aritméticas.
-
-### Scripting
-- `.` - Ejecuta un script en el contexto actual.
-- `eval` - Evalúa y ejecuta una cadena de comandos.
-- `exec` - Reemplaza el shell actual con un comando.
-- `source` - Ejecuta un script en el contexto actual.
-- `test` - Evalúa expresiones condicionales.
-
-### Shell
-- `banner` - Muestra el banner de 42sh.
-- `builtin` - Muestra información sobre comandos internos.
-- `command` - Ejecuta un comando sin aplicar alias o funciones.
-- `echo` - Imprime texto en la salida estándar.
-- `enable` - Activa o desactiva builtins.
-- `exit` - Cierra la sesión del shell.
-- `help` - Muestra ayuda sobre 42sh.
-- `type` - Indica cómo se interpretará un comando.
-
-## Globbing
-
-El shell tiene su propio motor de patrones, compatible con bash 5.2, que usan la expansión de rutas, `case`, `${x#p}`, `${x/p/r}` y compañía, `HISTIGNORE` y el autocompletado:
-
-- `*` - Coincide con cualquier número de caracteres en un solo nivel de directorio.
-- `?` - Coincide con un solo carácter (también multibyte).
-- `[abc]`, `[a-z]`, `[!abc]` y `[^abc]` - Conjuntos, rangos y su negación, con clases como `[[:alpha:]]`.
-- `?(...)`, `*(...)`, `+(...)`, `@(...)` y `!(...)` - Patrones extendidos con `shopt -s extglob`.
-- `**` - Con `shopt -s globstar`, cualquier número de subdirectorios; `**/` solo los directorios.
-- Opciones `dotglob`, `nullglob`, `failglob`, `nocaseglob`, `nocasematch`, `globskipdots` y `globasciiranges`, y la variable `GLOBIGNORE`.
-- Tab sobre una palabra con comodines la sustituye por la única ruta que coincide, o lista las rutas con el segundo Tab.
-
-## Redirecciones y Pipes
-
-Se soportan las siguientes redirecciones:
-
-- `>`   - Redirige la salida estándar a un archivo (sobrescribe).
-- `>>`  - Redirige la salida estándar a un archivo (añade al final).
-- `<`   - Toma la entrada de un archivo.
-- `<<`  - Permite la redirección de entrada con un _heredoc_.
-- `<<<` - Redirige una cadena como entrada.
-- `>&`  - Duplica descriptores de archivo de salida.
-- `<&`  - Duplica descriptores de archivo de entrada.
-- `|`   - Conecta la salida de un comando con la entrada de otro.
-- `|&`  - Conecta tanto la salida estándar como la de error con la entrada de otro comando.
-
-## Scripting
-
-42sh permite la ejecución de scripts con estructuras de control y operadores lógicos. Ejemplo de script:
+Solo hacen falta `make` y clang.
 
 ```sh
-#!/usr/bin/env 42sh
-
-echo "Hola, bienvenido a 42sh"
-
-if [ -f "archivo.txt" ]; then
-    echo "El archivo existe"
-else
-    echo "El archivo no existe"
-fi
-
-for i in {1..5}; do
-    echo "Iteración $i"
-done
+make                # compila ./42sh
+./42sh              # modo interactivo
+./42sh script.sh    # ejecuta un script
+./42sh -c 'echo {1..3} $((6 * 7))'
 ```
 
-## 🔧 Instalación
+En modo interactivo se lee `~/.42shrc` y el historial se guarda en `~/.42sh_history`.
 
-Para compilar el shell:
+## 🧪 Pruebas
+
+Más de 1300 casos se ejecutan en 42sh y en bash y se comparan: la salida, los errores y el código de salida. El editor de línea y el control de trabajos se prueban en un terminal emulado, todo pasa también bajo valgrind y AddressSanitizer, y tres fuzzers (libFuzzer y AFL++) buscan entradas que lo hagan caer.
 
 ```sh
-make
+make test           # parser y shell, comparados con bash
+make test_valgrind  # todas las baterías bajo valgrind
+make docs           # el manual, tras ejecutar en 42sh cada uno de sus ejemplos
 ```
 
-Para ejecutar:
+El detalle está en [`tests/README.md`](tests/README.md).
 
-```sh
-./42sh
-```
+## 📚 Documentación
 
-Para ejecutar un script:
-
-```sh
-./42sh script.sh
-```
+| Fichero | Qué es |
+| --- | --- |
+| [`docs/42sh.pdf`](docs/42sh.pdf) | El manual (también como web local con `make docs`) |
+| [`docs/Mejoras.md`](docs/Mejoras.md) | Lo que 42sh hace distinto de bash a propósito, y por qué |
+| [`docs/42sh 5.0.pdf`](docs/42sh%205.0.pdf) | El enunciado |
 
 ---
 
 ## 📄 Licencia
 
-Este proyecto está licenciado bajo la WTFPL – [Do What the Fuck You Want to Public License](http://www.wtfpl.net/about/).
+Este proyecto tiene la licencia WTFPL – [Do What the Fuck You Want to Public License](http://www.wtfpl.net/about/).
 
 ---
 
 <div align="center">
 
-**📟 Desarrollado como parte del curriculum de 42 School 📟**
+**📟 Desarrollado como parte del plan de estudios de la escuela 42 📟**
 
-*"It's not magic... just pipes and processes"*
+*"No es magia... solo pipes y procesos"*
 
 </div>
 

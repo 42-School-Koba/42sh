@@ -504,7 +504,7 @@
 			}
 			else if (!failed) {
 				failed = declare_flags(var, name, set, unset, builtin);
-				if (!failed && has_value) failed = (assign_text(arg, builtin, 0, local, 1) != 0);
+				if (!failed && has_value) failed = (assign_text(arg, builtin, ASSIGN_EXPAND_KEY | ASSIGN_KEY_ALWAYS, local, 1) != 0);
 			}
 
 			var = variable_get(shell.env, name, 0);

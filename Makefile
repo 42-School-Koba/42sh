@@ -408,6 +408,20 @@ test_jobs: all
 test_valgrind: all
 	@tests/valgrind/run.sh
 
+# ────────── #
+# ── DOCS ── #
+# ────────── #
+
+# El manual: comprueba los ejemplos y la cobertura con ./42sh y genera docs/42sh.pdf y la web
+# en docs/manual/web. La primera vez crea el entorno virtual con MkDocs y WeasyPrint
+DOCS_VENV = docs/manual/venv
+
+$(DOCS_VENV):
+	@python3 -m venv $(DOCS_VENV) && $(DOCS_VENV)/bin/pip install -q -r docs/manual/requisitos.txt
+
+docs: all $(DOCS_VENV)
+	@$(DOCS_VENV)/bin/python docs/manual/herramientas/construir.py ./$(NAME)
+
 # ───────────────────────────────────────────────────────────── #
 # ───────────────────────── FUNCTIONS ───────────────────────── #
 # ───────────────────────────────────────────────────────────── #
@@ -471,4 +485,4 @@ _progress:
 # ── PHONY ── #
 # ─────────── #
 
-.PHONY: all clean fclean re wipe asan fuzz afl test test_asan test_editor test_jobs test_valgrind _show_title _title _hide_cursor _show_cursor _delete_objects _progress
+.PHONY: all clean fclean re wipe asan fuzz afl docs test test_asan test_editor test_jobs test_valgrind _show_title _title _hide_cursor _show_cursor _delete_objects _progress

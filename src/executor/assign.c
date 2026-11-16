@@ -394,9 +394,27 @@
 	// nombre=(...). builtin es el nombre que va delante de los errores (declare, local...), o
 	// NULL. flags son los atributos de una variable nueva. Devuelve 1 si falla, con el error
 	// avisado, y -1 si el texto no es una asignación
+	// La clave de nombre[clave] en un asociativo, expandida otra vez (ASSIGN_EXPAND_KEY), como
+	// assign_array_element de bash. NULL si no hay que cambiarla o si la expansión falla
+	static char *expanded_key(const char *name, const char *subscript, int expand_key, int *failed) {
+		*failed = 0;
+		if (!(expand_key & ASSIGN_EXPAND_KEY) || !subscript) return (NULL);
+		if (shell.options.assoc_expand_once && !(expand_key & ASSIGN_KEY_ALWAYS)) return (NULL);
+
+		t_var *var = variable_get(shell.env, name, 1);
+		shell.error = 0;
+		if (!var || !(var->flags & VAR_ASSOCIATIVE)) return (NULL);
+		char *key = expand_text(subscript, strlen(subscript), SEGMENT_WORD, 1);
+		if (!key) *failed = 1;
+		return (key);
+	}
+
 	int assign_text_at(const char *text, long equals, const char *builtin, int flags, int local, int compound) {
 		char			*copy = ft_strdup(text);
 		t_assignment	assignment;
+		int				expand_key = flags & (ASSIGN_EXPAND_KEY | ASSIGN_KEY_ALWAYS);
+
+		flags &= ~(ASSIGN_EXPAND_KEY | ASSIGN_KEY_ALWAYS);
 
 		if (!copy) return (1);
 		if (assignment_parse_at(copy, &assignment, equals) || variable_validate(assignment.name)) return (free(copy), -1);
@@ -444,7 +462,13 @@
 			assignment.value[len - 1] = '\0';
 			failed = assign_compound(target, assignment.value + 1, assignment.append, flags, local);
 		}
-		else failed = assign_value(target, assignment.subscript, assignment.value, assignment.append, flags, local);
+		else {
+			int		key_failed = 0;
+			char	*key = expanded_key(target, assignment.subscript, expand_key, &key_failed);
+			if (key_failed)	failed = 1;
+			else			failed = assign_value(target, (key) ? key : assignment.subscript, assignment.value, assignment.append, flags, local);
+			free(key);
+		}
 		arith_context(context);
 		free(target);
 

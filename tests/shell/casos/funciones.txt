@@ -408,3 +408,13 @@ f(){ declare -g r=(1); echo no; }; f; echo "g=$?"
 f(){ eval 'declare r=(1)'; echo "e=$?"; }; f
 f(){ local q; readonly q; declare q=(1); echo no; }; f; echo "q=$?"
 f(){ local q; readonly q; g; }; g(){ declare q=(1); echo "g=$? ${q[@]}"; }; f
+
+@ salida: command_not_found_handle recibe la orden y da su código
+command_not_found_handle() { echo "hook: $# [$*] $FUNCNAME"; return 7; }
+noexiste uno dos; echo rc=$?
+x=$(nada); echo "[$x] $?"
+nada > salida_hook 2>/dev/null; cat salida_hook
+nada | cat; echo "p ${PIPESTATUS[*]}"
+( nada ); echo sub=$?
+command_not_found_handle() { exit 9; }; nada; echo e=$?
+unset -f command_not_found_handle; noexiste; echo rc=$?

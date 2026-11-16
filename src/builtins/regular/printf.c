@@ -679,7 +679,7 @@
 			char *assignment = ft_strjoin(name, text, J_FREE_NONE);
 			if (!assignment) return (1);
 			const char *context = arith_context("printf");
-			int failed = assign_text(assignment, NULL, 0, 0, 0);
+			int failed = assign_text(assignment, NULL, ASSIGN_EXPAND_KEY, 0, 0);
 			arith_context(context);
 			free(assignment);
 			return (failed != 0);
@@ -866,7 +866,7 @@
 			char *assignment = ft_strjoin(variable, "=", J_FREE_NONE);
 			if (assignment) assignment = ft_strjoin(assignment, p->out.value ? p->out.value : "", J_FREE_VAL_1);
 			const char *context = arith_context("printf");
-			int failed = (!assignment || assign_text(assignment, NULL, 0, 0, 0) != 0);
+			int failed = (!assignment || assign_text(assignment, NULL, ASSIGN_EXPAND_KEY, 0, 0) != 0);
 			arith_context(context);
 			free(assignment);
 			text_free(&p->out);

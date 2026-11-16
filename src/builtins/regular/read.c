@@ -619,7 +619,7 @@
 		int flags = 0;
 		if (shell.options.allexport) flags = VAR_EXPORTED;
 		const char *context = arith_context("read");
-		int failed = assign_text(full, NULL, flags, 0, 0);
+		int failed = assign_text(full, NULL, flags | ASSIGN_EXPAND_KEY, 0, 0);
 		arith_context(context);
 		free(full);
 		if (failed < 0) error_print("read: `%s': not a valid identifier", name);

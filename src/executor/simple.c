@@ -104,10 +104,40 @@
 		free(printable);
 	}
 
+	// command_not_found_handle, como bash: si existe, un comando que no se encuentra la llama
+	// en el hijo, sin control de trabajos, con el comando y sus argumentos, y su código es el
+	// del comando. Dentro de ella (en sus hijos) no se vuelve a llamar: un comando que tampoco
+	// existe da el aviso de siempre, en vez de crear hijos sin fin como bash
+	static int g_not_found_hook;
+
+	static t_function *not_found_hook(void) {
+		if (g_not_found_hook) return (NULL);
+		return (function_find("command_not_found_handle"));
+	}
+
+	static void run_not_found_hook(t_function *hook, int argc, char **argv) {
+		char **hook_argv = malloc((argc + 2) * sizeof(char *));
+		t_cleanup cleanup;
+
+		cleanup_push(&cleanup, free, hook_argv);
+		hook_argv[0] = "command_not_found_handle";
+		for (int i = 0; i < argc; ++i) hook_argv[i + 1] = argv[i];
+		hook_argv[argc + 1] = NULL;
+		shell.options.monitor = 0;
+		g_not_found_hook = 1;
+		int exit_code = function_call(hook, argc + 1, hook_argv);
+		if (shell.exit) exit_code = shell.exit_code;
+		cleanup_pop(&cleanup);
+		free(hook_argv);
+		child_exit(exit_code);
+	}
+
 	static void run_child(t_command *command, char **argv, const t_redir *redirs) {
 		restore_temporary(&command->saved);
 		if (redirect_apply(redirs, NULL)) child_exit(1);
 		if (!command->path) {
+			t_function *hook = not_found_hook();
+			if (hook) run_not_found_hook(hook, command->argc, argv);
 			command_not_found(argv[0]);
 			child_exit(127);
 		}
@@ -147,7 +177,7 @@
 		}
 
 		command->path = command_search(argv[0], flags);
-		if (!command->path && !redirs) {
+		if (!command->path && !redirs && !not_found_hook()) {
 			command_not_found(argv[0]);
 			return (127);
 		}

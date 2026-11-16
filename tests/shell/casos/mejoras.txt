@@ -458,3 +458,15 @@ x []
 --- stderr
 42sh: line 4: SH42_VERSINFO: readonly variable
 --- ficheros
+
+@ mejora: command_not_found_handle no se llama dentro de sí misma
+command_not_found_handle() { echo "no está: $1"; otra_que_no_existe; return 3; }
+noexiste; echo "rc=$?"
+@@
+rc: 0
+--- stdout
+no está: noexiste
+rc=3
+--- stderr
+environment: line 1: otra_que_no_existe: command not found
+--- ficheros

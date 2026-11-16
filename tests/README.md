@@ -10,6 +10,7 @@ Pruebas de 42sh. La referencia es bash 5.2: casi todo se comprueba ejecutando lo
 | [`jobs/`](jobs/) | Control de trabajos y señales en un terminal emulado | `make test_jobs` |
 | [`valgrind/`](valgrind/) | Las cuatro baterías anteriores con 42sh bajo valgrind | `make test_valgrind` |
 | [`fuzz/`](fuzz/) | Fuzzing del parser, de las expansiones y del ejecutor | `make fuzz`, `make afl` y `tests/fuzz/run.sh` |
+| [`docs/manual/`](../docs/manual/) | Los ejemplos del manual, ejecutados en 42sh, y que cubre todos los builtins, opciones y variables | `make docs` |
 
 Todas usan `./42sh` de la raíz salvo que se indique otro binario con `SH42=ruta`, y corren los casos en paralelo: `JOBS=N` fija cuántos a la vez (por defecto, los núcleos de la máquina) y `JOBS=1` los ejecuta en serie. `make test_asan` pasa `parser/` y `shell/` con `42sh-asan` (AddressSanitizer y UBSan).
 
@@ -92,7 +93,7 @@ tests/fuzz/run.sh exec tests/fuzz/fallos/exec-...   # reproduce un fallo del eje
 ./42sh-fuzz tests/fuzz/fallos/<fichero>             # reproduce uno del parser
 ```
 
-Los fuzzers de libFuzzer se compilan con `-DSH42_FUZZ`, que deja sin ejecutar las sustituciones de comandos y de procesos. El ejecutor se compila con `-DSH42_SANDBOX` ([`src/internal/sandbox.c`](../src/internal/sandbox.c): sin `execve`, 64 procesos como mucho, `kill` solo a sus trabajos) y corre dentro de `unshare`, con usuario, PID y montajes propios y `tmpfs` sobre `/tmp` y `/home`. Así, un `rm -rf` o un `kill -1` al azar no salen de ahí. El estado de AFL queda en `fuzz/afl/` y la vuelta siguiente sigue donde lo dejó la anterior.
+Los fuzzers de libFuzzer se compilan con `-DSH42_FUZZ`, que deja sin ejecutar las sustituciones de comandos y de procesos. El ejecutor se compila con `-DSH42_SANDBOX` ([`src/internal/sandbox.c`](../src/internal/sandbox.c): sin `execve`, 64 procesos como mucho, `kill` solo a sus trabajos) y corre dentro de `unshare`, con usuario, PID, montajes y red propios y `tmpfs` sobre `/tmp` y `/home`. Así, un `rm -rf` o un `kill -1` al azar no salen de ahí. El estado de AFL queda en `fuzz/afl/` y la vuelta siguiente sigue donde lo dejó la anterior.
 
 Los corpus se llenan la primera vez con los casos de `parser/` y `shell/` y con [`semillas-exec.txt`](fuzz/semillas-exec.txt). Los fallos se guardan en `fuzz/fallos/`.
 

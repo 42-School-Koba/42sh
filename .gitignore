@@ -26,6 +26,9 @@ tests/editor/fallos/
 tests/valgrind/fallos/
 tests/editor/venv/
 __pycache__/
+docs/manual/venv/
+docs/manual/build/
+docs/manual/web/
 
 !Makefile
 !leaks

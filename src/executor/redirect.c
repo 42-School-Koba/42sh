@@ -3,16 +3,19 @@
 	#define _GNU_SOURCE				// F_GETPIPE_SZ
 
 	#include "executor/executor.h"
+	#include "executor/assign.h"
 	#include "expansion/expansion.h"
 	#include "internal/shell.h"
 	#include "utils/utils.h"
 
 	#include <errno.h>
 	#include <fcntl.h>
+	#include <netdb.h>
 	#include <limits.h>
 	#include <stdio.h>
 	#include <stdlib.h>
 	#include <string.h>
+	#include <sys/socket.h>
 	#include <sys/stat.h>
 	#include <unistd.h>
 
@@ -283,6 +286,60 @@
 
 	#pragma endregion
 
+	#pragma region "Network"
+
+		// /dev/tcp/máquina/puerto y /dev/udp/máquina/puerto, como netopen.c de bash: una conexión
+		// con la primera dirección IPv4 que la acepta. El puerto puede ser un número o un servicio
+		static int is_network_path(const char *name) {
+			if (strncmp(name, "/dev/tcp/", 9) && strncmp(name, "/dev/udp/", 9)) return (0);
+			const char *slash = strchr(name + 9, '/');
+			return (slash && slash > name + 9 && slash[1]);
+		}
+
+		static int open_network(const char *name) {
+			const char		*slash = strchr(name + 9, '/');
+			char			*host = ft_strndup(name + 9, slash - name - 9);
+			const char		*service = slash + 1;
+			struct addrinfo	hints, *addresses = NULL;
+
+			memset(&hints, 0, sizeof(hints));
+			hints.ai_family = AF_INET;
+			hints.ai_socktype = (name[5] == 't') ? SOCK_STREAM : SOCK_DGRAM;
+			int result = getaddrinfo(host, service, &hints, &addresses);
+			if (result) {
+				error_print("%s: %s", (result == EAI_SERVICE) ? service : host, gai_strerror(result));
+				free(host);
+				errno = EINVAL;
+				return (-1);
+			}
+			free(host);
+
+			int fd = -1;
+			for (struct addrinfo *address = addresses; address; address = address->ai_next) {
+				fd = socket(address->ai_family, address->ai_socktype, address->ai_protocol);
+				if (fd < 0) {
+					if (address->ai_next) continue;
+					int error = errno;
+					error_print_system("socket: %s", strerror(error));
+					errno = error;
+					break;
+				}
+				if (connect(fd, address->ai_addr, address->ai_addrlen) == 0) break;
+				int error = errno;
+				close(fd);
+				fd = -1;
+				if (address->ai_next) continue;
+				error_print_system("connect: %s", strerror(error));
+				errno = error;
+			}
+			int error = errno;
+			freeaddrinfo(addresses);
+			errno = error;
+			return (fd);
+		}
+
+	#pragma endregion
+
 	#pragma region "File"
 
 		// Abre el fichero de la redirección. Sin O_CLOEXEC: si open devuelve justo el descriptor
@@ -290,6 +347,7 @@
 		static int open_target(t_redir_type type, const char *name) {
 			int noclobber = shell.options.noclobber;
 
+			if (is_network_path(name)) return (open_network(name));
 			switch (type) {
 				case REDIR_IN:			return (open(name, O_RDONLY));
 				case REDIR_IN_OUT:		return (open(name, O_RDWR | O_CREAT, REDIRECT_MODE));
@@ -323,7 +381,7 @@
 		// Abre el fichero y avisa si no puede
 		static int open_reporting(t_redir_type type, const char *name) {
 			// En modo restringido no se redirige la salida a un fichero, como en bash
-			if (shell.restricted && type != REDIR_IN) {
+			if (shell.restricted && (type != REDIR_IN || is_network_path(name))) {
 				error_print("%s: restricted: cannot redirect output", name);
 				return (-1);
 			}
@@ -432,15 +490,31 @@
 	#pragma region "Read"
 
 		// {var}>&-: el descriptor que guarda la variable
+		// {a[i]}>&-: un elemento, que se lee como ${a[i]}, con el índice expandido
+		static char *variable_value(const char *name) {
+			if (!strchr(name, '[')) {
+				const char *value = variable_scalar_get(shell.env, name);
+				return ((value) ? ft_strdup(value) : NULL);
+			}
+			char *text = ft_strjoin_sep("${", name, "}", J_FREE_NONE);
+			if (!text) return (NULL);
+			int exit_code = shell.exit_code;
+			char *value = expand_text(text, strlen(text), SEGMENT_DOUBLE, 0);
+			shell.exit_code = exit_code;
+			free(text);
+			return (value);
+		}
+
 		static int variable_fd(const t_redir *redir) {
-			const char *value = variable_scalar_get(shell.env, redir->fd_variable);
+			char *value = variable_value(redir->fd_variable);
 
 			if (value && *value) {
 				char *end = NULL;
 				errno = 0;
 				long fd = strtol(value, &end, 10);
-				if (!*end && !errno && fd >= 0 && fd <= INT_MAX) return ((int)fd);
+				if (!*end && !errno && fd >= 0 && fd <= INT_MAX) return (free(value), (int)fd);
 			}
+			free(value);
 
 			error_print("%s: ambiguous redirect", redir->fd_variable);
 			return (-1);
@@ -471,7 +545,17 @@
 			fd_mark_user(fd);
 			char number[16];
 			snprintf(number, sizeof(number), "%d", fd);
-			if (variable_scalar_set(shell.env, redir->fd_variable, number, 0, 0, 0)) {
+			if (strchr(redir->fd_variable, '[')) {
+				// Un elemento se asigna como con declare, con su índice expandido
+				char *text = ft_strjoin_sep(redir->fd_variable, "=", number, J_FREE_NONE);
+				int failed = (!text || assign_text(text, NULL, ASSIGN_EXPAND_KEY, 0, 0) != 0);
+				free(text);
+				if (failed) {
+					error_print("%s: cannot assign fd to variable", redir->fd_variable);
+					close(fd);
+					return (1);
+				}
+			} else if (variable_scalar_set(shell.env, redir->fd_variable, number, 0, 0, 0)) {
 				if (shell.error == E_VAR_READONLY) error_print("%s: readonly variable", redir->fd_variable);
 				error_print("%s: cannot assign fd to variable", redir->fd_variable);
 				close(fd);

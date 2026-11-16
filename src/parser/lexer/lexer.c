@@ -85,24 +85,44 @@
 
 	#pragma region "IO Number"
 
-		// 2 en 2>f y {fd} en {fd}>f, solo pegados a < o >. Un número que no cabe en un int
-		// es una palabra, como en bash
-		static t_token_type io_type(t_lexer *lexer, const char *text) {
-			int next = lex_peek(lexer);
-			if (!text || lexer->redirect_target || (next != '<' && next != '>')) return (TOKEN_WORD);
-
-			size_t	i = 0;
-			long	value = 0;
-			while (isdigit((unsigned char)text[i]) && value <= INT_MAX) value = value * 10 + (text[i++] - '0');
-			if (i && !text[i] && value <= INT_MAX) return (TOKEN_IO_NUMBER);
-
+		// {nombre} o {nombre[índice]}, como legal_identifier y valid_array_reference de bash: el
+		// índice no vacío, con sus corchetes equilibrados, y el ] que lo cierra justo antes de }
+		static int is_fd_variable(const char *text) {
 			size_t len = strlen(text);
-			if (len < 3 || text[0] != '{' || text[len - 1] != '}') return (TOKEN_WORD);
-			if (!isalpha((unsigned char)text[1]) && text[1] != '_') return (TOKEN_WORD);
-			for (i = 2; i < len - 1; ++i) {
-				if (!isalnum((unsigned char)text[i]) && text[i] != '_') return (TOKEN_WORD);
+			if (len < 3 || text[0] != '{' || text[len - 1] != '}') return (0);
+			if (!isalpha((unsigned char)text[1]) && text[1] != '_') return (0);
+
+			size_t i = 2;
+			while (i < len - 1 && (isalnum((unsigned char)text[i]) || text[i] == '_')) i++;
+			if (i == len - 1) return (1);
+			if (text[i] != '[' || text[len - 2] != ']' || i + 1 >= len - 2) return (0);
+
+			int depth = 0;
+			for (size_t j = i; j < len - 1; ++j) {
+				if (text[j] == '[') depth++;
+				if (text[j] == ']' && --depth == 0) return (j == len - 2);
 			}
-			return (TOKEN_IO_VARNAME);
+			return (0);
+		}
+
+		// 2 en 2>f y {fd} en {fd}>f, solo pegados a < o >. Un número que no cabe en un int
+		// es una palabra, como en bash. El índice de {a[$i]} puede llevar expansiones: se mira
+		// el texto original de la palabra, sin comillas
+		static t_token_type io_type(t_lexer *lexer, const t_token *token, const char *text) {
+			int next = lex_peek(lexer);
+			if (lexer->redirect_target || (next != '<' && next != '>')) return (TOKEN_WORD);
+
+			if (text) {
+				size_t	i = 0;
+				long	value = 0;
+				while (isdigit((unsigned char)text[i]) && value <= INT_MAX) value = value * 10 + (text[i++] - '0');
+				if (i && !text[i] && value <= INT_MAX) return (TOKEN_IO_NUMBER);
+			}
+
+			if (token->flags & TOKEN_FLAG_QUOTED) return (TOKEN_WORD);
+			if (!text && !strchr(token->text, '[')) return (TOKEN_WORD);
+			if (is_fd_variable(token->text)) return (TOKEN_IO_VARNAME);
+			return (TOKEN_WORD);
 		}
 
 	#pragma endregion
@@ -504,7 +524,7 @@
 
 				if (token->type == TOKEN_WORD) {
 					const char *text = plain_text(token);
-					t_token_type type = io_type(lexer, text);
+					t_token_type type = io_type(lexer, token, text);
 
 					if (type == TOKEN_WORD) type = reserved_type(lexer, text);
 					if (type == TOKEN_WORD && expand_alias(lexer, text)) {

@@ -10,7 +10,7 @@ Cada mejora tiene sus casos en `tests/shell/casos/mejoras.txt`. Son de tipo `mej
 
 **42sh:** el parser y el lexer comparten un contador de anidamiento con tope 1000. Más allá da `syntax error: nesting too deep` y el shell sigue vivo. El tope está medido: el peor caso, `"$(echo "` anidado, gasta la pila hacia los 6700 niveles sin ASan y los 2200 con ASan, así que 1000 deja margen. Con una pila pequeña (`ulimit -s`) esos 1000 niveles no caben, así que el mismo punto mira también la guarda de pila de las funciones y da el mismo error antes de agotarla.
 
-```
+```consola
 $ 42sh -c "$(printf '$(%.0s' {1..1200})"
 42sh: -c: line 1: syntax error: nesting too deep
 ```
@@ -21,7 +21,7 @@ $ 42sh -c "$(printf '$(%.0s' {1..1200})"
 
 **42sh:** antes de cada llamada, `eval` o `.` mira cuánta pila de C lleva gastada, comparando la dirección actual con la de `main`. Si pasa de tres cuartos del límite (`RLIMIT_STACK`, o 8 MiB si no tiene), no anida más: da el mensaje de bash con la profundidad alcanzada y descarta la orden, como cuando se pasa de `FUNCNEST`, y el shell sigue vivo. No hay un tope fijo: un script que en bash recursa 5000 niveles sin caerse también funciona aquí. Una guarda de pila y no un contador, porque lo que gasta cada nivel depende de lo que hay en medio: un `.` con su parser gasta unas diez veces más que una llamada simple (sin guarda, 42sh se caía hacia los 870 `.` anidados), y ASan multiplica el gasto por tres. `FUNCNEST` sigue mandando si es menor.
 
-```
+```consola-aprox
 $ 42sh -c 'f() { f; }; f'
 environment: line 1: f: maximum function nesting level exceeded (10081)
 $ 42sh -c 'a="eval \"\$a\""; eval "$a"'
@@ -45,7 +45,7 @@ profundo.sh: line 1: ((((…1…)))) : expression recursion level exceeded (erro
 
 **42sh:** cada paréntesis pasa por la misma guarda de pila que la aritmética. Al pasar de tres cuartos del límite da `expression recursion level exceeded`, `test` devuelve 2 y el shell sigue vivo. Medido: unos 39000 paréntesis sin ASan; por debajo, el resultado y los mensajes son los de bash. Las cadenas de `-a` y `-o` se evalúan en un bucle, sin recursión.
 
-```
+```consola
 $ 42sh -c 'set -- $(yes "(" | head -200000); test "$@" a; echo $?'
 42sh: line 1: test: expression recursion level exceeded
 2
@@ -57,7 +57,7 @@ $ 42sh -c 'set -- $(yes "(" | head -200000); test "$@" a; echo $?'
 
 **42sh:** las cadenas de `&&` y `||`, las de `[[ ]]` y las de `elif` se leen, se ejecutan, se copian, se liberan y se escriben (`declare -f`, el texto de los trabajos) en un bucle, sin recursión, con el mismo resultado y el mismo texto que bash. No tienen tope.
 
-```
+```consola
 $ 42sh -c 'eval "true$(printf " && true%.0s" {1..200000})"; echo $?'
 0
 ```
@@ -68,7 +68,7 @@ $ 42sh -c 'eval "true$(printf " && true%.0s" {1..200000})"; echo $?'
 
 **42sh:** un patrón sin extglob, o lo que va detrás del último patrón de extglob, se compara en un bucle: cuando algo no coincide, el último `*` toma un carácter más, sin recursión. Lo de antes baja por recursión con la guarda de pila, y si se agota, la comparación entera da que no coincide sin seguir buscando. Comparar patrones de extglob anidados cuesta el cubo de la profundidad, así que uno con más de 128 niveles no coincide con nada; ningún patrón real se acerca.
 
-```
+```consola
 $ 42sh -c 'p=$(printf "*a%.0s" {1..50000}); x=$(printf "a%.0s" {1..50000}); [[ $x == $p ]]; echo $?'
 0
 ```
@@ -79,7 +79,7 @@ $ 42sh -c 'p=$(printf "*a%.0s" {1..50000}); x=$(printf "a%.0s" {1..50000}); [[ $
 
 **42sh:** sigue la definición en todos los casos. `tests/fuzz/extglob.py` genera patrones y cadenas al azar y compara `[[ ]]`, `case`, `#`, `##`, `%` y `%%` con un comparador de referencia escrito aparte por fuerza bruta. 42sh coincide con él en todos los casos, y bash, en unos 9 de cada 1000, no.
 
-```
+```consola
 $ 42sh -O extglob -c '[[ ab == *+(|) ]]; echo $?; s=b; echo "[${s#*!(b)b}]"'
 0
 []
@@ -91,7 +91,7 @@ $ 42sh -O extglob -c '[[ ab == *+(|) ]]; echo $?; s=b; echo "[${s#*!(b)b}]"'
 
 **42sh:** cada comparación guarda el resultado de cada patrón de extglob contra cada trozo de la cadena, así que cada uno se calcula una sola vez y el coste deja de ser exponencial (como mucho 512 K resultados, unos 24 MB; con la tabla llena sigue comparando sin guardar más). Y si lo que sigue a un `@()`, `?()` o `!()` no tiene `*` ni extglob, su longitud es fija y el patrón solo puede acabar en un sitio. Con 2000 caracteres, cada una de esas órdenes tarda menos de 0,15 s.
 
-```
+```consola
 $ 42sh -O extglob -c 's=$(printf "l%.0s" {1..2000})x; [[ $s == +(*|l)y ]]; echo $?'
 1
 ```
@@ -102,7 +102,7 @@ $ 42sh -O extglob -c 's=$(printf "l%.0s" {1..2000})x; [[ $s == +(*|l)y ]]; echo 
 
 **42sh:** antes de `regcomp` cuenta cuánto se anidan los paréntesis y lo compara con la pila que queda (unos 700 bytes por nivel en glibc, medidos; se cuentan 1024). Si no cabe, `[[ ]]` da 2, como con una expresión que no compila, y el shell sigue vivo.
 
-```
+```consola
 $ 42sh -c 'r=$(printf "(%.0s" {1..100000})x$(printf ")%.0s" {1..100000}); [[ x =~ $r ]]; echo $?'
 2
 ```
@@ -113,7 +113,7 @@ $ 42sh -c 'r=$(printf "(%.0s" {1..100000})x$(printf ")%.0s" {1..100000}); [[ x =
 
 **42sh:** cada trampa pasa por la guarda de pila de las funciones. Si se agota, avisa con `trap: maximum trap nesting level exceeded`, no la ejecuta y el script sigue.
 
-```
+```consola
 $ 42sh -c 'trap "kill -USR1 \$\$" USR1; kill -USR1 $$; echo sigue'
 42sh: line 1: trap: maximum trap nesting level exceeded
 sigue
@@ -125,8 +125,9 @@ sigue
 
 **42sh:** genera los resultados de uno en uno, sin guardarlos todos a la vez, y si una palabra pasa de 2000000 da `brace expansion: too many words (more than 2000000)` y descarta la orden, como un error de expansión. Por debajo del tope, el resultado es el de bash; por encima de `INT_MAX` términos la secuencia se queda como texto, también como en bash.
 
-```
-$ 42sh -c 'echo {1..3000000}; echo sigue $?'
+```consola
+$ 42sh -c 'echo {1..3000000}
+> echo sigue $?'
 42sh: line 1: brace expansion: too many words (more than 2000000)
 sigue 1
 ```
@@ -137,7 +138,7 @@ sigue 1
 
 **42sh:** lo que va dentro de `$'...'` es parte de la palabra, como fuera de comillas: da `a}b` y `'`.
 
-```
+```consola
 $ 42sh -c 'x=; echo "[${x:-$'"'"'a}b'"'"'}]"'
 [a}b]
 ```
@@ -194,7 +195,7 @@ Al salir de las dos, el fichero tiene las órdenes de ambas, cada una una sola v
 
 **42sh:** todas las formas van al elemento.
 
-```
+```consola
 $ 42sh -c 'a=(1 dos); declare -n r=a[1] e=a[5]; [[ -v r ]] && echo sí; echo ${#r} ${e:=nuevo}'
 sí
 3 nuevo
@@ -206,7 +207,7 @@ sí
 
 **42sh:** también lee el script por el 255, pero si el usuario redirige a ese número aparta antes su descriptor a otro y el 255 queda para el usuario, como con cualquier otro número. Lo mismo vale para los descriptores que guarda al redirigir un builtin o un grupo: duplicarlos (`cat <&10`) da `Bad file descriptor`, y nunca se pisan.
 
-```
+```consola
 $ printf 'exec 255>f\necho hola >&255\ncat f\n' > s; 42sh s
 hola
 ```
@@ -231,7 +232,7 @@ hola
 
 **42sh:** el editor tiene tres opciones más en `set -o`: `hide_ctrl_chars` (no escribir `^C` al cortar una línea), `multiwidth_chars` (calcular el ancho de los caracteres anchos y combinados) y `system_clipboard` (mandar lo cortado y lo copiado al portapapeles del sistema). Salen al final de `set -o` y de `set +o`, y lo que escribe `set +o` se relee igual. Todas las demás opciones de bash existen con su nombre, su orden y su valor por defecto, y fuera de un terminal se listan con el formato de bash; en un terminal, con colores.
 
-```
+```consola
 $ 42sh -c 'set +o' | tail -4
 set +o xtrace
 set +o hide_ctrl_chars
@@ -264,7 +265,7 @@ Como bash no las conoce, no salen en `SHELLOPTS`: un bash que herede `SHELLOPTS`
 
 **42sh:** cada orden recibe el valor del momento, como el que daría `$SECONDS` o `$RANDOM` al leerla.
 
-```
+```consola-aprox
 $ 42sh -c 'export RANDOM; env | grep RANDOM; env | grep RANDOM'
 RANDOM=8121
 RANDOM=30473
@@ -276,7 +277,7 @@ RANDOM=30473
 
 **42sh:** el `return` termina la trampa, la función devuelve su estado y el script sigue.
 
-```
+```consola
 $ 42sh -c "f(){ trap 'echo r; return' RETURN; return 2; }; f; echo fin \$?"
 r
 fin 2
@@ -294,7 +295,7 @@ fin 2
 
 **42sh:** hace lo mismo que fuera de una función: `m` deja de ser una referencia y queda como `m=([0]="q")`, sin error. Una variable que fuera array y referencia a la vez es justo lo que hacía caer a 42sh al liberarla (salió con AFL), así que no puede existir.
 
-```
+```consola
 $ 42sh -c 'g(){ local -n m=a; local -an m=q; declare -p m; }; g'
 declare -a m=([0]="q")
 ```
@@ -311,7 +312,7 @@ declare -a m=([0]="q")
 
 **42sh:** la cuenta da la vuelta igual, pero un índice que queda negativo se avisa con `bad array subscript` y se salta, como un `[-5]=x` en la lista, y la orden sigue con los demás elementos.
 
-```
+```consola
 $ 42sh -c 'b[9223372036854775807]=1; b+=(z); declare -p b'
 42sh: line 1: b: bad array subscript
 declare -a b=([9223372036854775807]="1")
@@ -337,7 +338,7 @@ f: line 1: 1/0: division by 0 (error token is "0")
 
 **42sh:** el comando saltado tiene su proceso, que termina con 0 sin hacer nada, como si fuera `true`: el pipeline conserva sus elementos, `PIPESTATUS` tiene un estado por comando y no hay avisos.
 
-```
+```consola
 $ 42sh -c 'shopt -s extdebug; trap "[[ \$BASH_COMMAND != cat ]] || (exit 1)" DEBUG; echo x | cat; echo "${PIPESTATUS[@]}"'
 0 0
 ```
@@ -348,7 +349,7 @@ $ 42sh -c 'shopt -s extdebug; trap "[[ \$BASH_COMMAND != cat ]] || (exit 1)" DEB
 
 **42sh:** la función vuelve con 2 sin ejecutar el cuerpo ni la trampa RETURN, como con cualquier otro código distinto de 0 en ese punto.
 
-```
+```consola
 $ 42sh -c 'shopt -s extdebug; f(){ echo cuerpo; }; trap "echo r" RETURN; trap "[[ \${FUNCNAME[0]} != f ]] || (exit 2)" DEBUG; f; echo $?'
 2
 ```
@@ -359,7 +360,7 @@ $ 42sh -c 'shopt -s extdebug; f(){ echo cuerpo; }; trap "echo r" RETURN; trap "[
 
 **42sh:** no hay depurador que cargar, así que `-O extdebug` activa la opción como `shopt -s extdebug` (con `set -E` y `set -T`), y `BASH_ARGV` empieza con los argumentos del shell.
 
-```
+```consola
 $ 42sh -O extdebug -c 'f(){ echo "${BASH_ARGV[@]}"; }; f a' x y z
 a z y
 ```
@@ -370,7 +371,7 @@ a z y
 
 **42sh:** aplica la regla del manual por todas las vías: la asignación no hace nada y el código es 0, también con una lista o con `${x:=v}`, y el script sigue. `declare` avisa siempre, una vez, dentro y fuera de una función. Un elemento de `FUNCNAME` no se borra con `unset 'FUNCNAME[0]'`, como no se asigna (bash vacía la variable). Lo demás es como en bash: `unset` avisa `cannot unset` salvo con `FUNCNAME` y `GROUPS`, que dejan de ser especiales, los elementos de `GROUPS` se borran, y con `readonly` asignarlas sí es el error de siempre.
 
-```
+```consola
 $ 42sh -c 'read BASH_ARGV <<< x; echo "read: $?"; BASH_SOURCE=(a); echo "lista: $?"'
 read: 0
 lista: 0
@@ -382,7 +383,7 @@ lista: 0
 
 **42sh:** la asignación guarda también el valor, así que el entorno de los comandos lleva el mismo que `$0` y que `$BASH_ARGV0`.
 
-```
+```consola
 $ 42sh -c 'export BASH_ARGV0; BASH_ARGV0=k; env | grep ^BASH_ARGV0' x
 BASH_ARGV0=k
 ```
@@ -393,7 +394,7 @@ BASH_ARGV0=k
 
 **42sh:** la cabecera se escribe con la lista ya expandida y entrecomillada como en los comandos simples, en cada vuelta: se ven los valores por los que pasa el bucle, que es para lo que sirve la traza. La traza va a la salida de errores y no la lee ningún script, así que no cambia nada de lo que funciona en bash.
 
-```
+```consola
 $ 42sh -c 'v="a b"; set -x; for x in $v; do :; done'
 + for x in a b
 + :
@@ -491,6 +492,19 @@ $ 42sh -c 'v="a b"; set -x; for x in $v; do :; done'
 
 **42sh:** sin terminal lee las líneas tal cual, como `bash --noediting`: los caracteres de control del fichero llegan a la orden sin hacer nada, y en la salida de errores solo salen los prompts.
 
+## `command_not_found_handle` que no encuentra una orden
+
+**bash:** si una orden no existe y está definida `command_not_found_handle`, la llama en un hijo. Si dentro de la función tampoco existe alguna orden, ese hijo vuelve a llamarla en otro hijo, y así sin fin: `command_not_found_handle() { otra; }` y una orden que no existe dejan el shell colgado, creando procesos uno detrás de otro.
+
+**42sh:** dentro de la función (y en sus hijos) no se vuelve a llamar: una orden que tampoco existe da el aviso de siempre, `command not found`, y la función sigue.
+
+```consola
+$ 42sh -c 'command_not_found_handle() { echo "no está: $1"; otra; return 3; }; noexiste; echo "rc=$?"'
+no está: noexiste
+environment: line 1: otra: command not found
+rc=3
+```
+
 ## Ausencias
 
 Lo que bash tiene y 42sh no, a propósito.
@@ -513,7 +527,7 @@ Lo que bash tiene y 42sh no, a propósito.
 
 **42sh:** no las crea. Con ellas, 42sh se presentaría como bash: `/etc/profile` carga `/etc/bash.bashrc` si `BASH` existe, y muchos scripts miran `BASH_VERSION` o `BASH_VERSINFO` para decidir si pueden usar lo propio de una versión de bash, que 42sh no tiene por qué tener igual. Las del entorno se quedan como cualquier otra variable. Sus equivalentes son `SH42` (la ruta del binario, calculada como la de `BASH`: absoluta, o buscada en el `PATH`), `SH42_VERSION` (`1.0`) y `SH42_VERSINFO` (`1`, `0`, `0`, `1`, `release` y `MACHTYPE`, de solo lectura), con el mismo comportamiento que las de bash: siempre toman el valor de 42sh, y las dos primeras se pueden asignar y borrar.
 
-```
+```consola
 $ 42sh -c 'echo "[$BASH_VERSION] $SH42_VERSION ${SH42_VERSINFO[4]}"'
 [] 1.0 release
 ```

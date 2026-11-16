@@ -256,3 +256,20 @@ exec {e}>/dev/null; chk $e exec
 : {g}</dev/null {h}>/dev/null; chk $g dos1; chk $h dos2
 shopt -u varredir_close
 true {i}>/dev/null; chk $i sin-opcion
+
+@ salida: redirección con variable a un elemento de array
+i=1; exec {a[$i]}>/dev/null {a[i+1]}>/dev/null; declare -p a
+exec {a[1]}>&- {a[2]}>&-; echo hola >&10; echo "r=$?"
+declare -A h; k=uno; exec {h[$k]}>/dev/null; declare -p h; exec {h[$k]}>&-
+echo {c[1]}x>/dev/null; echo "r=$?"
+f3() { exec {q[2]}>&-; }; declare -f f3
+
+@ salida: coproceso cerrado con su elemento del array
+coproc C { cat; }
+echo hola >&"${C[1]}"; read -u "${C[0]}" l; echo "$l"
+exec {C[1]}>&-; wait $C_PID; echo "fin $?"
+
+@ salida: /dev/tcp con una máquina o un servicio que no existen
+echo hi > /dev/tcp/no.such.host.invalid/80; echo "rc=$?"
+exec 3<>/dev/tcp/127.0.0.1/servicio_que_no_existe; echo "rc=$?"
+cat < /dev/udp/127.0.0.1/nombre_raro_x; echo "rc=$?"

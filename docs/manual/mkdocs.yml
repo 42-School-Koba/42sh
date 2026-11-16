@@ -1,0 +1,119 @@
+site_name: 42sh
+site_description: Manual de 42sh, una shell para Unix compatible con bash 5.2
+docs_dir: build/paginas
+site_dir: web
+use_directory_urls: false
+
+validation:
+  links:
+    anchors: warn
+
+nav:
+  - Inicio: index.md
+  - Usar 42sh:
+    - Arrancar: arrancar.md
+    - El prompt: prompt.md
+    - El editor de línea: editor.md
+    - Autocompletado: autocompletado.md
+    - Historial: historial.md
+    - Trabajos: trabajos.md
+  - El lenguaje:
+    - Comillas: comillas.md
+    - Órdenes y pipelines: ordenes.md
+    - Redirecciones: redirecciones.md
+    - Expansiones: expansiones.md
+    - Variables y arrays: parametros.md
+    - Control del flujo: control.md
+    - Funciones: funciones.md
+    - Scripts: scripts.md
+    - Alias: alias.md
+    - Directorios: directorios.md
+    - Búsqueda de órdenes: busqueda.md
+    - Coprocesos: coprocesos.md
+  - Referencia:
+    - Builtins: builtins.md
+    - Opciones: opciones.md
+    - Variables: variables.md
+  - Cómo está hecho:
+    - Recorrido de una orden: recorrido.md
+    - Mapa del código: mapa.md
+    - Lexer y parser: analisis.md
+    - Motor de expansiones: motor.md
+    - Ejecución: ejecucion.md
+    - Trabajos y señales: senales.md
+    - Memoria y descriptores: memoria.md
+    - El terminal: terminal.md
+  - Calidad:
+    - Mejoras sobre bash: mejoras.md
+    - Pruebas: pruebas.md
+  - Anexos:
+    - El enunciado punto por punto: enunciado.md
+    - Referencias: referencias.md
+
+theme:
+  name: material
+  language: es
+  font: false
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: custom
+      accent: custom
+      toggle:
+        icon: material/weather-night
+        name: Modo oscuro
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: custom
+      accent: custom
+      toggle:
+        icon: material/weather-sunny
+        name: Modo claro
+  features:
+    - navigation.sections
+    - navigation.top
+    - navigation.footer
+    - toc.follow
+    - content.code.copy
+    - search.highlight
+
+extra_css:
+  - css/web.css
+
+hooks:
+  - herramientas/ganchos.py
+
+plugins:
+  - search:
+      lang: es
+  - offline
+
+markdown_extensions:
+  - tables
+  - admonition
+  - attr_list
+  - md_in_html
+  - toc:
+      permalink: false
+      toc_depth: 3
+  - pymdownx.superfences
+  - pymdownx.highlight:
+      use_pygments: false
+  - pymdownx.keys:
+      strict: false
+      key_map:
+        control: Ctrl
+        alt: Alt
+        home: Inicio
+        end: Fin
+        delete: Supr
+        backspace: Retroceso
+        space: Espacio
+        tab: Tab
+        escape: Esc
+        enter: Intro
+        underscore: _
+        arrow-left: ←
+        arrow-right: →
+        arrow-up: ↑
+        arrow-down: ↓

@@ -291,3 +291,12 @@ t 'declare -A a; a["x]"]=4; unset "a[x]]"; declare -p a; unset "a[x\]]"; declare
 t 'b=(1 2 3); i=1; echo $(( b[$i] + b[i+1] )); (( b[$i]=9 )); let "b[\$i]+=1"; declare -p b'
 t 'declare -A a; a[k]=3; for (( i=a[k]; i>0; i-- )); do printf %s $i; done'
 done
+
+@ salida: declare, read y printf -v vuelven a expandir la clave de un asociativo
+declare -A h; k=uno
+declare "h[\$k]=x"; declare -p h
+printf -v "h[\$k]" y; declare -p h
+read "h[\$k]" <<< z; declare -p h
+shopt -s assoc_expand_once
+declare "h[\$k]=w"; read "h[\$k]" <<< v; printf -v "h[\$k]" u; declare -p h
+f() { local -A g; local "g[\$k]=l"; declare -p g; }; f

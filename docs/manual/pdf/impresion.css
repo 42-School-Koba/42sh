@@ -1,0 +1,352 @@
+/* ── Página ─────────────────────────────────────────────── */
+
+@page {
+	size: A4;
+	margin: 24mm 22mm 22mm 22mm;
+
+	@top-left {
+		content: "42sh";
+		font: 600 7.5pt "Inter";
+		color: #8a94a0;
+		letter-spacing: 0.06em;
+		vertical-align: bottom;
+		padding-bottom: 4mm;
+	}
+	@top-right {
+		content: string(capitulo);
+		font: 400 7.5pt "Inter";
+		color: #8a94a0;
+		vertical-align: bottom;
+		padding-bottom: 4mm;
+	}
+	@bottom-center {
+		content: counter(page);
+		font: 500 8pt "Inter";
+		color: #8a94a0;
+		vertical-align: top;
+		padding-top: 4mm;
+	}
+}
+
+@page portada {
+	margin: 0;
+	@top-left { content: none; }
+	@top-right { content: none; }
+	@bottom-center { content: none; }
+}
+
+@page indice {
+	@top-left { content: none; }
+	@top-right { content: none; }
+	@bottom-center { content: none; }
+}
+
+/* ── Colores y tipografía ───────────────────────────────── */
+
+:root {
+	--tinta: #1f2328;
+	--suave: #57606a;
+	--tenue: #8a94a0;
+	--linea: #d8dee4;
+	--fondo: #f4f6f8;
+	--acento: #0b6e99;
+}
+
+html {
+	font-family: "Inter", sans-serif;
+	font-size: 9.6pt;
+	line-height: 1.55;
+	color: var(--tinta);
+	font-variant-ligatures: common-ligatures;
+	hyphens: manual;
+}
+
+body { margin: 0; }
+
+p { margin: 0 0 0.7em; orphans: 3; widows: 3; }
+
+strong { font-weight: 600; }
+
+a { color: var(--acento); text-decoration: none; }
+
+code, kbd, pre {
+	font-family: "JetBrains Mono", monospace;
+	font-variant-ligatures: none;
+}
+
+/* Código dentro del texto */
+p code, li code, td code, th code {
+	font-size: 0.86em;
+	background: var(--fondo);
+	border: 0.5pt solid var(--linea);
+	border-radius: 2.5pt;
+	padding: 0.05em 0.3em;
+	white-space: nowrap;
+}
+
+/* ── Portada ────────────────────────────────────────────── */
+
+.portada {
+	page: portada;
+	height: 297mm;
+	position: relative;
+	break-after: page;
+}
+.portada img {
+	display: block;
+	width: 210mm;
+	height: 140mm;
+	object-fit: cover;
+}
+.portada-texto { padding: 22mm 24mm 0; }
+.portada-titulo {
+	font-size: 46pt;
+	font-weight: 800;
+	letter-spacing: -0.02em;
+	line-height: 1;
+	margin: 0 0 4mm;
+}
+.portada-subtitulo {
+	font-size: 18pt;
+	font-weight: 500;
+	color: var(--acento);
+	margin: 0 0 10mm;
+}
+.portada-resumen {
+	font-size: 11pt;
+	color: var(--suave);
+	max-width: 120mm;
+}
+.portada-pie {
+	position: absolute;
+	left: 24mm;
+	bottom: 20mm;
+	margin: 0;
+	font-size: 8.5pt;
+	color: var(--tenue);
+	letter-spacing: 0.04em;
+}
+
+/* ── Índice ─────────────────────────────────────────────── */
+
+.indice { page: indice; break-after: page; }
+.indice h1 { margin-bottom: 10mm; }
+.indice ol { list-style: none; margin: 0; padding: 0; }
+.indice li { margin: 0; }
+.indice li.nivel-1 {
+	font-weight: 600;
+	font-size: 11pt;
+	margin-top: 6mm;
+	padding-bottom: 1.5mm;
+}
+.indice li.nivel-1:first-child { margin-top: 0; }
+.indice li.nivel-2 {
+	font-size: 9.6pt;
+	color: var(--suave);
+	padding: 1mm 0 1mm 6mm;
+}
+.indice a { color: inherit; }
+.indice a::after {
+	content: leader(dotted) target-counter(attr(href url), page);
+	color: var(--tenue);
+	font-weight: 400;
+}
+.indice li.nivel-1 a::after { color: var(--tinta); font-weight: 600; }
+
+/* ── Títulos ────────────────────────────────────────────── */
+
+.capitulo { break-before: page; }
+
+h1 {
+	font-size: 22pt;
+	font-weight: 700;
+	letter-spacing: -0.015em;
+	line-height: 1.15;
+	margin: 0 0 7mm;
+	padding-bottom: 4mm;
+	border-bottom: 1.5pt solid var(--acento);
+	string-set: capitulo content();
+}
+h1.sin-cabecera { string-set: none; }
+
+h2 {
+	font-size: 13pt;
+	font-weight: 650;
+	margin: 8mm 0 3mm;
+	break-after: avoid;
+}
+
+h3 {
+	font-size: 10.5pt;
+	font-weight: 600;
+	color: var(--acento);
+	margin: 6mm 0 2.5mm;
+	break-after: avoid;
+}
+
+h2 + h3 { margin-top: 3mm; }
+
+/* ── Listas ─────────────────────────────────────────────── */
+
+ul, ol { margin: 0 0 0.8em; padding-left: 5mm; }
+li { margin-bottom: 0.3em; }
+li::marker { color: var(--acento); }
+
+/* ── Esquemas ───────────────────────────────────────────── */
+
+img.esquema {
+	display: block;
+	width: 100%;
+	margin: 3mm 0 7mm;
+}
+
+/* ── Tablas ─────────────────────────────────────────────── */
+
+table {
+	width: 100%;
+	border-collapse: collapse;
+	margin: 0 0 4mm;
+	font-size: 9pt;
+	break-inside: avoid;
+}
+thead { display: table-header-group; }
+tr { break-inside: avoid; }
+th {
+	text-align: left;
+	font-weight: 600;
+	font-size: 8pt;
+	color: var(--suave);
+	text-transform: uppercase;
+	letter-spacing: 0.05em;
+	padding: 1.3mm 3mm;
+	border-bottom: 0.8pt solid var(--tinta);
+}
+td {
+	padding: 1.25mm 3mm;
+	border-bottom: 0.5pt solid var(--linea);
+	vertical-align: top;
+}
+td:first-child { width: 38%; }
+tr:last-child td { border-bottom: none; }
+
+/* Tablas de tres columnas (mejoras): cada columna, su ancho */
+.tres td:first-child { width: 46%; }
+.tres td:nth-child(2) { width: 22%; }
+
+/* ── Teclas ─────────────────────────────────────────────── */
+
+.keys { white-space: nowrap; }
+.keys > span { color: var(--tenue); padding: 0 0.15em; font-size: 0.85em; }
+kbd {
+	display: inline-block;
+	font-size: 7.6pt;
+	font-weight: 500;
+	line-height: 1;
+	padding: 0.3em 0.45em 0.35em;
+	min-width: 1.1em;
+	text-align: center;
+	color: var(--tinta);
+	background: #ffffff;
+	border: 0.6pt solid #c4ccd4;
+	border-bottom-width: 1.4pt;
+	border-radius: 2.5pt;
+}
+
+/* ── Bloques de terminal ────────────────────────────────── */
+
+pre {
+	font-size: 8pt;
+	line-height: 1.5;
+	background: var(--fondo);
+	border: 0.5pt solid var(--linea);
+	border-left: 2pt solid var(--acento);
+	border-radius: 0 3pt 3pt 0;
+	padding: 3mm 4mm;
+	margin: 0 0 4mm;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+	break-inside: avoid;
+}
+pre code { font-size: inherit; background: none; border: none; padding: 0; white-space: inherit; }
+pre .prompt { color: var(--tenue); }
+pre .orden { font-weight: 600; color: var(--tinta); }
+pre .salida { color: var(--suave); }
+
+/* ── Recuadro "Para verlo" ──────────────────────────────── */
+
+.admonition {
+	margin: 0 0 5mm;
+	padding: 3mm 4mm 0.5mm;
+	border: 0.5pt solid var(--linea);
+	border-radius: 3pt;
+	background: #fbfcfd;
+	break-inside: avoid;
+}
+.admonition-title {
+	font-size: 7.5pt;
+	font-weight: 600;
+	text-transform: uppercase;
+	letter-spacing: 0.08em;
+	color: var(--acento);
+	margin: 0 0 2mm;
+}
+.admonition pre { background: #ffffff; margin-bottom: 3mm; }
+
+/* ── Partes ─────────────────────────────────────────────── */
+
+@page parte {
+	@top-left { content: none; }
+	@top-right { content: none; }
+	@bottom-center { content: none; }
+}
+section.parte {
+	page: parte;
+	break-before: page;
+	break-after: page;
+	padding-top: 80mm;
+}
+.parte-numero {
+	font-size: 11pt;
+	font-weight: 600;
+	color: var(--acento);
+	text-transform: uppercase;
+	letter-spacing: 0.12em;
+	margin: 0 0 4mm;
+}
+h1.parte-titulo {
+	font-size: 34pt;
+	font-weight: 800;
+	border-bottom: none;
+	padding-bottom: 0;
+}
+section.parte + .capitulo { break-before: auto; }
+
+.indice li.parte {
+	font-size: 8pt;
+	font-weight: 600;
+	color: var(--acento);
+	text-transform: uppercase;
+	letter-spacing: 0.1em;
+	margin-top: 8mm;
+	padding-bottom: 1mm;
+	border-bottom: 0.5pt solid var(--linea);
+}
+.indice li.parte a::after { content: none; }
+.indice li.parte + li.nivel-1 { margin-top: 3mm; }
+
+/* La imagen de la página de inicio ya está en la portada */
+img.portada { display: none; }
+
+/* Valor por defecto de las opciones */
+p.por-defecto { font-size: 8.5pt; color: var(--suave); margin-top: -1mm; }
+
+/* Apartados de la referencia: el nombre en monoespaciada */
+#builtins h3, #opciones h3, #variables h3 {
+	font-family: "JetBrains Mono", monospace;
+	font-size: 10pt;
+	margin: 5mm 0 1.5mm;
+}
+
+/* El índice solo tiene partes y capítulos */
+.indice li.nivel-1 { margin-top: 1.6mm; padding-bottom: 0; font-size: 10pt; font-weight: 500; }
+.indice li.nivel-1 a::after { font-weight: 400; color: var(--suave); }

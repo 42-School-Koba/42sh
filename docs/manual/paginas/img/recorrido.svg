@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 684 150" font-family="Inter, 'DejaVu Sans', sans-serif">
+  <defs>
+    <marker id="flecha" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#8a99ad"/>
+    </marker>
+  </defs>
+
+  <g stroke="#c9d4e2" stroke-width="1.2" fill="#f3f6fa">
+    <rect x="2"   y="2" width="124" height="78" rx="9"/>
+    <rect x="141" y="2" width="124" height="78" rx="9"/>
+    <rect x="280" y="2" width="124" height="78" rx="9"/>
+    <rect x="419" y="2" width="124" height="78" rx="9"/>
+    <rect x="558" y="2" width="124" height="78" rx="9"/>
+  </g>
+
+  <g fill="#0b6e99">
+    <circle cx="20"  cy="20" r="9"/>
+    <circle cx="159" cy="20" r="9"/>
+    <circle cx="298" cy="20" r="9"/>
+    <circle cx="437" cy="20" r="9"/>
+    <circle cx="576" cy="20" r="9"/>
+  </g>
+  <g fill="#ffffff" font-size="11" font-weight="700" text-anchor="middle">
+    <text x="20"  y="24">1</text>
+    <text x="159" y="24">2</text>
+    <text x="298" y="24">3</text>
+    <text x="437" y="24">4</text>
+    <text x="576" y="24">5</text>
+  </g>
+
+  <g fill="#1f2328" font-size="14.5" font-weight="600" text-anchor="middle">
+    <text x="64"  y="44">Lectura</text>
+    <text x="203" y="44">Léxico</text>
+    <text x="342" y="44">Sintaxis</text>
+    <text x="481" y="44">Expansiones</text>
+    <text x="620" y="44">Ejecución</text>
+  </g>
+  <g fill="#57606a" font-size="10.5" text-anchor="middle">
+    <text x="64"  y="61">editor, script</text>
+    <text x="64"  y="74">o -c</text>
+    <text x="203" y="61">palabras, alias</text>
+    <text x="203" y="74">y reservadas</text>
+    <text x="342" y="61">el árbol</text>
+    <text x="342" y="74">de la orden</text>
+    <text x="481" y="61">$x  $(…)  *</text>
+    <text x="481" y="74">{1..3}  ~</text>
+    <text x="620" y="61">función, builtin</text>
+    <text x="620" y="74">o programa</text>
+  </g>
+
+  <g stroke="#8a99ad" stroke-width="1.6" fill="none" marker-end="url(#flecha)">
+    <line x1="128" y1="41" x2="138" y2="41"/>
+    <line x1="267" y1="41" x2="277" y2="41"/>
+    <line x1="406" y1="41" x2="416" y2="41"/>
+    <line x1="545" y1="41" x2="555" y2="41"/>
+    <path d="M620,82 L620,118 Q620,126 612,126 L72,126 Q64,126 64,118 L64,86"/>
+  </g>
+  <rect x="282" y="117" width="120" height="18" fill="#ffffff"/>
+  <text x="342" y="130" fill="#57606a" font-size="11" text-anchor="middle">siguiente orden</text>
+</svg>

@@ -38,6 +38,12 @@
 
 	// Devuelven 0, 1 si una asignación falla o ASSIGN_EXPANSION si falla una expansión
 	#define ASSIGN_EXPANSION	2
+	// En flags de assign_text: el texto viene de un builtin (declare, read, printf -v) o de
+	// {a[k]}>f, así que la clave de un asociativo se vuelve a expandir, como en bash, salvo con
+	// assoc_expand_once. Una asignación de la línea ya la trae expandida
+	#define ASSIGN_EXPAND_KEY	(1 << 20)
+	// declare la expande también con assoc_expand_once, como bash
+	#define ASSIGN_KEY_ALWAYS	(1 << 21)
 	int		assign_permanent(const t_word *assigns);
 	int		assign_special(const t_word *assigns, t_saved_var **saved_list);
 	int		assign_text(const char *text, const char *builtin, int flags, int local, int compound);
