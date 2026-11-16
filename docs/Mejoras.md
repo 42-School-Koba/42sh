@@ -450,6 +450,18 @@ $ 42sh -c 'v="a b"; set -x; for x in $v; do :; done'
 
 **42sh:** las órdenes se listan y se completan igual haya o no un directorio con su nombre. Los directorios del directorio actual solo se ofrecen, como en bash, si no hay ninguna orden.
 
+## Autocompletado según la orden
+
+**bash:** sin especificaciones de `complete` (las que trae el paquete bash-completion), Tab completa nombres de ficheros en cualquier argumento: `cd ` lista también los ficheros, y `unset `, `alias `, `help ` o `shopt ` no saben qué esperan.
+
+**42sh:** sin especificación, algunos builtins completan lo que esperan: `cd` y `pushd` solo directorios; `unset`, `export`, `readonly`, `declare`, `typeset` y `local` nombres de variables; `alias` y `unalias` alias; `help`, `enable` y `builtin` builtins; `type`, `command` y `hash` órdenes; `shopt` sus opciones, `set -o` las de `set`, y un `-` en cualquier builtin sus opciones. Con una especificación de `complete` para la orden, manda la especificación, como en bash.
+
+## Columnas al listar opciones
+
+**bash:** readline calcula el ancho de las columnas sin la `/` que añade a los directorios, así que detrás de un directorio queda un espacio menos que detrás de un fichero (`unalias/ uname`).
+
+**42sh:** cuenta la `/`, y entre columnas quedan siempre al menos dos espacios.
+
 ## Ausencias
 
 Lo que bash tiene y 42sh no, a propósito.

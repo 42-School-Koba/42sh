@@ -711,6 +711,23 @@ def test_ordenes_y_directorios(home):
 	return True, ""
 
 
+def test_ficheros_ocultos(home):
+	"""Sin prefijo también se ofrecen los ficheros ocultos, salvo . y .., como readline con
+	match-hidden-files; con un punto delante, también . y .."""
+	for path in ("h1/.dd", "h1/vis", "h2"):
+		os.makedirs(os.path.join(home, path))
+	for name in ("h1/.a", "h1/b", "h2/.solo"):
+		open(os.path.join(home, name), "w").close()
+	prompt, lines, line = completion_line(home, [f"cd {home}"], "ls h1/\t\t")
+	listing = [entry for row in lines for entry in re.split(r"\s{2,}", row) if entry]
+	if not all(name in listing for name in (".a", ".dd/", "b", "vis/")) or "./" in listing:
+		return False, f"lista de h1/: {[row for row in lines if row]}"
+	prompt, _, line = completion_line(home, [f"cd {home}"], "ls h2/\t")
+	if line != prompt + "ls h2/.solo":
+		return False, f"ls h2/: la línea queda {line!r}"
+	return True, ""
+
+
 def test_completar_programable(home):
 	"""complete como bash: -F con COMPREPLY, -W, -o nospace y filenames, -D, -E y compopt dentro de
 	la función. Una orden sin especificación se completa como siempre."""

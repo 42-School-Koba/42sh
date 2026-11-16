@@ -108,8 +108,8 @@
 			FILES_COMMAND				// solo ejecutables, sin directorios: los del PATH
 		} t_file_filter;
 
-		// Las entradas del directorio que empiezan por prefix. Las ocultas solo con un prefijo
-		// que empieza por punto, como en readline
+		// Las entradas del directorio que empiezan por prefix, también las ocultas, salvo . y ..
+		// con el prefijo vacío, como readline con match-hidden-files
 		static void add_files(t_matches *matches, const char *directory, const char *prefix, t_file_filter filter) {
 			const char	*path = directory;
 			size_t		prefix_len = strlen(prefix);
@@ -123,7 +123,7 @@
 				const char *name = entry->d_name;
 
 				if (strncmp(name, prefix, prefix_len)) continue;
-				if (name[0] == '.' && prefix[0] != '.') continue;
+				if (!prefix_len && (!strcmp(name, ".") || !strcmp(name, ".."))) continue;
 
 				char		*full = path_join(directory, name);
 				struct stat	info;
