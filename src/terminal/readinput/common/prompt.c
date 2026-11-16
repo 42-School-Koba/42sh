@@ -23,7 +23,7 @@
 #pragma region "Variables"
 
 	// El prompt de 42sh, que es el PS1 por defecto en modo interactivo
-	#define PS1_DEFAULT	"\\[\\e[38;2;37;99;235m\\][\\[\\e[38;2;22;163;74m\\]kobayashi\\[\\e[38;2;37;99;235m\\]]" \
+	#define PS1_DEFAULT	"\\[\\e[38;2;37;99;235m\\][\\[\\e[38;2;22;163;74m\\]\\u\\[\\e[38;2;37;99;235m\\]]" \
 						"\\[\\e[38;2;22;163;74m\\]-\\[\\e[38;2;220;38;38m\\]42\\[\\e[0;33m\\]sh\\[\\e[38;2;37;99;235m\\]> \\[\\e[0m\\]"
 
 	char	*prompt_PS1;			// el prompt principal ya expandido

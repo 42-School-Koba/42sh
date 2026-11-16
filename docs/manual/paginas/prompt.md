@@ -1,6 +1,6 @@
 # El prompt
 
-En modo interactivo, 42sh escribe un prompt antes de leer cada orden. Viene en colores: `[kobayashi]-42sh> `. Se cambia con la variable `PS1`, normalmente en `~/.42shrc`.
+En modo interactivo, 42sh escribe un prompt antes de leer cada orden. Viene en colores: `[usuario]-42sh> `, con el nombre del usuario (`\u`). Se cambia con la variable `PS1`, normalmente en `~/.42shrc`.
 
 | Variable | Cuándo sale |
 | --- | --- |
