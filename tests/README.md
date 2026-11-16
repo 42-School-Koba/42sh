@@ -8,7 +8,7 @@ Pruebas de 42sh. La referencia es bash 5.2: casi todo se comprueba ejecutando lo
 | [`shell/`](shell/) | Ejecución, redirecciones, expansiones, builtins, trabajos, trampas... comparados con bash | `make test` o `tests/shell/run.sh` |
 | [`editor/`](editor/) | Editor de línea (emacs, vi, historial, Ctrl+R, autocompletado) en un terminal emulado | `make test_editor` |
 | [`jobs/`](jobs/) | Control de trabajos y señales en un terminal emulado | `make test_jobs` |
-| [`valgrind/`](valgrind/) | Las cuatro baterías anteriores con 42sh bajo valgrind | `make test_valgrind` |
+| [`valgrind/`](valgrind/) | Las cuatro baterías anteriores con 42sh bajo valgrind, y 42sh bajo valgrind para probarlo a mano | `make test_valgrind` y `make leaks` |
 | [`fuzz/`](fuzz/) | Fuzzing del parser, de las expansiones y del ejecutor | `make fuzz`, `make afl` y `tests/fuzz/run.sh` |
 | [`docs/manual/`](../docs/manual/) | Los ejemplos del manual, ejecutados en 42sh, y que cubre todos los builtins, opciones y variables | `make docs` |
 
@@ -71,11 +71,16 @@ Al probar el modo vi de bash a mano en el arnés, hay que separar `Esc` de la te
 ```bash
 make test_valgrind                  # las cuatro baterías, unos 3 minutos
 tests/valgrind/run.sh parser shell  # las dos rápidas, minuto y medio
+make leaks                          # 42sh interactivo bajo valgrind, para probarlo a mano
+make leaks ARGS="-c 'ls | wc -l'"   # con argumentos (un $ se escribe $$, por make)
+tests/valgrind/leaks script.sh      # lo mismo sin make, con los argumentos tal cual
 ```
+
+[`valgrind/leaks`](valgrind/leaks) no compara nada: lanza `./42sh` bajo valgrind con esas opciones y las supresiones de abajo, y al salir de cada proceso escribe lo que haya encontrado. Si no escribe nada, no hay fugas, errores ni descriptores abiertos.
 
 Lo que cuenta son las líneas `procesos limpios`: algunos casos fallan solo bajo valgrind porque dependen del tiempo (Ctrl+Z, señales, trazas), y entonces el resultado general sale con error aunque la memoria esté limpia. Los informes que fallan se copian a `valgrind/fallos/`.
 
-Las supresiones, [`programas.supp`](valgrind/programas.supp), quitan los avisos de los programas que lanza 42sh (`ls`, `grep`, `cat`...), que valgrind también vigila con `--trace-children=yes`. Así, cualquier aviso que quede es de 42sh. Las usan [`valgrind/leaks`](valgrind/leaks) (`make leaks`, 42sh bajo valgrind para probarlo a mano), `valgrind/run.sh` y `docs/evaluacion/lanzar.sh`. Incluyen las comprobaciones que añadió valgrind 3.21 (`aligned_alloc` y `realloc` con tamaño 0, que hacen saltar a `cat`): un valgrind anterior no conoce esos tipos y no arranca con este fichero (`FATAL ... unknown tool suppression type`), así que con él hay que quitar esas entradas.
+Las supresiones, [`programas.supp`](valgrind/programas.supp), quitan los avisos de los programas que lanza 42sh (`ls`, `grep`, `cat`...), que valgrind también vigila con `--trace-children=yes`. Así, cualquier aviso que quede es de 42sh. Las usan `valgrind/leaks`, `valgrind/run.sh` y `docs/evaluacion/lanzar.sh`. Incluyen las comprobaciones que añadió valgrind 3.21 (`aligned_alloc` y `realloc` con tamaño 0, que hacen saltar a `cat`): un valgrind anterior no conoce esos tipos y no arranca con este fichero (`FATAL ... unknown tool suppression type`), así que con él hay que quitar esas entradas.
 
 ## `fuzz/`: fuzzing
 
