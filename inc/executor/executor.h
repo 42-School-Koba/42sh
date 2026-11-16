@@ -131,6 +131,7 @@
 	// Búsqueda de comandos
 	char	*command_search(const char *name, int flags);
 	char	*command_path(const char *name, const char *path_value);
+	int		command_ignored(const char *path);
 	char	**command_path_all(const char *name, const char *path_value);
 	char	*command_standard_path(void);
 

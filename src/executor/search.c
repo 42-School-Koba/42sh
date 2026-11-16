@@ -1,6 +1,7 @@
 #pragma region "Includes"
 
 	#include "executor/executor.h"
+	#include "expansion/pattern.h"
 	#include "internal/shell.h"
 	#include "utils/utils.h"
 
@@ -52,6 +53,38 @@
 
 #pragma endregion
 
+#pragma region "Ignore"
+
+	// EXECIGNORE, como exec_name_should_ignore de bash: una ruta que casa con alguno de sus
+	// patrones (separados por :, con extglob si está activa) no cuenta en la búsqueda
+	// del PATH. Una ruta escrita, test -x y la tabla hash no lo miran
+	int command_ignored(const char *path) {
+		const char *ignore = variable_scalar_get(shell.env, "EXECIGNORE");
+		shell.error = 0;
+		if (!ignore || !*ignore || !path) return (0);
+
+		for (const char *start = ignore; *start; ) {
+			size_t len = 0;
+			while (start[len] && start[len] != ':') {
+				if (start[len] == '\\' && start[len + 1]) len++;
+				len++;
+			}
+
+			int flags = PATTERN_DEFAULT;
+			if (shell.options.extglob) flags |= PATTERN_EXTGLOB;
+			char *pattern = ft_strndup(start, len);
+			int matches = (pattern && *pattern && pattern_match(pattern, path, flags));
+			free(pattern);
+			if (matches) return (1);
+
+			start += len;
+			if (*start == ':') start++;
+		}
+		return (0);
+	}
+
+#pragma endregion
+
 #pragma region "Path"
 
 	// Busca name en los directorios de path_value, como bash: el primer ejecutable que no sea un
@@ -69,6 +102,10 @@
 			size_t		len = (end) ? (size_t)(end - directory) : strlen(directory);
 			char		*full = path_join(directory, len, name);
 
+			if (full && command_ignored(full)) {
+				free(full);
+				full = NULL;
+			}
 			if (full) {
 				t_file_status status = file_status(full);
 				if (status == FILE_EXECUTABLE) {
@@ -103,7 +140,7 @@
 			size_t		len = (end) ? (size_t)(end - directory) : strlen(directory);
 			char		*full = path_join(directory, len, name);
 
-			if (full && file_status(full) == FILE_EXECUTABLE) {
+			if (full && !command_ignored(full) && file_status(full) == FILE_EXECUTABLE) {
 				char **grown = realloc(paths, (count + 2) * sizeof(char *));
 				if (!grown) {
 					free(full);

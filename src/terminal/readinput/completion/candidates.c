@@ -6,6 +6,7 @@
 	#include "utils/utils.h"
 
 	#include "executor/jobs.h"
+	#include "executor/executor.h"
 	#include "terminal/terminal.h"
 
 	#include <ctype.h>
@@ -108,6 +109,14 @@
 			FILES_COMMAND				// solo ejecutables, sin directorios: los del PATH
 		} t_file_filter;
 
+		// Los ejecutables del PATH que EXECIGNORE quita, como en la búsqueda
+		static int command_ignored_in(const char *directory, const char *name) {
+			char *full = path_join(directory, name);
+			int ignored = command_ignored(full);
+			free(full);
+			return (ignored);
+		}
+
 		// Las entradas del directorio que empiezan por prefix, también las ocultas, salvo . y ..
 		// con el prefijo vacío, como readline con match-hidden-files
 		static void add_files(t_matches *matches, const char *directory, const char *prefix, t_file_filter filter) {
@@ -137,6 +146,7 @@
 				if (filter == FILES_DIRECTORY && !is_directory) continue;
 				if (filter == FILES_EXECUTABLE && !is_directory && !executable) continue;
 				if (filter == FILES_COMMAND && !executable) continue;
+				if (filter == FILES_COMMAND && command_ignored_in(directory, name)) continue;
 				matches_add(matches, name, is_directory);
 			}
 			closedir(dir);

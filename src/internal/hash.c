@@ -1,5 +1,6 @@
 #pragma region "Includes"
 
+	#include "executor/executor.h"
 	#include "internal/shell.h"
 	#include "utils/utils.h"
 
@@ -90,7 +91,12 @@
 		shell.error = 0;
 		if (!path) return (1);
 
-		char *final_path = path_find_first(path, NULL);
+		// Un nombre se busca en el PATH como al ejecutarlo, también con EXECIGNORE
+		const char	*path_value = variable_scalar_get(shell.env, "PATH");
+		char		*final_path = NULL;
+		shell.error = 0;
+		if (!strchr(path, '/') && path_value && *path_value)	final_path = command_path(path, path_value);
+		else												final_path = path_find_first(path, NULL);
 		if (!final_path) return (shell.error = E_HASH_NOT_FOUND, 1);
 
 		if (access(final_path, X_OK) == -1 || is_directory(final_path)) {
