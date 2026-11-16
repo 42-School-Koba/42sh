@@ -31,7 +31,6 @@ docs/manual/build/
 docs/manual/web/
 
 !Makefile
-!leaks
 !.gitignore
 !README.md
 !README_es.md

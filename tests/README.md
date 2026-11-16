@@ -66,7 +66,7 @@ Al probar el modo vi de bash a mano en el arnés, hay que separar `Esc` de la te
 
 ## `valgrind/`: memoria
 
-[`valgrind/run.sh`](valgrind/run.sh) pasa las baterías con 42sh bajo valgrind, con las mismas opciones que el script [`leaks`](../leaks) de la raíz (`--leak-check=full --show-leak-kinds=all --track-fds=yes --trace-children=yes`), y revisa el informe de cada proceso: falla por cualquier error de memoria, por cualquier bloque sin liberar (también los alcanzables, que LeakSanitizer no ve) y por cualquier descriptor abierto al salir.
+[`valgrind/run.sh`](valgrind/run.sh) pasa las baterías con 42sh bajo valgrind, con las mismas opciones que [`valgrind/leaks`](valgrind/leaks) (`--leak-check=full --show-leak-kinds=all --track-fds=yes --trace-children=yes`), y revisa el informe de cada proceso: falla por cualquier error de memoria, por cualquier bloque sin liberar (también los alcanzables, que LeakSanitizer no ve) y por cualquier descriptor abierto al salir.
 
 ```bash
 make test_valgrind                  # las cuatro baterías, unos 3 minutos
@@ -75,7 +75,7 @@ tests/valgrind/run.sh parser shell  # las dos rápidas, minuto y medio
 
 Lo que cuenta son las líneas `procesos limpios`: algunos casos fallan solo bajo valgrind porque dependen del tiempo (Ctrl+Z, señales, trazas), y entonces el resultado general sale con error aunque la memoria esté limpia. Los informes que fallan se copian a `valgrind/fallos/`.
 
-Las supresiones, [`programas.supp`](valgrind/programas.supp), quitan los avisos de los programas que lanza 42sh (`ls`, `grep`, `cat`...), que valgrind también vigila con `--trace-children=yes`. Así, cualquier aviso que quede es de 42sh. Las usan `leaks`, `valgrind/run.sh` y `docs/evaluacion/lanzar.sh`. Incluyen las comprobaciones que añadió valgrind 3.21 (`aligned_alloc` y `realloc` con tamaño 0, que hacen saltar a `cat`): un valgrind anterior no conoce esos tipos y no arranca con este fichero (`FATAL ... unknown tool suppression type`), así que con él hay que quitar esas entradas.
+Las supresiones, [`programas.supp`](valgrind/programas.supp), quitan los avisos de los programas que lanza 42sh (`ls`, `grep`, `cat`...), que valgrind también vigila con `--trace-children=yes`. Así, cualquier aviso que quede es de 42sh. Las usan [`valgrind/leaks`](valgrind/leaks) (`make leaks`, 42sh bajo valgrind para probarlo a mano), `valgrind/run.sh` y `docs/evaluacion/lanzar.sh`. Incluyen las comprobaciones que añadió valgrind 3.21 (`aligned_alloc` y `realloc` con tamaño 0, que hacen saltar a `cat`): un valgrind anterior no conoce esos tipos y no arranca con este fichero (`FATAL ... unknown tool suppression type`), así que con él hay que quitar esas entradas.
 
 ## `fuzz/`: fuzzing
 

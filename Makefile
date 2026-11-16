@@ -404,9 +404,14 @@ test_editor: all
 test_jobs: all
 	@tests/editor/venv/bin/python tests/jobs/run.py
 
-# Las baterías con 42sh bajo valgrind, con las opciones del script leaks. El editor necesita el entorno virtual
+# Las baterías con 42sh bajo valgrind, con las opciones de tests/valgrind/leaks. El editor necesita el entorno virtual
 test_valgrind: all
 	@tests/valgrind/run.sh
+
+# 42sh bajo valgrind con las opciones más duras y las supresiones de los programas que lanza.
+# Los argumentos de 42sh van en ARGS: make leaks ARGS="-c 'ls | wc -l'" (un $$ de make es un $)
+leaks: all
+	@tests/valgrind/leaks $(ARGS)
 
 # ────────── #
 # ── DOCS ── #
@@ -485,4 +490,4 @@ _progress:
 # ── PHONY ── #
 # ─────────── #
 
-.PHONY: all clean fclean re wipe asan fuzz afl docs test test_asan test_editor test_jobs test_valgrind _show_title _title _hide_cursor _show_cursor _delete_objects _progress
+.PHONY: all clean fclean re wipe asan fuzz afl docs leaks test test_asan test_editor test_jobs test_valgrind _show_title _title _hide_cursor _show_cursor _delete_objects _progress

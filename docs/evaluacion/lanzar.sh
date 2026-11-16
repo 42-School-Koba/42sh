@@ -11,7 +11,7 @@
 #
 # Con --trace-children valgrind vigila también los programas que lanza 42sh (ls, sort, emacs...)
 # y avisa de sus fugas, que no son nuestras. programas.supp las suprime (todo lo de /usr/bin,
-# /usr/sbin, /bin y /sbin, y termcap), como el script leaks de la raíz; las de 42sh siguen saliendo. Los
+# /usr/sbin, /bin y /sbin, y termcap), como tests/valgrind/leaks; las de 42sh siguen saliendo. Los
 # descriptores abiertos no se pueden suprimir: los de los programas siguen apareciendo.
 #
 # HOME es /tmp/42sh-evaluacion (o EVAL_HOME), y se conserva entre sesiones: así se puede

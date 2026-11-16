@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #
 # Pasa las baterías del parser, del shell, del editor y del control de trabajos con 42sh
-# bajo valgrind, con las opciones del script leaks, y revisa el informe de cada proceso.
+# bajo valgrind, con las opciones de tests/valgrind/leaks, y revisa el informe de cada proceso.
 #
 # Uso:	tests/valgrind/run.sh [parser] [shell] [editor] [jobs]
 #		Sin argumentos, ejecuta las cuatro.
