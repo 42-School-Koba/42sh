@@ -353,6 +353,10 @@
 			}
 			if (!variable_get(shell.env, "HISTSIZE", 1)) variable_scalar_set(shell.env, "HISTSIZE", "500", 0, VAR_NONE, 0);
 			if (!variable_get(shell.env, "HISTFILESIZE", 1)) variable_scalar_set(shell.env, "HISTFILESIZE", "500", 0, VAR_NONE, 0);
+			// MAILCHECK cada 60 segundos (600 en modo POSIX), entera aunque venga del entorno
+			if (!variable_get(shell.env, "MAILCHECK", 1)) variable_scalar_set(shell.env, "MAILCHECK", (shell.options.posix) ? "600" : "60", 0, VAR_NONE, 0);
+			t_var *mailcheck = variable_get(shell.env, "MAILCHECK", 1);
+			if (mailcheck) mailcheck->flags |= VAR_INTEGER;
 			shell.error = 0;
 		}
 

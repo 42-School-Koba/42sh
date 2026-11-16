@@ -10,6 +10,7 @@
 	#include "internal/cleanup.h"
 	#include "internal/descriptor.h"
 	#include "internal/shell.h"
+	#include "internal/mail.h"
 	#include "utils/utils.h"
 
 	#include <signal.h>
@@ -754,6 +755,7 @@
 			jobs_notify();
 			prompt_command();
 			if (shell.exit) return (1);
+			mail_check();
 			prompt_update(PS1);
 			tmout_arm();
 			char *input = readinput(prompt_PS1);

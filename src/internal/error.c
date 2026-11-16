@@ -12,6 +12,7 @@
 	#include "expansion/expansion.h"
 	#include "executor/function.h"
 	#include "internal/trap.h"
+	#include "internal/mail.h"
 	#include "internal/shell.h"
 	#include "utils/utils.h"
 
@@ -190,6 +191,7 @@
 		alias_clear();
 		builtin_clear();
 		hash_clear();
+		mail_clear();
 		tmp_clear();
 		prompt_clear(BOTH);
 		readinput_free();

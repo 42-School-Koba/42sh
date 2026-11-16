@@ -27,3 +27,29 @@ $0 -n -c 'echo no se ejecuta'
 echo $?
 $0 -n -c 'if'
 echo $?
+
+@ salida: MAILCHECK en modo interactivo: 60 y entera, 600 en modo POSIX, la del entorno tal cual
+$0 --norc -i <<< 'unset HISTFILE; declare -p MAILCHECK' 2>/dev/null; $0 --norc --posix -i <<< 'unset HISTFILE; declare -p MAILCHECK' 2>/dev/null
+MAILCHECK=5 $0 --norc -i <<< 'unset HISTFILE; declare -p MAILCHECK' 2>/dev/null; declare -p MAILCHECK
+
+@ salida: aviso de correo antes de cada PS1: MAIL, MAILPATH con sus mensajes, MAILCHECK, mailwarn y Maildir
+printf 'viejo\n' > buzon; touch -d @1000 buzon; : > otro
+cat > ordenes <<'FIN'
+unset HISTFILE; MAILCHECK=0; MAIL=$PWD/buzon; T=$EPOCHSECONDS
+echo nuevo >> buzon; touch -m -d @$((T+100)) buzon; touch -a -d @2000 buzon
+shopt -s mailwarn; cat buzon > /dev/null
+touch -m -d @$((T+200)) buzon; touch -a -d @3000 buzon
+touch -m -d @$((T+300)) buzon; touch -a -d @$((T+400)) buzon
+touch -a -d @$((T+500)) buzon
+MAILPATH='otro?Hay correo en ${_##*/} y \$HOME:buzon%nuevo: ${_##*/}:vacio'
+echo x >> otro; echo y >> buzon; touch -m -d @$((T+600)) otro buzon; touch -a -d @2000 otro buzon
+MAILCHECK=100; echo z >> otro; touch -m -d @$((T+700)) otro; touch -a -d @2000 otro
+MAILCHECK=0; : > otro; echo "\$_ sigue: $_"
+echo zz >> otro; touch -m -d @$((T+800)) otro; touch -a -d @2000 otro
+mkdir -p md/new md/cur md/tmp; MAILPATH=md; echo a > md/new/1; touch -m -d @$((T+900)) md/new/1 md/new md/tmp; touch -a -d @2000 md/new/1
+MAILCHECK=abc; echo b > md/new/2; touch -m -d @$((T+1000)) md/new/2 md/new; touch -a -d @2000 md/new/2
+f() { local MAILPATH=otro; echo w >> otro; touch -m -d @$((T+1100)) otro; touch -a -d @2000 otro; }; f
+echo w >> otro; touch -m -d @$((T+1200)) otro; touch -a -d @2000 otro
+MAILCHECK=-1; echo c > md/new/3; touch -m -d @$((T+1300)) md/new/3 md/new
+FIN
+$0 --norc -i < ordenes 2>/dev/null | sed "s|$PWD|DIR|g"

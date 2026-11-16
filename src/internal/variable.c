@@ -4,6 +4,7 @@
 	#include "terminal/terminal.h"
 	#include "terminal/readinput/history.h"
 	#include "internal/shell.h"
+	#include "internal/mail.h"
 	#include "executor/function.h"
 	#include "expansion/expansion.h"
 	#include "utils/utils.h"
@@ -51,6 +52,9 @@
 			if (!strcmp(key, "OPTIND"))				getopts_reset(value);
 			if (!strcmp(key, "OPTERR"))				getopts_opterr(value);
 			if (!strcmp(key, "BASH_XTRACEFD"))		xtrace_fd_check(value);
+
+			// El aviso de correo rehace la lista de buzones o pone el reloj en marcha
+			if (!strcmp(key, "MAIL") || !strcmp(key, "MAILPATH") || !strcmp(key, "MAILCHECK")) mail_variable_changed(key);
 		}
 
 		void specials_unset(t_env *env, const char *key) {
@@ -73,6 +77,7 @@
 
 			if (!strcmp(key, "OPTIND"))				getopts_reset(NULL);
 			if (!strcmp(key, "OPTERR"))				getopts_opterr(NULL);
+			if (!strcmp(key, "MAIL") || !strcmp(key, "MAILPATH") || !strcmp(key, "MAILCHECK")) mail_variable_changed(key);
 		}
 
 		static unsigned int hash_index(const char *key);
@@ -82,7 +87,7 @@
 		void specials_restore(t_env *popped) {
 			if (!popped || !shell.env) return;
 
-			const char *names[] = { "GLOBIGNORE", "PATH", "OPTIND", "OPTERR", NULL };
+			const char *names[] = { "GLOBIGNORE", "PATH", "OPTIND", "OPTERR", "MAIL", "MAILPATH", "MAILCHECK", NULL };
 			for (int i = 0; names[i]; ++i) {
 				int local = 0;
 				for (t_var *var = popped->variable[hash_index(names[i])]; var; var = var->next)
