@@ -105,3 +105,7 @@ BASH_ENV=$PWD $0 -c 'echo directorio' 2>&1 | sed 's/.*: //'
 ENV=$PWD/envf $0 --posix -i -c 'echo envposix' </dev/null 2>/dev/null; ENV=$PWD/envf $0 --norc --posix -i -c 'echo norc' </dev/null 2>/dev/null
 rm envf ex sc .bashrc .42shrc
 
+@ salida: HOSTNAME, HOSTTYPE, MACHTYPE, OSTYPE, SHELL y TERM existen siempre, y las del entorno se respetan
+env -i HOME=/tmp PATH=/usr/bin:/bin $0 -c 'declare -p HOSTTYPE MACHTYPE OSTYPE TERM; [ "$HOSTNAME" = "$(hostname)" ] && echo host; [ -n "$SHELL" ] && echo shell'
+env -i HOSTNAME=h HOSTTYPE=t MACHTYPE=m OSTYPE=o SHELL=/s TERM=x $0 -c 'declare -p HOSTNAME HOSTTYPE MACHTYPE OSTYPE SHELL TERM'
+

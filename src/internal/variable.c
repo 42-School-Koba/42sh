@@ -12,6 +12,7 @@
 
 	#include <ctype.h>
 	#include <limits.h>
+	#include <sys/utsname.h>
 	#include <stdio.h>
 	#include <sys/stat.h>
 	#include <unistd.h>
@@ -2113,11 +2114,50 @@
 			variable_scalar_set(env, "SHLVL", value, 0, VAR_EXPORTED, 0);
 		}
 
+		// HOSTNAME, HOSTTYPE, OSTYPE, MACHTYPE, SHELL y TERM, si no vienen del entorno, como bash:
+		// el nombre de la máquina, su arquitectura, el sistema, los tres juntos como un triplete de
+		// GNU, el shell del usuario en /etc/passwd (o /bin/sh) y dumb
+		static void default_system(t_env *env) {
+			struct utsname	system;
+			char			host[256] = "";
+			int				known = !uname(&system);
+
+			if (gethostname(host, sizeof(host) - 1)) host[0] = '\0';
+			host[sizeof(host) - 1] = '\0';
+
+			#if defined(__linux__) && defined(__GLIBC__)
+				const char *os = "linux-gnu";
+			#elif defined(__linux__)
+				const char *os = "linux";
+			#else
+				const char *os = (known) ? system.sysname : "unknown";
+			#endif
+			const char *machine = (known) ? system.machine : "unknown";
+			int			pc = (!strcmp(machine, "x86_64") || (machine[0] == 'i' && !strcmp(machine + 2, "86")));
+			char		triplet[512];
+			snprintf(triplet, sizeof(triplet), "%s-%s-%s", machine, (pc) ? "pc" : "unknown", os);
+
+			default_add(env, "HOSTNAME", host, VAR_NONE, 0, 0);
+			default_add(env, "HOSTTYPE", (char *)machine, VAR_NONE, 0, 0);
+			default_add(env, "OSTYPE", (char *)os, VAR_NONE, 0, 0);
+			default_add(env, "MACHTYPE", triplet, VAR_NONE, 0, 0);
+
+			if (!variable_get(env, "SHELL", 1)) {
+				t_userinfo *user = get_userinfo_by_id((int)getuid());
+				const char *login = (user && user->shell && *user->shell) ? user->shell : "/bin/sh";
+				variable_scalar_set(env, "SHELL", login, 0, VAR_NONE, 0);
+				free_user(user);
+			}
+			default_add(env, "TERM", "dumb", VAR_NONE, 0, 0);
+			shell.error = 0;
+		}
+
 		// Lo que bash crea al arrancar si no viene en el entorno: PATH por defecto sin exportar,
 		// OLDPWD exportada y sin valor, PWD, SHLVL e IFS
 		static void shell_defaults(t_env *env) {
 			default_pwd(env);
 			default_shlvl(env);
+			default_system(env);
 			if (!variable_get(env, "PATH", 1))		variable_scalar_set(env, "PATH", "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin", 0, VAR_NONE, 0);
 			if (!variable_get(env, "OLDPWD", 1))	variable_scalar_set(env, "OLDPWD", NULL, 0, VAR_EXPORTED, 0);
 			// IFS existe siempre con el valor por defecto, como en bash: el del entorno no cuenta,
