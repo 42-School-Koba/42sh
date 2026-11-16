@@ -666,16 +666,6 @@
 
 #pragma region "Integer"
 
-	// Las de la pila (FUNCNAME, BASH_ARGV...): guardar en ellas no hace nada, como en bash, salvo
-	// con readonly, que es el error de siempre. Devuelve -1 si no es una de ellas, y si no, lo que
-	// tiene que devolver quien guarda: 0, o error con E_VAR_READONLY
-	static int stack_store(const char *key, int error) {
-		if (!function_stack_variable(key)) return (-1);
-		if (function_stack_flags(key) & VAR_READONLY) return (shell.error = E_VAR_READONLY, error);
-		shell.error = 0;
-		return (0);
-	}
-
 	// La variable en la que se va a guardar: con local, la del entorno actual; si no, la visible
 	static t_var *store_target(t_env *env, const char *key, int local) {
 		shell.error = 0;
@@ -687,6 +677,39 @@
 		for (t_var *var = env->variable[hash_index(key)]; var; var = var->next)
 			if (!strcmp(var->key, key)) return (var);
 		return (NULL);
+	}
+
+	// Las noassign de bash: las de la pila (FUNCNAME, BASH_ARGV...) y GROUPS. Guardar en ellas no
+	// hace nada, salvo con readonly, que es el error de siempre. Devuelve -1 si no es una de
+	// ellas, y si no, lo que tiene que devolver quien guarda: 0, o error con E_VAR_READONLY
+	static int noassign_store(t_env *env, const char *key, int local, int error) {
+		int readonly = 0;
+
+		if (function_stack_variable(key)) readonly = (function_stack_flags(key) & VAR_READONLY) != 0;
+		else {
+			const t_var *var = store_target(env, key, local);
+			if (!var || !(var->flags & VAR_NOASSIGN)) return (-1);
+			readonly = (var->flags & VAR_READONLY) != 0;
+		}
+		if (readonly) return (shell.error = E_VAR_READONLY, error);
+		shell.error = 0;
+		return (0);
+	}
+
+	// Si guardar en key (a través de las referencias) no hace nada. read, printf -v, for, let...
+	// fallan entonces sin mensaje, como en bash
+	// Un elemento (GROUPS[1]) cuenta como su array
+	int variable_noassign(t_env *env, const char *key) {
+		if (!env || !key) return (0);
+
+		char *name = ft_strndup(key, strcspn(key, "["));
+		if (!name) return (0);
+		const t_var	*var = NULL;
+		int			noassign = function_stack_variable(name);
+		if (!noassign) var = variable_get_stored(env, name, 1);
+		shell.error = 0;
+		free(name);
+		return (noassign || (var && (var->flags & VAR_NOASSIGN)));
 	}
 
 	// Con declare -i, la expresión se evalúa antes de buscar dónde se guarda el valor, porque
@@ -803,7 +826,7 @@
 
 			int variable_scalar_set(t_env *env, const char *key, const char *value, int append, int type, int local) {
 				if (!env || !key) return (0);
-				int stack = stack_store(key, 1);
+				int stack = noassign_store(env, key, local, 1);
 				if (stack >= 0) return (stack);
 
 				t_var	*var = store_target(env, key, local);
@@ -977,7 +1000,7 @@
 
 			int variable_array_set(t_env *env, const char *key, long index, const char *value, int append, int local) {
 				if (!env || !key) return (0);
-				int stack = stack_store(key, E_VAR_READONLY);
+				int stack = noassign_store(env, key, local, E_VAR_READONLY);
 				if (stack >= 0) return (stack);
 
 				t_var		*var = store_target(env, key, local);
@@ -1217,7 +1240,7 @@
 
 			int variable_assoc_set(t_env *env, const char *key, const char *assoc_key, const char *value, int append, int local) {
 				if (!env || !key) return (0);
-				int stack = stack_store(key, E_VAR_READONLY);
+				int stack = noassign_store(env, key, local, E_VAR_READONLY);
 				if (stack >= 0) return (stack);
 
 				t_var	*var = store_target(env, key, local);
@@ -1906,7 +1929,7 @@
 		// Deja un array sin elementos, o convierte en uno vacío una escalar, sin perder los
 		// atributos: a=(...) sustituye los elementos y conserva -A, -i o la exportación
 		int variable_array_clear(t_env *env, const char *key) {
-			int stack = stack_store(key, 1);
+			int stack = noassign_store(env, key, 0, 1);
 			if (stack >= 0) return (stack);
 			t_var *var = variable_get(env, key, 1);
 			if (!var) return (0);
@@ -1933,8 +1956,11 @@
 		// declare -a y -A sobre una variable: una escalar pasa a ser el elemento 0. Un array del
 		// otro tipo no se puede convertir, como en bash
 		int variable_array_convert(t_env *env, const char *key, int associative) {
-			int stack = stack_store(key, 1);
-			if (stack >= 0) return (stack);
+			// Las de la pila no se convierten; GROUPS, sí, como cualquier array
+			if (function_stack_variable(key)) {
+				if (function_stack_flags(key) & VAR_READONLY) return (shell.error = E_VAR_READONLY, 1);
+				return (0);
+			}
 			t_var *var = variable_get(env, key, 1);
 			if (!var) return (0);
 

@@ -327,7 +327,7 @@ f=0
 --- stderr
 --- ficheros
 
-@ mejora: asignar las variables de la pila no hace nada, por cualquier vía
+@ mejora: asignar las variables de la pila y GROUPS no hace nada, por cualquier vía
 read BASH_ARGV <<< x; echo "r=$? [${BASH_ARGV[@]}]"
 read -a BASH_ARGC <<< "1 2"; echo "ra=$? [${BASH_ARGC[@]}]"
 printf -v BASH_ARGC %s 5; echo "p=$? [${BASH_ARGC[@]}]"
@@ -339,6 +339,8 @@ BASH_SOURCE+=(x); echo "c=$?"; f(){ BASH_LINENO=(9); echo "f=$? ${BASH_LINENO[@]
 : ${BASH_LINENO:=9}; echo "[${BASH_LINENO[@]}]"
 declare BASH_SOURCE=7; echo "d=$?"
 f(){ unset 'FUNCNAME[0]'; echo "u=$? ${FUNCNAME[@]}"; }; f
+read GROUPS <<< x; echo "gr=$?"; for GROUPS in a; do echo cuerpo; done; echo "gf=$?"; let GROUPS=3; echo "gl=$?"
+GROUPS=(1); echo "gc=$?"; : ${GROUPS[90]:=9}; echo "go=$?"; [ "$GROUPS" = "$(id -g)" ] && [ -z "${GROUPS[90]}" ] && echo intacta
 @@
 rc: 0
 --- stdout
@@ -356,6 +358,13 @@ f=0 8
 []
 d=1
 u=0 f
+gr=0
+cuerpo
+gf=0
+gl=0
+gc=0
+go=0
+intacta
 --- stderr
 42sh: line 10: declare: BASH_SOURCE: variable may not be assigned value
 --- ficheros

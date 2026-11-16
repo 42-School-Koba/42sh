@@ -109,3 +109,14 @@ rm envf ex sc .bashrc .42shrc
 env -i HOME=/tmp PATH=/usr/bin:/bin $0 -c 'declare -p HOSTTYPE MACHTYPE OSTYPE TERM; [ "$HOSTNAME" = "$(hostname)" ] && echo host; [ -n "$SHELL" ] && echo shell'
 env -i HOSTNAME=h HOSTTYPE=t MACHTYPE=m OSTYPE=o SHELL=/s TERM=x $0 -c 'declare -p HOSTNAME HOSTTYPE MACHTYPE OSTYPE SHELL TERM'
 
+
+@ salida: GROUPS es un array con los grupos del usuario, el real primero, que se llena al leerlo; asignarla no hace nada y unset la deja normal
+set | grep -c '^GROUPS=()$'; [ "${GROUPS[0]}" = "$(id -g)" ] && echo real; [ "${#GROUPS[@]}" = "$(id -G | wc -w)" ] && echo todos
+set | grep -c '^GROUPS=()$'; declare -p GROUPS | grep -c '^declare -a GROUPS=(\[0\]='
+a=${GROUPS[0]}; GROUPS=5; GROUPS[0]=7; GROUPS+=x; echo "$? $([ "$GROUPS" = "$a" ] && echo igual)"
+f(){ echo "f=$GROUPS"; }; GROUPS=3 f | grep -c "f=$a"; GROUPS=3 env | grep -c GROUPS
+f(){ local GROUPS; echo "l=$?"; local GROUPS=1; echo "l=$?"; }; f
+declare -A GROUPS; echo "A=$?"; export GROUPS=1; echo "x=$?"; declare -p GROUPS | cut -c1-16
+(n=${#GROUPS[@]}; unset 'GROUPS[0]'; echo $(( n - ${#GROUPS[@]} )); unset 'GROUPS[@]'; echo "${#GROUPS[@]}"; declare -p GROUPS)
+(readonly GROUPS; GROUPS=1; echo "r=$?"; unset GROUPS; echo "u=$?")
+unset GROUPS; echo "u=$?"; GROUPS=(1 2); echo "${GROUPS[@]}"; declare -p GROUPS

@@ -392,3 +392,19 @@ readonly BASH_LINENO; f(){ BASH_LINENO=3; echo "f=$?"; }; f; echo no
 
 @ salida: readonly FUNCNAME
 readonly FUNCNAME; unset FUNCNAME; echo $?; f(){ FUNCNAME=2; echo "x=$?"; }; f; echo no
+
+@ salida: local tapa la local de solo lectura de otra función, pero no la global de solo lectura
+f(){ local r=5; readonly r; g; }; g(){ local r; echo "g=$? [$r]"; r=2; echo "$r"; }; f
+readonly q; h(){ local q; echo "h=$?"; local q=1; echo "h=$?"; }; h
+
+@ salida: una lista en declare, local, export o readonly sobre una de solo lectura: fuera de una función descarta la orden; dentro, avisa dos veces y sigue
+readonly r; declare -a r=(1) z=2; echo "no $?"
+echo "t=$?"; declare r+=(1); echo no
+declare "r=(1)"; echo "comillas=$?"
+f(){ declare r=(1); echo "f=$?"; }; f; echo "tras f"
+f(){ local -a r=(1); echo "l=$?"; }; f
+f(){ export r=(1); echo no; }; f; echo "x=$?"
+f(){ declare -g r=(1); echo no; }; f; echo "g=$?"
+f(){ eval 'declare r=(1)'; echo "e=$?"; }; f
+f(){ local q; readonly q; declare q=(1); echo no; }; f; echo "q=$?"
+f(){ local q; readonly q; g; }; g(){ declare q=(1); echo "g=$? ${q[@]}"; }; f

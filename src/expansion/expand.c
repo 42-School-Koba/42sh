@@ -765,7 +765,7 @@
 
 				t_field	*fields = NULL;
 				int		failed = 0;
-				if ((word->flags & TOKEN_FLAG_ARRAY) && (array || associative) && declare_compound_check(all->value, word->text, associative, global)) {
+				if ((word->flags & TOKEN_FLAG_ARRAY) && declaration && declare_compound_check(all->value, word->text, array || associative, associative, global)) {
 					expansion_discard();
 					failed = 1;
 				}

@@ -364,11 +364,11 @@ $ 42sh -O extdebug -c 'f(){ echo "${BASH_ARGV[@]}"; }; f a' x y z
 a z y
 ```
 
-## Asignar las variables de la pila
+## Asignar las variables de la pila y `GROUPS`
 
-**bash:** el manual dice que asignar `FUNCNAME`, `BASH_ARGV` o `BASH_ARGC` no tiene efecto, y `BASH_SOURCE` y `BASH_LINENO` se comportan igual. Pero el código de salida depende de por dónde llegue la asignación: `x=v` y `x[i]=v` dan 0; `read`, `printf -v`, `mapfile`, `let` y `(( ))` dan 1 sin avisar; `for` da 1 sin ejecutar el cuerpo; `getopts` da 2; y `x=(...)`, `x+=(...)` o `${x:=v}` terminan el shell sin ningún mensaje. `declare x=v` avisa `variable may not be assigned value` dentro de una función y fuera da 1 sin decir por qué.
+**bash:** el manual dice que asignar `FUNCNAME`, `BASH_ARGV`, `BASH_ARGC` o `GROUPS` no tiene efecto, y `BASH_SOURCE` y `BASH_LINENO` se comportan igual. Pero el código de salida depende de por dónde llegue la asignación: `x=v` y `x[i]=v` dan 0; `read`, `printf -v`, `mapfile`, `let` y `(( ))` dan 1 sin avisar; `for` da 1 sin ejecutar el cuerpo; `getopts` da 2; y `x=(...)`, `x+=(...)` o `${x:=v}` descartan la orden sin ningún mensaje, con el resto de la línea. `declare x=v` avisa `variable may not be assigned value` dentro de una función y fuera da 1 sin decir por qué. Con una lista, `declare -a x=(...)` dentro de una función avisa dos veces (con el nombre de la función delante y con el de `declare`), y `declare -g x=(...)` da 0.
 
-**42sh:** aplica la regla del manual por todas las vías: la asignación no hace nada y el código es 0, también con una lista o con `${x:=v}`, y el script sigue. `declare` avisa siempre, dentro y fuera de una función. Un elemento de `FUNCNAME` no se borra con `unset 'FUNCNAME[0]'`, como no se asigna (bash vacía la variable). Lo demás es como en bash: `unset` avisa `cannot unset` salvo con `FUNCNAME`, que deja de ser especial, y con `readonly` asignarlas sí es el error de siempre.
+**42sh:** aplica la regla del manual por todas las vías: la asignación no hace nada y el código es 0, también con una lista o con `${x:=v}`, y el script sigue. `declare` avisa siempre, una vez, dentro y fuera de una función. Un elemento de `FUNCNAME` no se borra con `unset 'FUNCNAME[0]'`, como no se asigna (bash vacía la variable). Lo demás es como en bash: `unset` avisa `cannot unset` salvo con `FUNCNAME` y `GROUPS`, que dejan de ser especiales, los elementos de `GROUPS` se borran, y con `readonly` asignarlas sí es el error de siempre.
 
 ```
 $ 42sh -c 'read BASH_ARGV <<< x; echo "read: $?"; BASH_SOURCE=(a); echo "lista: $?"'

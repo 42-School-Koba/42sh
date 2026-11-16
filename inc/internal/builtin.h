@@ -93,7 +93,7 @@
 	int			declare_is_declaration(const char *name);
 	int			attribute_type(t_parse_result *result, const char *arg);
 	int			attribute_filter(t_parse_result *result, int attribute);
-	int			declare_compound_check(const char *command, const char *text, int associative, int global);
+	int			declare_compound_check(const char *command, const char *text, int typed, int associative, int global);
 	int			bt_declare_help(int format, int no_print);
 	int			bt_typeset_help(int format, int no_print);
 	int			bt_dirs(int argc, char **argv);

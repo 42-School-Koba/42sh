@@ -29,7 +29,8 @@
 			VAR_UNASSIGNED		= 1 << 9,	// array de declare -a o -A que no se ha asignado
 			VAR_DYNAMIC			= 1 << 10,	// SECONDS, RANDOM...: el valor se calcula al leerla (dynamic.c)
 			VAR_CAPITAL			= 1 << 11,	// declare -c: la primera letra en mayúscula y el resto en minúscula
-			VAR_FRESH			= 1 << 12	// dinámica que no se ha leído ni asignado: el listado la muestra sin valor
+			VAR_FRESH			= 1 << 12,	// dinámica que no se ha leído ni asignado: el listado la muestra sin valor
+			VAR_NOASSIGN		= 1 << 13	// GROUPS: asignarla no hace nada, como noassign en bash
 		} t_var_type;
 
 		// Set:					var->flags |= VAR_EXPORTED
@@ -101,6 +102,7 @@
 	int		variable_reference_set(t_env *env, const char *key, const char *value, int append, int type, int local);
 	int		variable_reference_del(t_env *env, const char *key);
 	int		variable_array_reference(const char *text, char **name, char **subscript);
+	int		variable_noassign(t_env *env, const char *key);
 	char	*variable_reference_target(t_env *env, const char *name);
 	void	variable_attribute_letters(const t_var *var, char *letters);
 	int		variable_reference_element(t_env *env, const char *name, char **base, char **subscript);

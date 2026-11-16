@@ -37,6 +37,9 @@
 //	BASHOPTS		lo mismo con las de shopt
 //	DIRSTACK		array con el directorio actual y la pila de pushd; asignar un elemento que ya
 //					está en la pila lo cambia, como en bash
+//	GROUPS			array con los grupos del usuario, el real primero. Se llena la primera vez que
+//					se lee y no se rehace, aunque se borren sus elementos, como en bash. Asignarla
+//					no hace nada (VAR_NOASSIGN)
 
 #pragma region "Inherited"
 
@@ -121,11 +124,48 @@
 		free(values);
 	}
 
+	// GROUPS: los de getgroups, con el grupo real en el 0, como get_group_list de bash. Si no
+	// está, va delante; si está en otro sitio, se cambia con el que haya en el 0
+	static void groups_fill(t_var *var) {
+		static int	filled;
+		const gid_t	real = getgid();
+
+		if (filled) return;
+		filled = 1;
+		int		size = getgroups(0, NULL);
+		if (size < 0) size = 0;
+		gid_t	*groups = calloc((size_t)size + 1, sizeof(gid_t));
+		int		count = getgroups(size, groups);
+		if (count < 0) count = 0;
+
+		int position = 0;
+		while (position < count && groups[position] != real) position++;
+		if (position == count) {
+			memmove(groups + 1, groups, (size_t)count * sizeof(gid_t));
+			count++;
+			position = 0;
+		}
+		groups[position] = groups[0];
+		groups[0] = real;
+
+		char		(*numbers)[24] = calloc((size_t)count, sizeof(*numbers));
+		const char	**values = calloc((size_t)count, sizeof(char *));
+		for (int i = 0; i < count; ++i) {
+			snprintf(numbers[i], sizeof(numbers[i]), "%lu", (unsigned long)groups[i]);
+			values[i] = numbers[i];
+		}
+		variable_array_replace(var, values, count);
+		free(values);
+		free(numbers);
+		free(groups);
+	}
+
 	void dynamic_refresh(t_var *var) {
 		if (!var || !(var->flags & VAR_DYNAMIC)) return;
 		var->flags &= ~VAR_FRESH;
 		if (!strcmp(var->key, "SECONDS")) var->flags |= VAR_INTEGER;
 		if (!strcmp(var->key, "DIRSTACK") && (var->flags & VAR_ARRAY)) return (dirstack_refresh(var));
+		if (!strcmp(var->key, "GROUPS") && (var->flags & VAR_ARRAY)) return (groups_fill(var));
 		if (!var->data.scalar) return;
 		if (var->flags & (VAR_ARRAY | VAR_ASSOCIATIVE)) return;
 
@@ -284,10 +324,13 @@
 		dynamic_add(env, "BASH_COMMAND", VAR_NONE);
 		dynamic_add(env, "HISTCMD", VAR_INTEGER);
 
-		// DIRSTACK es un array, vacío hasta que se lee, como en bash (set lo muestra así)
-		if (!variable_array_set(env, "DIRSTACK", 0, "", 0, 0) && !variable_array_remove(env, "DIRSTACK", 0)) {
-			t_var *var = variable_get(env, "DIRSTACK", 0);
+		// DIRSTACK y GROUPS son arrays, vacíos hasta que se leen, como en bash (set los muestra así)
+		const char *arrays[2] = {"DIRSTACK", "GROUPS"};
+		for (int i = 0; i < 2; ++i) {
+			if (variable_array_set(env, arrays[i], 0, "", 0, 0) || variable_array_remove(env, arrays[i], 0)) continue;
+			t_var *var = variable_get_stored(env, arrays[i], 0);
 			if (var) var->flags |= VAR_DYNAMIC;
+			if (var && i) var->flags |= VAR_NOASSIGN;
 		}
 		shell.error = 0;
 

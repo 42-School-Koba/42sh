@@ -72,6 +72,15 @@
 	// Los errores de una asignación, con el nombre del builtin delante si viene de declare o
 	// local, como en bash. El de solo lectura va solo con el nombre, también desde readonly y
 	// export, y en modo POSIX es un error de asignación de un builtin especial
+	// Si una noassign (variable_noassign) es además de solo lectura
+	static int noassign_readonly(const char *name) {
+		if (function_stack_variable(name)) return ((function_stack_flags(name) & VAR_READONLY) != 0);
+
+		const t_var *var = variable_get_stored(shell.env, name, 1);
+		shell.error = 0;
+		return (var && (var->flags & VAR_READONLY));
+	}
+
 	static int assignment_error(const char *builtin, const char *name, const char *subscript) {
 		if (shell.error == E_VAR_ARITHMETIC) return (1);
 		if (shell.error == E_VAR_READONLY) {
@@ -397,10 +406,15 @@
 		if (!target) return (free(copy), 1);
 		if (strcmp(target, assignment.name)) local = 0;
 
-		// Asignar a una de la pila (FUNCNAME, BASH_ARGV...) no hace nada, como dice el manual de
-		// bash, también con una lista (bash termina el shell sin avisar). Con readonly, el error
-		if (function_stack_variable(target)) {
-			int readonly = (function_stack_flags(target) & VAR_READONLY) != 0;
+		size_t		len = strlen(assignment.value);
+		int			failed = 0;
+		int			is_list = (compound && len >= 2 && assignment.value[0] == '(' && assignment.value[len - 1] == ')');
+
+		// Asignar a una noassign (FUNCNAME, BASH_ARGV, GROUPS...) no hace nada, como dice el
+		// manual de bash, también con una lista (bash aborta la orden sin avisar; docs/Mejoras.md).
+		// Con readonly, el error
+		if (variable_noassign(shell.env, target)) {
+			int readonly = noassign_readonly(target);
 			if (readonly) {
 				shell.error = E_VAR_READONLY;
 				assignment_error(builtin, assignment.name, assignment.subscript);
@@ -409,10 +423,6 @@
 			free(copy);
 			return (readonly);
 		}
-
-		size_t		len = strlen(assignment.value);
-		int			failed = 0;
-		int			is_list = (compound && len >= 2 && assignment.value[0] == '(' && assignment.value[len - 1] == ')');
 		// Sin builtin se queda el de quien llama (read, printf...), para los errores de declare -i
 		const char	*context = arith_context(builtin);
 		if (!builtin) arith_context(context);
@@ -460,9 +470,10 @@
 		char *target = reference_target(name);
 		if (!target) return (NULL);
 
-		// En una de la pila, los elementos no se guardan y no es un error, salvo con readonly
-		if (function_stack_variable(target) && !(function_stack_flags(target) & VAR_READONLY)) return (target);
-		if (function_stack_variable(target)) {
+		// En una noassign (FUNCNAME, GROUPS...), los elementos no se guardan y no es un error,
+		// salvo con readonly
+		if (variable_noassign(shell.env, target)) {
+			if (!noassign_readonly(target)) return (target);
 			shell.error = E_VAR_READONLY;
 			assignment_error(NULL, name, NULL);
 			return (free(target), NULL);

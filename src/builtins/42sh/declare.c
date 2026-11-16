@@ -140,12 +140,24 @@
 
 #pragma region "Print"
 
-	// La variable con ese nombre en el entorno actual, sin buscar en los de fuera
-	static t_var *find_here(const char *name) {
+	// La variable con ese nombre en un entorno, sin buscar en los de fuera
+	static t_var *find_in(const t_env *env, const char *name) {
 		for (int i = 0; i < HASH_SIZE; ++i)
-			for (t_var *var = shell.env->variable[i]; var; var = var->next)
+			for (t_var *var = env->variable[i]; var; var = var->next)
 				if (!strcmp(var->key, name)) return (var);
 		return (NULL);
+	}
+
+	// La del entorno actual
+	static t_var *find_here(const char *name) {
+		return (find_in(shell.env, name));
+	}
+
+	// Una de solo lectura que impide hacer local su nombre: solo la global, como en bash. La
+	// local de solo lectura de otra función, no: la nueva la tapa
+	static int readonly_global(const t_var *visible) {
+		if (!visible || !(visible->flags & VAR_READONLY)) return (0);
+		return (find_in(variable_global_env(shell.env), visible->key) == visible);
 	}
 
 	// declare -p: sin nombres, todas las variables con los atributos pedidos; con nombres, cada una,
@@ -269,7 +281,7 @@
 
 			if (local && find_here(name)) return (0);
 			if (!local && visible) return (0);
-			if (local && visible && (visible->flags & VAR_READONLY)) return (declare_error(builtin, name, "readonly variable"));
+			if (local && readonly_global(visible)) return (declare_error(builtin, name, "readonly variable"));
 			if (local && visible && shell.options.localvar_inherit) {
 				if (declare_inherit(name, visible)) return (declare_error(builtin, name, "cannot assign"));
 				return (0);
@@ -362,6 +374,19 @@
 			return (0);
 		}
 
+		// GROUPS con valor o local, como declare_stack: declare, typeset y local avisan, sin tocar
+		// los atributos; export y readonly no le dan el valor, pero sí ponen el atributo
+		// (declare_attribute)
+		static int declare_noassign(const char *name, int has_value, int local, const char *builtin) {
+			const t_var	*var = variable_get_stored(shell.env, name, 1);
+			int			quiet = (!strcmp(builtin, "export") || !strcmp(builtin, "readonly"));
+
+			shell.error = 0;
+			if (!quiet && (has_value || local))						return (declare_error(builtin, name, "variable may not be assigned value"));
+			if (has_value && var && (var->flags & VAR_READONLY))	return (declare_error(builtin, name, "readonly variable"));
+			return (0);
+		}
+
 	#pragma endregion
 
 	#pragma region "Follow"
@@ -431,6 +456,15 @@
 			// dan. Los atributos sí se quedan
 			if (function_stack_variable(name)) {
 				int failed = declare_stack(name, set, unset, has_value, local, builtin);
+				free(name);
+				free(followed);
+				return (failed);
+			}
+
+			// GROUPS, lo mismo, pero es un array de verdad: sin valor, los atributos son los de
+			// cualquier variable
+			if (variable_noassign(shell.env, name) && (local || has_value)) {
+				int failed = declare_noassign(name, has_value, local, builtin);
 				free(name);
 				free(followed);
 				return (failed);
@@ -561,12 +595,45 @@
 			|| !strcmp(name, "export") || !strcmp(name, "readonly"));
 	}
 
-	// nombre=(...) en una orden de declaración con -a o -A: antes de expandir la lista, bash
-	// declara la variable con ese tipo (expand_declaration_argument) y, si no puede, descarta la
-	// orden. El aviso sale sin el nombre del builtin o, si la variable no es de la función que se
-	// ejecuta, con el de la función. Con declare, typeset y local en una función el error no
-	// descarta: el builtin avisa otra vez y sigue. Devuelve 1 si hay que descartar la orden
-	int declare_compound_check(const char *command, const char *text, int associative, int global) {
+	// El prefijo de los avisos de declare_compound_check: la orden que ejecuta el texto, como el
+	// this_command_name de bash: eval, . o la función, salvo con la variable local de la función
+	static const char *compound_running(const t_var *here) {
+		if (shell.eval_depth && shell.eval_call == shell.call)	return ("eval");
+		if (shell.call && !shell.call->function)				return (shell.call->command);
+		if (shell.call && !here)								return (shell.call->function->name);
+		return (NULL);
+	}
+
+	// nombre=(...) sobre una variable de solo lectura, como expand_declaration_argument de
+	// bash. Si la orden crea una local de la función (declare, typeset o local sin -g, y sin una
+	// local que ya exista), la global de solo lectura avisa con el prefijo de compound_running y
+	// no descarta: el builtin avisa otra vez y sigue. Si no, asigna fuera del builtin: avisa sin
+	// prefijo y descarta. Las noassign (GROUPS, FUNCNAME...) no cuentan: asignarlas no hace nada
+	// (docs/Mejoras.md) y el builtin da los avisos. Devuelve 1 si hay que descartar la orden
+	static int compound_protected(const char *name, int creates_local, const t_var *here) {
+		if (variable_noassign(shell.env, name)) return (0);
+
+		const t_var *visible = variable_get(shell.env, name, 0);
+		shell.error = 0;
+		if (!creates_local) {
+			if (visible && (visible->flags & VAR_READONLY)) error_print("%s: readonly variable", name);
+			return (visible && (visible->flags & VAR_READONLY));
+		}
+		if (!readonly_global(visible)) return (0);
+
+		const char *running = compound_running(here);
+		if (running)	error_print("%s: %s: readonly variable", running, name);
+		else			error_print("%s: readonly variable", name);
+		return (0);
+	}
+
+	// nombre=(...) en una orden de declaración: antes de expandir la lista, bash declara la
+	// variable (expand_declaration_argument) y, si no puede, descarta la orden. Con -a o -A
+	// (typed), con ese tipo: el aviso sale sin el nombre del builtin o, si la variable no es de
+	// la función que se ejecuta, con el de la función. Con declare, typeset y local en una
+	// función el error no descarta: el builtin avisa otra vez y sigue. Después, las de solo
+	// lectura y las noassign (compound_protected). Devuelve 1 si hay que descartar la orden
+	int declare_compound_check(const char *command, const char *text, int typed, int associative, int global) {
 		size_t len = 0;
 		while (text[len] && text[len] != '=' && !(text[len] == '+' && text[len + 1] == '=')) len++;
 		char *name = ft_strndup(text, len);
@@ -581,16 +648,14 @@
 		shell.error = 0;
 
 		const char *message = NULL;
-		if (var && associative && (var->flags & VAR_ARRAY))			message = "cannot convert indexed to associative array";
-		else if (var && !associative && (var->flags & VAR_ASSOCIATIVE))	message = "cannot convert associative to indexed array";
-		if (!message) return (free(name), 0);
+		if (typed && var && associative && (var->flags & VAR_ARRAY))			message = "cannot convert indexed to associative array";
+		else if (typed && var && !associative && (var->flags & VAR_ASSOCIATIVE))	message = "cannot convert associative to indexed array";
+		if (!message) {
+			int discard = compound_protected(name, forcelocal && !global && !here, here);
+			return (free(name), discard);
+		}
 
-		// El prefijo es la orden que ejecuta el texto, como el this_command_name de bash: eval,
-		// . o la función, salvo con la variable local de la función
-		const char *running = NULL;
-		if (shell.eval_depth && shell.eval_call == shell.call)	running = "eval";
-		else if (shell.call && !shell.call->function)			running = shell.call->command;
-		else if (shell.call && !here)							running = shell.call->function->name;
+		const char *running = compound_running(here);
 		if (running)	error_print("%s: %s: %s", running, name, message);
 		else			error_print("%s: %s", name, message);
 		free(name);
