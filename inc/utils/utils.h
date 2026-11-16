@@ -224,12 +224,9 @@
 		#define PATH		"/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 		#define PATH_MAX	4096
 
-		char	*normalize_path(char *path, int free_mode);
 		char	*resolve_path(const char *path);
 		char	*path_find_first(const char *cmd, const char *paths);
 		char	**path_find_all(char *cmd, char *paths);
-		char	*get_fullpath(char *path);
-		char	*get_fullpath_command(const char *value, int fullpath);
 		char	*get_cwd(char *sender);
 		char	*correct_path(char *path);
 		char	*physical_path(const char *path);

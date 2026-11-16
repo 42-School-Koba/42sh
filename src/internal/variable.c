@@ -149,10 +149,6 @@
 			size_t	len = ft_strlen(key);
 
 			if (!len || (!isalpha(key[0]) && key[0] != '_'))	ret = 1;
-			if (!strcmp(key, "42_SH"))							ret = 0;
-			if (!strcmp(key, "42_SUBSHELL"))					ret = 0;
-			if (!strcmp(key, "42_VERSION"))						ret = 0;
-			if (!strcmp(key, "42_PID"))							ret = 0;
 
 			for (size_t i = 1; i < len; ++i) {
 				if (!isalnum(key[i]) && key[i] != '_') {		ret = 1;		break; }
@@ -2143,6 +2139,8 @@
 		// HOSTNAME, HOSTTYPE, OSTYPE, MACHTYPE, SHELL y TERM, si no vienen del entorno, como bash:
 		// el nombre de la máquina, su arquitectura, el sistema, los tres juntos como un triplete de
 		// GNU, el shell del usuario en /etc/passwd (o /bin/sh) y dumb
+		static char g_triplet[512];		// MACHTYPE calculada, para SH42_VERSINFO
+
 		static void default_system(t_env *env) {
 			struct utsname	system;
 			char			host[256] = "";
@@ -2160,8 +2158,8 @@
 			#endif
 			const char *machine = (known) ? system.machine : "unknown";
 			int			pc = (!strcmp(machine, "x86_64") || (machine[0] == 'i' && !strcmp(machine + 2, "86")));
-			char		triplet[512];
-			snprintf(triplet, sizeof(triplet), "%s-%s-%s", machine, (pc) ? "pc" : "unknown", os);
+			char		*triplet = g_triplet;
+			snprintf(triplet, sizeof(g_triplet), "%s-%s-%s", machine, (pc) ? "pc" : "unknown", os);
 
 			default_add(env, "HOSTNAME", host, VAR_NONE, 0, 0);
 			default_add(env, "HOSTTYPE", (char *)machine, VAR_NONE, 0, 0);
@@ -2193,6 +2191,69 @@
 
 	#pragma endregion
 
+	// SH42_VERSINFO, como BASH_VERSINFO: un array de solo lectura con la versión mayor, la menor,
+	// el parche, la compilación, el estado y MACHTYPE. La del entorno no cuenta
+	static void default_versinfo(t_env *env) {
+		int		major = 0, minor = 0;
+		char	numbers[2][16];
+
+		sscanf(VERSION, "%d.%d", &major, &minor);
+		snprintf(numbers[0], sizeof(numbers[0]), "%d", major);
+		snprintf(numbers[1], sizeof(numbers[1]), "%d", minor);
+		const char *values[6] = {numbers[0], numbers[1], "0", "1", "release", g_triplet};
+
+		variable_unset(env, "SH42_VERSINFO", 0);
+		for (int i = 0; i < 6; ++i) variable_array_set(env, "SH42_VERSINFO", i, values[i], 0, 0);
+		t_var *var = variable_get_stored(env, "SH42_VERSINFO", 0);
+		if (var) var->flags = VAR_ARRAY | VAR_READONLY;
+		shell.error = 0;
+	}
+
+	// Una ruta hecha absoluta con el directorio actual, sin . ni .. (resolve_path). Al arrancar
+	// todavía no hay shell.dirs.cwd
+	static char *absolute_path(const char *path) {
+		if (path[0] == '/') return (resolve_path(path));
+
+		char *cwd = getcwd(NULL, 0);
+		if (!cwd) return (NULL);
+		char *joined = ft_strjoin_sep(cwd, "/", path, J_FREE_NONE);
+		free(cwd);
+		char *resolved = resolve_path(joined);
+		free(joined);
+		return (resolved);
+	}
+
+	// La ruta completa del shell, como get_bash_name: el nombre con el que se le llamó (sin el -
+	// de un login) hecho absoluto si lleva /, y si no, el primer ejecutable con ese nombre en el
+	// PATH. Si no se encuentra, el nombre tal cual
+	static char *shell_path(void) {
+		const char	*name = shell.name_exec;
+		char		*path = NULL;
+
+		if (strchr(name, '/')) path = absolute_path(name);
+		else {
+			const char *paths = variable_scalar_get(shell.env, "PATH");
+			while (paths && !path) {
+				// Un elemento vacío es el directorio actual
+				size_t		len = strcspn(paths, ":");
+				char		*dir = ft_strndup(paths, len);
+				char		*file = NULL;
+				struct stat	info;
+				if (dir && !*dir) dir = ft_strjoin(dir, ".", J_FREE_VAL_1);
+				if (dir) file = ft_strjoin_sep(dir, "/", name, J_FREE_NONE);
+				if (file && !stat(file, &info) && S_ISREG(info.st_mode) && !access(file, X_OK)) path = absolute_path(file);
+				free(file);
+				free(dir);
+				paths += len;
+				if (*paths)	paths++;
+				else		paths = NULL;
+			}
+		}
+		shell.error = 0;
+		if (!path) path = ft_strdup(name);
+		return (path);
+	}
+
 	int variable_initialize(t_env *env, const char **envp) {
 		if (!env) return (0);
 
@@ -2200,11 +2261,10 @@
 		shell_defaults(env);
 
 		// Shell
-		default_add(env,		"42_SH",			"PATH OF 42SH",					VAR_NONE,					1, 0);		//	Normal var but set value on start always
-		default_add(env,		"42_SUBSHELL",		"0",							VAR_NONE,					1, 0);		//	When modified, update (shell_level with value too) - Increment subshell_level in child when fork() or subshell
+		default_add(env,		"SH42",				shell_path(),					VAR_NONE,					1, 1);		//	Como BASH: la ruta del binario, siempre la calculada
 		default_add(env,		"BASH_SUBSHELL",	"0",							VAR_NONE,					1, 0);		//	Lo sube spawn en cada hijo, como bash
-		default_add(env,		"42_VERSION",		VERSION,						VAR_NONE,					1, 0);		//	Normal var but set value on start always
-		default_add(env,		"42_PID",			ft_itoa(shell.pid),				VAR_NONE,					1, 1);		//	Can be modified, but expand dinamic value
+		default_add(env,		"SH42_VERSION",		VERSION,						VAR_NONE,					1, 0);		//	Como BASH_VERSION, siempre la de 42sh
+		default_versinfo(env);
 		default_add(env,		"OPTIND",			"1",							VAR_INTEGER,				1, 0);		//	getopts, como en bash
 		default_add(env,		"OPTERR",			"1",							VAR_NONE,					1, 0);
 		default_add(env,		"PPID",				ft_itoa(shell.parent_pid),		VAR_INTEGER | VAR_READONLY,	1, 1);		//	De solo lectura, como en bash

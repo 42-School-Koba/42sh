@@ -29,7 +29,7 @@
 #pragma region "Spawn"
 
 	// Un hijo que ejecuta un subshell, un compuesto o algo en segundo plano es un subshell más.
-	// BASH_SUBSHELL y 42_SUBSHELL lo cuentan, como en bash. Un comando simple de un pipeline no.
+	// BASH_SUBSHELL lo cuenta, como en bash. Un comando simple de un pipeline no.
 	void subshell_enter(void) {
 		char level[32];
 
@@ -40,7 +40,6 @@
 		shell.subshell_level++;
 		snprintf(level, sizeof(level), "%d", shell.subshell_level);
 		variable_scalar_set(shell.env, "BASH_SUBSHELL", level, 0, VAR_NONE, 0);
-		variable_scalar_set(shell.env, "42_SUBSHELL", level, 0, VAR_NONE, 0);
 	}
 
 	// Como bash: sin procesos libres (EAGAIN), recoge los hijos que ya han terminado, avisa y

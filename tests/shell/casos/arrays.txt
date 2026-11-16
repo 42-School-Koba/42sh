@@ -150,7 +150,7 @@ declare -A e=([k]=v); export -a e=x; echo $?; declare -p e
 
 @ salida: listados de readonly y export con -a y -A
 declare -A m=([k]=v); declare -a i=(1); declare -x s=1; readonly m i
-readonly -a | grep -v BASH_VERSINFO; echo ==; readonly -A -p; echo ==; export -x m i; export -a; echo ==; export -pA
+readonly -a | grep -v 'BASH_VERSINFO\|SH42_VERSINFO'; echo ==; readonly -A -p; echo ==; export -x m i; export -a; echo ==; export -pA
 
 @ salida: readonly -n y export -n no crean la variable
 x=1; readonly -n r=x; readonly -n x; declare -p r x

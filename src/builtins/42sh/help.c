@@ -265,7 +265,7 @@
 			"variables - Names and meanings of some shell variables",
 			"Common shell variable names and usage.",
 			"\n"
-			"BASH_VERSION\tVersion information for this Bash.\n"
+			"SH42_VERSION\tVersion information for this 42sh.\n"
 			"CDPATH\tA colon-separated list of directories to search\n"
 			"\t\tfor directories given as arguments to `cd'.\n"
 			"GLOBIGNORE\tA colon-separated list of patterns describing filenames to\n"

@@ -505,5 +505,16 @@ Lo que bash tiene y 42sh no, a propósito.
 
 **bash:** `enable -f fichero nombre` carga un builtin de una biblioteca compartida escrita para bash (con la API de `loadables`), y `enable -d` lo quita.
 
-**42sh:** los builtins de bash cargables dependen de sus estructuras internas, así que no podrían funcionar con 42sh. `enable` no acepta `-f` ni `-d` (opción no válida) y su ayuda no las nombra.
+**42sh:** los builtins de bash cargables dependen de sus estructuras internas, así que no podrían funcionar con 42sh. `enable` no acepta `-f` ni `-d` (opción no válida) y su ayuda no las nombra. Por lo mismo no existe `BASH_LOADABLES_PATH`, que es donde `enable -f` busca las bibliotecas: si se asigna, es una variable normal.
+
+### `BASH`, `BASH_VERSION` y `BASH_VERSINFO`
+
+**bash:** `BASH` es la ruta del binario, `BASH_VERSION` la versión (`5.2.21(1)-release`) y `BASH_VERSINFO` un array de solo lectura con sus partes y `MACHTYPE`. Siempre existen, aunque vengan otras del entorno.
+
+**42sh:** no las crea. Con ellas, 42sh se presentaría como bash: `/etc/profile` carga `/etc/bash.bashrc` si `BASH` existe, y muchos scripts miran `BASH_VERSION` o `BASH_VERSINFO` para decidir si pueden usar lo propio de una versión de bash, que 42sh no tiene por qué tener igual. Las del entorno se quedan como cualquier otra variable. Sus equivalentes son `SH42` (la ruta del binario, calculada como la de `BASH`: absoluta, o buscada en el `PATH`), `SH42_VERSION` (`1.0`) y `SH42_VERSINFO` (`1`, `0`, `0`, `1`, `release` y `MACHTYPE`, de solo lectura), con el mismo comportamiento que las de bash: siempre toman el valor de 42sh, y las dos primeras se pueden asignar y borrar.
+
+```
+$ 42sh -c 'echo "[$BASH_VERSION] $SH42_VERSION ${SH42_VERSINFO[4]}"'
+[] 1.0 release
+```
 

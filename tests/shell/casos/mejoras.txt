@@ -442,3 +442,19 @@ rc: 0
 BASH_ARGV0=k
 --- stderr
 --- ficheros
+
+@ mejora: BASH, BASH_VERSION y BASH_VERSINFO no existen; SH42, SH42_VERSION y SH42_VERSINFO son sus equivalentes
+echo "[${BASH-}][${BASH_VERSION-}][${#BASH_VERSINFO[@]}]"; [ -x "$SH42" ] && case $SH42 in /*) echo absoluta;; esac
+echo "$SH42_VERSION ${SH42_VERSINFO[0]}.${SH42_VERSINFO[1]} ${SH42_VERSINFO[4]} $([ "${SH42_VERSINFO[5]}" = "$MACHTYPE" ] && echo machtype)"
+SH42=x; unset SH42_VERSION; echo "$SH42 [${SH42_VERSION-}]"
+SH42_VERSINFO[0]=9
+@@
+rc: 1
+--- stdout
+[][][0]
+absoluta
+1.0 1.0 release machtype
+x []
+--- stderr
+42sh: line 4: SH42_VERSINFO: readonly variable
+--- ficheros
