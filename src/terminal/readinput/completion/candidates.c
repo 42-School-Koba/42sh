@@ -223,7 +223,8 @@
 			add_builtins(matches, prefix);
 			add_hashed(matches, prefix);
 			add_path(matches, prefix);
-			add_files(matches, NULL, prefix, FILES_DIRECTORY);
+			// Los directorios del actual, solo si no hay ninguna orden, como bash
+			if (!matches->count) add_files(matches, NULL, prefix, FILES_DIRECTORY);
 		}
 
 	#pragma endregion

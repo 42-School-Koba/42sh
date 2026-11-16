@@ -696,6 +696,21 @@ def test_segundo_tab_lista(home):
 	return False, f"pantalla: {[row for row in lines if row]}"
 
 
+def test_ordenes_y_directorios(home):
+	"""En posición de comando, los directorios del actual solo se ofrecen si no hay ninguna orden,
+	como bash; una orden que se llama como un directorio se completa igual (docs/Mejoras.md)."""
+	d = os.path.join(home, "od")
+	for name in ("unalias", "unalx", "zzdir", "kkd1", "kkd2"):
+		os.makedirs(os.path.join(d, name))
+	setup = [f"cd {d}", "zzcmd() { :; }"]
+	checks = [("zz\t", "zzcmd "), ("zzd\t", "zzdir/"), ("unali\t", "unalias "), ("kk\t", "kkd")]
+	for keys, expected in checks:
+		prompt, _, line = completion_line(home, setup, keys)
+		if line != (prompt + expected).rstrip():
+			return False, f"{keys!r}: la línea queda {line!r}, se esperaba {expected!r}"
+	return True, ""
+
+
 def test_completar_programable(home):
 	"""complete como bash: -F con COMPREPLY, -W, -o nospace y filenames, -D, -E y compopt dentro de
 	la función. Una orden sin especificación se completa como siempre."""

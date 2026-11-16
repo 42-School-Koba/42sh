@@ -444,6 +444,12 @@ $ 42sh -c 'v="a b"; set -x; for x in $v; do :; done'
 
 **42sh:** el segundo Tab ya lista las opciones.
 
+## Una orden que se llama como un directorio del directorio actual
+
+**bash:** al completar el nombre de una orden, readline mira si en el directorio actual hay un directorio con ese nombre: si lo hay, en la lista sale con `/` (`unalias/` si existe `./unalias`, y `./` para el builtin `.`), y al completarla no pone el espacio detrás.
+
+**42sh:** las órdenes se listan y se completan igual haya o no un directorio con su nombre. Los directorios del directorio actual solo se ofrecen, como en bash, si no hay ninguna orden.
+
 ## Ausencias
 
 Lo que bash tiene y 42sh no, a propósito.
