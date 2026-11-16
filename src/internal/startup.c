@@ -275,6 +275,10 @@
 										shell.mode = MD_INTERACTIVE;
 		else							shell.mode = MD_STDIN;
 
+		// Con -i y -c o un script también es interactivo, como en bash, aunque no lea con el
+		// editor ni use el historial
+		shell.interactive = (shell.startup.interactive || shell.mode == MD_INTERACTIVE);
+		if (shell.interactive) option_set("expand_aliases", 1, O_SHOPT);
 		if (shell.mode != MD_INTERACTIVE) return;
 		option_set("emacs", 1, O_SET);
 		option_set("history", 1, O_SET);
@@ -330,7 +334,7 @@
 	// --norc. Si no existe no se avisa, como en bash. Tampoco si al arrancar el usuario o el
 	// grupo real y el efectivo no coincidían
 	void startup_rcfile(void) {
-		if (shell.mode != MD_INTERACTIVE || shell.startup.norc || shell.running_setuid) return;
+		if (!shell.interactive || shell.startup.norc || shell.running_setuid) return;
 
 		char *path = NULL;
 		if (shell.startup.rcfile)	path = ft_strdup(shell.startup.rcfile);

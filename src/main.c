@@ -37,12 +37,12 @@
 		initialize(argv, envp);
 		startup_parse(argc, argv);
 		signals_set();
-		if (shell.mode == MD_INTERACTIVE) job_control_initialize();
+		if (shell.interactive) job_control_initialize();
 		startup_rcfile();
 		// Las restricciones empiezan después del fichero de arranque, como en bash
 		if (shell.options.restricted_shell) shell_restrict();
 		if (shell.mode == MD_INTERACTIVE) history_initialize();
-		if (shell.mode == MD_INTERACTIVE) mail_initialize();
+		if (shell.interactive) mail_initialize();
 
 		if (shell.mode == MD_ARGUMENT)		read_input((char *)shell.startup.command);
 		else if (shell.mode == MD_FILE)		read_input((char *)shell.startup.script);

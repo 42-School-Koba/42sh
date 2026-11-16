@@ -105,8 +105,8 @@
 		if (find_long_option(result, "version"))	return (free_options(result), version());
 
 
-		if (shell.login_shell  && shell.mode == MD_INTERACTIVE && !shell.is_child)	print(STDERR_FILENO, "logout\n", P_RESET_PRINT);
-		if (!shell.login_shell && shell.mode == MD_INTERACTIVE && !shell.is_child)	print(STDERR_FILENO, "exit\n", P_RESET_PRINT);
+		if (shell.login_shell  && shell.interactive && !shell.is_child)	print(STDERR_FILENO, "logout\n", P_RESET_PRINT);
+		if (!shell.login_shell && shell.interactive && !shell.is_child)	print(STDERR_FILENO, "exit\n", P_RESET_PRINT);
 
 		// Con trabajos detenidos, el primer exit solo avisa, como bash
 		if (jobs_block_exit()) return (free_options(result), 1);

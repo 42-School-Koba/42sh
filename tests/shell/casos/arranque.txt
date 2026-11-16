@@ -75,3 +75,14 @@ env GLOBIGNORE='*.x' $0 -c 'echo *; shopt dotglob; GLOBIGNORE=*.x; echo *; shopt
 env GLOBIGNORE='*.x' $0 -p -c 'echo *; GLOBIGNORE=*.x; echo *; shopt dotglob; unset GLOBIGNORE; shopt dotglob'
 f() { local GLOBIGNORE=b; echo *; }; f; echo *
 
+@ salida: con -i y -c o un script el shell es interactivo: lee el fichero de arranque, expande alias, crea PS1, PS2 y MAILCHECK, los errores van sin línea, y uno que abandona la línea no termina el shell
+cat > s <<'FIN'
+unset HISTFILE; alias ll="echo alias ok"
+echo $- | tr -d H; ll; declare -p PS2 MAILCHECK; echo ${x?}; echo misma
+echo otra; f() { echo ${y?}; }; f; echo sigue
+exec /nada; echo tras exec
+FIN
+$0 --norc -ic "$(cat s)" </dev/null 2>&1 | grep -v "job control\|process group" | sed 's/^[a-z0-9]*: //'; echo "rc=${PIPESTATUS[0]}"
+$0 --norc -i s </dev/null 2>&1 | grep -v "job control\|process group" | sed 's/^[a-z0-9]*: //'; echo "rc=${PIPESTATUS[0]}"
+rm s
+

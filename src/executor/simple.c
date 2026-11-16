@@ -82,7 +82,7 @@
 		shell.builtin_running = outer_running;
 		if (exit_code == -1) exit_code = shell.exit_code;
 
-		if (special && shell.builtin_failed && shell.options.posix && shell.mode != MD_INTERACTIVE && !executor_ignoring_errors())
+		if (special && shell.builtin_failed && shell.options.posix && !shell.interactive && !executor_ignoring_errors())
 			shell.exit = 1;
 		shell.builtin_failed = outer_failed;
 
@@ -180,7 +180,7 @@
 
 	// shopt -s autocd: en modo interactivo, un directorio solo es cd directorio
 	static int is_autocd(const char *name) {
-		if (!shell.options.autocd || shell.mode != MD_INTERACTIVE) return (0);
+		if (!shell.options.autocd || !shell.interactive) return (0);
 		return (is_directory(name));
 	}
 
@@ -201,7 +201,7 @@
 		// descarta el resto de la orden. En modo POSIX, un shell no interactivo termina, y bash -c
 		// sale entonces con 127, y no con 1 como desde un script: se copia para que coincida
 		static int assignment_fatal(void) {
-			if (!shell.options.posix || shell.mode == MD_INTERACTIVE) {
+			if (!shell.options.posix || shell.interactive) {
 				shell.discard = DISCARD_COMMAND;
 				return (1);
 			}
@@ -246,7 +246,7 @@
 		// builtin especial termina un shell no interactivo, como en bash, aunque esté a la
 		// izquierda de || o detrás de !
 		static int redirection_failed(int special) {
-			if (special && shell.options.posix && shell.mode != MD_INTERACTIVE) shell.exit = 1;
+			if (special && shell.options.posix && !shell.interactive) shell.exit = 1;
 			return (1);
 		}
 

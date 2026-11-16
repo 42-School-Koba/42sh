@@ -81,7 +81,7 @@
 		if (index < 0 || index >= TRAP_COUNT) return;
 
 		int is_signal = (index > 0 && index < NSIG);
-		if (is_signal && signal_ignored_at_start(index) && shell.mode != MD_INTERACTIVE) return;
+		if (is_signal && signal_ignored_at_start(index) && !shell.interactive) return;
 
 		free(g_traps[index]);
 		g_traps[index] = NULL;

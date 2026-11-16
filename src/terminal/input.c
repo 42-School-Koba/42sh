@@ -259,7 +259,7 @@
 
 			shell.lineno = node->line;
 			if (getenv("SH42_DEBUG_AST")) node_dump(node);
-			if (shell.options.noexec && shell.mode != MD_INTERACTIVE) return;
+			if (shell.options.noexec && !shell.interactive) return;
 			execute(node);
 			executor_checkpoint();
 
@@ -298,10 +298,10 @@
 				if (shell.options.onecmd && main_input) shell.exit = 1;
 
 				// shift 1 2 o exit 1 2 vuelven a la entrada principal: dejan un eval o un . a medias,
-				// y terminan la cadena de -c. En un script se sigue con la orden siguiente
+				// y terminan la cadena de -c, salvo con -i. En un script se sigue con la orden siguiente
 				if (shell.discard == DISCARD_TOP) {
 					shell.exit_code = 1;
-					if (parser->outer || parser->source == SOURCE_ARGUMENT) return (count);
+					if (parser->outer || (parser->source == SOURCE_ARGUMENT && !shell.interactive)) return (count);
 					shell.discard = DISCARD_NONE;
 				}
 

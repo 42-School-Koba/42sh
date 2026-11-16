@@ -295,7 +295,7 @@
 	void signal_install(int sig) {
 		if (sig <= 0 || sig >= NSIG || sig == SIGKILL || sig == SIGSTOP) return;
 
-		int			interactive = (shell.mode == MD_INTERACTIVE);
+		int			interactive = (shell.interactive);
 		const char	*trap = trap_command(sig);
 
 		if (!interactive && signal_ignored_at_start(sig))	return (signal_handle(sig, SIG_IGN));

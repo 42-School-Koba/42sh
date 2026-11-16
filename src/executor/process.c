@@ -151,11 +151,11 @@
 			const int sig = WTERMSIG(status);
 			if (sig == SIGPIPE) return;
 			if (sig == SIGINT) {
-				if (shell.mode == MD_INTERACTIVE && !background) write(STDERR_FILENO, "\n", 1);
+				if (shell.interactive && !background) write(STDERR_FILENO, "\n", 1);
 				return;
 			}
 
-			if (!background && (shell.mode == MD_INTERACTIVE || sig == SIGTERM)) {
+			if (!background && (shell.interactive || sig == SIGTERM)) {
 				const char *core = "";
 				if (WCOREDUMP(status)) core = " (core dumped)";
 				dprintf(STDERR_FILENO, "%s%s\n", signal_description(sig), core);

@@ -398,7 +398,7 @@
 			} else if (value) error = errno;
 		}
 
-		if (!changed && alternatives && shell.options.cdspell && shell.mode == MD_INTERACTIVE) {
+		if (!changed && alternatives && shell.options.cdspell && shell.interactive) {
 			char *corrected = correct_path(target);
 			if (corrected && change_to_directory(corrected, physical)) {
 				changed = 1;

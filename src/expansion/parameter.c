@@ -200,7 +200,7 @@
 
 			for (size_t i = 0; letters[i]; ++i) {
 				int active = option_get_char(letters[i]) > 0;
-				if (letters[i] == 'i') active = (shell.mode == MD_INTERACTIVE);
+				if (letters[i] == 'i') active = (shell.interactive);
 				if (letters[i] == 'r') active = shell.restricted;
 				if (active) flags[len++] = letters[i];
 			}

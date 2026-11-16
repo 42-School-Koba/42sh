@@ -335,14 +335,22 @@
 
 #pragma region "Initialize"
 
-	// En modo interactivo, PS1 (el prompt de 42sh) y PS2, si no vienen del entorno, como bash
+	// En un shell interactivo, PS1 (el prompt de 42sh), PS2 y MAILCHECK, si no vienen del
+	// entorno, como bash. El historial solo lo usa el modo interactivo, y sus variables también
 	int prompt_initialize() {
 		// \# cuenta desde 1 las órdenes leídas en modo interactivo; fuera de él, como bash, es 0
 		shell.command_number = (shell.mode == MD_INTERACTIVE);
-		if (shell.mode == MD_INTERACTIVE) {
+		if (shell.interactive) {
 			if (!variable_get(shell.env, "PS1", 1)) variable_scalar_set(shell.env, "PS1", PS1_DEFAULT, 0, VAR_NONE, 0);
 			if (!variable_get(shell.env, "PS2", 1)) variable_scalar_set(shell.env, "PS2", "> ", 0, VAR_NONE, 0);
 
+			// MAILCHECK cada 60 segundos (600 en modo POSIX), entera aunque venga del entorno
+			if (!variable_get(shell.env, "MAILCHECK", 1)) variable_scalar_set(shell.env, "MAILCHECK", (shell.options.posix) ? "600" : "60", 0, VAR_NONE, 0);
+			t_var *mailcheck = variable_get(shell.env, "MAILCHECK", 1);
+			if (mailcheck) mailcheck->flags |= VAR_INTEGER;
+			shell.error = 0;
+		}
+		if (shell.mode == MD_INTERACTIVE) {
 			// El historial, como bash: HISTFILE, y 500 órdenes en memoria y en el fichero
 			if (!variable_get(shell.env, "HISTFILE", 1)) {
 				char *home = get_home();
@@ -353,10 +361,6 @@
 			}
 			if (!variable_get(shell.env, "HISTSIZE", 1)) variable_scalar_set(shell.env, "HISTSIZE", "500", 0, VAR_NONE, 0);
 			if (!variable_get(shell.env, "HISTFILESIZE", 1)) variable_scalar_set(shell.env, "HISTFILESIZE", "500", 0, VAR_NONE, 0);
-			// MAILCHECK cada 60 segundos (600 en modo POSIX), entera aunque venga del entorno
-			if (!variable_get(shell.env, "MAILCHECK", 1)) variable_scalar_set(shell.env, "MAILCHECK", (shell.options.posix) ? "600" : "60", 0, VAR_NONE, 0);
-			t_var *mailcheck = variable_get(shell.env, "MAILCHECK", 1);
-			if (mailcheck) mailcheck->flags |= VAR_INTEGER;
 			shell.error = 0;
 		}
 

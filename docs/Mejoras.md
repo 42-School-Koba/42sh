@@ -462,6 +462,12 @@ $ 42sh -c 'v="a b"; set -x; for x in $v; do :; done'
 
 **42sh:** cuenta la `/`, y entre columnas quedan siempre al menos dos espacios.
 
+## El historial con `-i` y un script
+
+**bash:** `bash -i script` guarda en `~/.bash_history` cada línea del script, como si se hubieran escrito a mano, y expande `!` en ellas. Con `bash -ic`, el historial está activado (`set -o history`, `$-` lleva `H`) pero no guarda nada.
+
+**42sh:** con `-i` y `-c` o un script, el shell es interactivo en todo lo demás (fichero de arranque, alias, `PS1`, señales, control de trabajos, mensajes), pero el historial solo lo usa el modo interactivo que lee órdenes: no se guardan las líneas del script ni se expande `!`, y `history` y `histexpand` siguen desactivadas.
+
 ## Ausencias
 
 Lo que bash tiene y 42sh no, a propósito.

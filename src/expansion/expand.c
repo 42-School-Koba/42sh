@@ -43,7 +43,7 @@
 	// El interactivo abandona la línea
 	void expansion_fatal(void) {
 		g_status = 1;
-		if (shell.mode == MD_INTERACTIVE && !shell.is_child) {
+		if (shell.interactive && !shell.is_child) {
 			shell.discard = DISCARD_TOP;
 			return;
 		}
@@ -388,7 +388,7 @@
 			int		failed = arith_expand(part->value, part->len, NULL, &value);
 
 			if (failed > 0) {
-				if (shell.options.posix && shell.mode != MD_INTERACTIVE && !shell.exit)	expansion_fatal();
+				if (shell.options.posix && !shell.interactive && !shell.exit)	expansion_fatal();
 				else																	arith_discard();
 			}
 			if (failed) return (-1);

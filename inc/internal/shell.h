@@ -76,6 +76,7 @@
 		} t_env;
 
 		typedef struct s_shell {
+			int				interactive;			// shell interactivo (interactive_shell de bash): el modo interactivo o -i
 			t_mode			mode;					// Execution mode (MD_INTERACTIVE, SRC_NON_INTERACTIVE, MD_STDIN, MD_ARGUMENT, MD_FILE)
 			int				is_child;				// This process is a child of the shell (spawn)
 			int				lineno;					// LINENO: line of the command being executed

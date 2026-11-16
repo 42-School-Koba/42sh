@@ -53,7 +53,7 @@
 
 		if (terminal.pending_interrupt) {
 			terminal.pending_interrupt = 0;
-			if (shell.mode != MD_INTERACTIVE) {
+			if (!shell.interactive) {
 				shell_die_by_signal(SIGINT);
 				return;
 			}

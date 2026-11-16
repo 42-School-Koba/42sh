@@ -514,7 +514,7 @@
 			const t_process	*deciding = deciding_process(job);
 
 			if (!deciding || !WIFSIGNALED(deciding->status)) return (0);
-			if (job_control_active() && shell.mode == MD_INTERACTIVE) return (0);
+			if (job_control_active() && shell.interactive) return (0);
 
 			int sig = WTERMSIG(deciding->status);
 			if (sig == SIGINT || sig == SIGPIPE || sig == SIGTERM) return (0);
@@ -577,7 +577,7 @@
 	} t_silent;
 
 	static t_silent silent_notify(void) {
-		if (shell.mode == MD_INTERACTIVE) {
+		if (shell.interactive) {
 			if (job_control_active()) return (SILENT_NONE);
 			return (SILENT_ALL);
 		}
@@ -658,7 +658,7 @@
 				if (!signaled_report(job) && job_control_active()) job_print(job, JOB_FORMAT_STANDARD, STDERR_FILENO);
 			} else if (job_is_stopped(job) && job_control_active()) {
 				// Como bash, en un shell no interactivo con un salto de línea delante
-				if (shell.mode != MD_INTERACTIVE) write(STDERR_FILENO, "\n", 1);
+				if (!shell.interactive) write(STDERR_FILENO, "\n", 1);
 				job_print(job, JOB_FORMAT_STANDARD, STDERR_FILENO);
 			}
 		}
@@ -701,7 +701,7 @@
 		static void job_interrupted(const t_process *deciding) {
 			int killed = (deciding && WIFSIGNALED(deciding->status) && WTERMSIG(deciding->status) == SIGINT);
 
-			if (shell.mode == MD_INTERACTIVE) {
+			if (shell.interactive) {
 				if (killed) shell.interrupted = 1;
 				return;
 			}
@@ -782,7 +782,7 @@
 		reset_current();
 		g_starting = NULL;
 
-		if (shell.mode == MD_INTERACTIVE && !shell.is_child)
+		if (shell.interactive && !shell.is_child)
 			dprintf(STDERR_FILENO, "[%d] %ld\n", job->number, (long)shell.last_background);
 	}
 
@@ -960,7 +960,7 @@
 	// checkjobs) el primer intento de salir avisa y no sale; el segundo seguido, sí. Devuelve 1
 	// si no hay que salir. Quien llama ya ha contado su orden en command_count
 	int jobs_block_exit(void) {
-		if (shell.mode != MD_INTERACTIVE || shell.is_child || !job_control_active()) return (0);
+		if (!shell.interactive || shell.is_child || !job_control_active()) return (0);
 
 		jobs_reap();
 		int stopped = jobs_have_stopped();

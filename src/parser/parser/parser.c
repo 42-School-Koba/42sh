@@ -343,7 +343,8 @@
 		// Prefijo de los errores de ejecución, como en bash: "42sh: line N" con -c o stdin (o el
 		// $0 dado a -c, como en 42sh -c 'orden' nombre),
 		// "fichero: line N" en un script o en un fichero leído con . y solo "42sh" en modo
-		// interactivo. Un eval usa el de la entrada que lo llama. Dentro de una función, el
+		// interactivo, también en un . o con -i y -c o un script (error_prolog de bash). Un eval
+		// usa el de la entrada que lo llama. Dentro de una función, el
 		// fichero donde se definió: "main" desde stdin y "environment" con -c. En la primera
 		// línea de una función importada del entorno, que es la 0, sin número, como bash
 		void parser_runtime_prefix(char *out, size_t size) {
@@ -351,10 +352,14 @@
 			const t_parser	*parser = message_parser(&in_function);
 
 			const char *at = line_separator(shell.builtin_running);
+			if (shell.interactive) {
+				snprintf(out, size, "%s", shell.name);
+				return;
+			}
 			// Un eval sin entrada debajo, como la trampa EXIT al acabar el script: el nombre de la
 			// entrada principal, como bash, y la línea dentro del texto de la trampa
 			if (!parser && g_active && shell.mode == MD_FILE && shell.startup.script)	snprintf(out, size, "%s%s%d", shell.startup.script, at, shell.lineno);
-			else if (!parser && g_active && shell.mode != MD_INTERACTIVE)			snprintf(out, size, "%s%s%d", shell.message_name, at, shell.lineno);
+			else if (!parser && g_active && !shell.interactive)			snprintf(out, size, "%s%s%d", shell.message_name, at, shell.lineno);
 			else if (!parser || parser->source == SOURCE_INTERACTIVE)				snprintf(out, size, "%s", shell.name);
 			else if (in_function && shell.lineno <= 0)			snprintf(out, size, "%s", function_call_source());
 			else if (in_function)								snprintf(out, size, "%s%s%d", function_call_source(), at, shell.lineno);

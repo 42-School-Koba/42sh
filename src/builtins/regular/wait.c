@@ -316,7 +316,7 @@
 				}
 				// Fuera del modo interactivo, el del último & que ya había terminado se guarda, como
 				// mark_dead_jobs_as_notified de bash: true & sleep 1; wait; wait $! aún lo encuentra
-				if (!running && shell.mode != MD_INTERACTIVE && job_last_pid(job) == shell.last_background) continue;
+				if (!running && !shell.interactive && job_last_pid(job) == shell.last_background) continue;
 				job->waited = 1;
 				job_collected(job);
 			}

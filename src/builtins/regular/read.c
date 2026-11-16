@@ -377,7 +377,7 @@
 					free(in->edited);
 					in->edited = NULL;
 					in->edited_eof = 1;
-					if (shell.mode == MD_INTERACTIVE)	shell.interrupted = 1;
+					if (shell.interactive)	shell.interrupted = 1;
 					else								terminal.pending_interrupt = 1;
 					result->code = 128 + SIGINT;
 					result->assign = 0;

@@ -60,7 +60,7 @@
 		// shell no interactivo termina
 		int executor_throw_to_top(void) {
 			if (shell.exit_code < 128) shell.exit_code |= 128;
-			if (shell.mode == MD_INTERACTIVE)	shell.discard = DISCARD_TOP;
+			if (shell.interactive)	shell.discard = DISCARD_TOP;
 			else								shell.exit = 1;
 			return (shell.exit_code);
 		}

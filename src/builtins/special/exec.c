@@ -242,7 +242,8 @@
 			cleanup_pop(&exec.cleanup);
 			exec_release(&exec);
 
-			if (shell.is_child || (shell.mode != MD_INTERACTIVE && !shell.options.execfail)) shell.exit = 1;
+			// Como bash, termina si no es interactivo, y también con -i al leer un script
+			if (shell.is_child || ((!shell.interactive || shell.mode == MD_FILE) && !shell.options.execfail)) shell.exit = 1;
 			return (exit_code);
 		}
 
