@@ -22,6 +22,15 @@ En `ls /us` + ++tab++ solo se ofrece el contenido de `/` que empieza por `us`, y
 
 Los ficheros que empiezan por `.` solo se ofrecen si la palabra empieza por `.`.
 
+## Un PATH grande o lento
+
+Con la línea vacía, ++tab++ busca todas las órdenes de todos los directorios del `PATH`. En un `PATH` lento, como el de WSL con las carpetas de Windows (`/mnt/c/...`), eso puede tardar unos segundos. Para que el editor no se quede sin responder:
+
+- **Si llega una tecla mientras busca**, la búsqueda se abandona sin completar nada y la tecla se atiende al momento. Solo se abandona una búsqueda que ya lleva un cuarto de segundo: lo escrito deprisa justo detrás de ++tab++ (`cd Doc` + ++tab++ + `/`) se completa como siempre.
+- **Lo leído de cada directorio se guarda**, así que el siguiente ++tab++ es inmediato. Lo guardado vale mientras no cambie la fecha de modificación del directorio, que cambia al crear, borrar o renombrar un fichero. Con un prefijo (`ex` + ++tab++), cada opción se vuelve a comprobar. Con la línea vacía no se vuelve a comprobar si cada fichero sigue siendo ejecutable, así que un programa al que se le acaba de quitar el permiso de ejecución todavía puede salir en esa lista.
+
+bash no guarda nada ni abandona la búsqueda: con el mismo `PATH` tarda más y no escribe nada hasta acabar. Con bash-completion instalado no se nota, porque con la línea vacía completa ficheros del directorio actual en vez de órdenes.
+
 ## Según la orden
 
 Algunos builtins completan lo que esperan, sin configurar nada:

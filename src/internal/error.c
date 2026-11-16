@@ -189,6 +189,7 @@
 		history_file_clear();
 		history_expansion_free();
 		compspec_clear();
+		command_cache_clear();
 		alias_clear();
 		builtin_clear();
 		hash_destroy();

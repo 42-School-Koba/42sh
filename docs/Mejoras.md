@@ -402,6 +402,12 @@ $ 42sh -c 'v="a b"; set -x; for x in $v; do :; done'
 + :
 ```
 
+## Tab con la línea vacía y un PATH lento
+
+**bash:** con la línea vacía, Tab busca todas las órdenes de todos los directorios del `PATH` cada vez, con un `stat` por fichero, y no lee el teclado hasta acabar. En WSL, con las carpetas de Windows en el `PATH`, son unos 20 segundos sin poder escribir. Pasa en cada Tab.
+
+**42sh:** lo leído de cada directorio del `PATH` se guarda mientras no cambie su fecha de modificación, y el permiso de ejecución se mira en el mismo `stat`, sin otra llamada. Con el mismo `PATH`, el primer Tab tarda unos 3 segundos y los siguientes son inmediatos. Si llega una tecla mientras busca (pasado un cuarto de segundo), deja la búsqueda y atiende la tecla al momento.
+
 ## `progcomp_alias` con un alias que empieza por su nombre
 
 **bash:** con `progcomp_alias`, si una orden sin especificación de `complete` es un alias, busca la de la primera palabra de su valor, y si esa también es un alias, sigue. Con un alias como `alias ls='ls -F'`, la primera palabra vuelve a ser el mismo alias: da 32 vueltas y escribe `warning: programmable_completion: ls: possible retry loop` en mitad de la línea que se edita.

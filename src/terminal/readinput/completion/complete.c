@@ -686,7 +686,12 @@
 			completion_free(&completion);
 			return;
 		}
-		matches_collect(&completion, &matches);
+		// Si llega una tecla mientras se buscan, nada: la tecla se atiende al momento
+		if (!matches_collect_interruptible(&completion, &matches)) {
+			forget_tab();
+			completion_free(&completion);
+			return;
+		}
 		if (filename_kind(completion.kind)) matches_fignore(&matches);
 		finish_completion(&completion, &matches, repeated);
 		matches_free(&matches);

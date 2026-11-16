@@ -147,6 +147,8 @@
 
 	// Opciones
 	void	matches_collect(const t_completion *completion, t_matches *matches);
+	int		matches_collect_interruptible(const t_completion *completion, t_matches *matches);
+	void	command_cache_clear(void);
 	void	matches_free(t_matches *matches);
 	void	matches_append(t_matches *matches, const char *name, int directory);
 	void	matches_sort(t_matches *matches);

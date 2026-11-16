@@ -497,6 +497,45 @@ def test_completar_comando_del_path(home):
 	return False, f"la línea queda {line!r}"
 
 
+def test_cache_de_ordenes(home):
+	"""Las órdenes del PATH se guardan por directorio: un ejecutable nuevo, o un fichero al que
+	se le da permiso de ejecución, sale en el Tab siguiente aunque el directorio estuviera guardado."""
+	bin_dir = os.path.join(home, "bin")
+	os.makedirs(bin_dir)
+	term = start(80, 24, home)
+	# El directorio, con una fecha antigua, para que se guarde
+	term.action(f"touch -d 2020-01-01 {bin_dir}; PATH={bin_dir}:/usr/bin:/bin\r", quiet=0.3)
+	steps = [
+		("zzq\t", "zzq"),
+		(f"\x15printf '' > {bin_dir}/zzqfoo; chmod +x {bin_dir}/zzqfoo\r", None),
+		("zzq\t", "zzqfoo"),
+		(f"\x15printf '' > {bin_dir}/zzqbar; touch -d 2020-01-01 {bin_dir}\r", None),
+		("zzqb\t", "zzqb"),
+		(f"\x15chmod +x {bin_dir}/zzqbar\r", None),
+		("zzqb\t", "zzqbar"),
+		("\x15\t\t", None),
+	]
+	for keys, expected in steps:
+		if expected is None:
+			term.action(keys, quiet=0.3)
+			continue
+		term.action("\x0c", quiet=0.3)
+		prompt = prompt_row(term)
+		term.action(keys, quiet=0.5)
+		row, _ = term.cursor()
+		line = term.lines()[row].rstrip()
+		if line.rstrip() != (prompt + expected).rstrip():
+			term.close("\x03exit\r")
+			return False, f"con {keys!r}, la línea queda {line!r}"
+	# Tab Tab con la línea vacía pregunta si listar todas, y la n vuelve al prompt
+	asked = any("Display all" in row for row in term.lines())
+	term.action("n", quiet=0.3)
+	term.close("\x03exit\r")
+	if asked:
+		return True, ""
+	return False, "Tab Tab con la línea vacía no pregunta si listar todas las órdenes"
+
+
 def test_completar_builtin(home):
 	"""Un builtin se completa en posición de comando, también detrás de ;."""
 	prompt, _, line = completion_line(home, [], "echo hola; unali\t")
