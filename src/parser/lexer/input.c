@@ -449,6 +449,41 @@
 		lexer->input = input;
 	}
 
+	// Cambia lo leído desde la marca por text en el texto original del token y en la captura de
+	// la sustitución en curso, sin volver a leerlo
+	void lex_rewrite(t_lexer *lexer, t_lex_mark mark, const char *text) {
+		size_t len = strlen(text);
+
+		if (lexer->record.len >= mark.record_len) {
+			lexer->record.len = mark.record_len;
+			if (lexer->record.value) lexer->record.value[mark.record_len] = '\0';
+			if (lexer->recording) text_append(&lexer->record, text, len);
+		}
+		if (lexer->capture && lexer->capture->len > mark.capture_len) {
+			lexer->capture->len = mark.capture_len;
+			lexer->capture->value[mark.capture_len] = '\0';
+			text_append(lexer->capture, text, len);
+		}
+	}
+
+	// Cambia lo leído desde la marca por text, que se lee a continuación como si estuviera en la
+	// entrada: el texto original del token y la captura de la sustitución en curso llevan text.
+	// Las líneas leídas siguen contadas, aunque text tenga otras
+	void lex_replace(t_lexer *lexer, t_lex_mark mark, const char *text) {
+		int lines = lexer->line;
+
+		lexer->record.len = mark.record_len;
+		if (lexer->record.value) lexer->record.value[mark.record_len] = '\0';
+		if (lexer->capture && lexer->capture->len > mark.capture_len) {
+			lexer->capture->len = mark.capture_len;
+			lexer->capture->value[mark.capture_len] = '\0';
+		}
+		for (const char *c = text; *c; ++c)
+			if (*c == '\n') lines--;
+		lexer->line = lines;
+		lex_push_text(lexer, text);
+	}
+
 	// Pone un texto delante de lo que queda por leer, como si estuviera en la entrada
 	void lex_push_text(t_lexer *lexer, const char *text) {
 		size_t	len = strlen(text);

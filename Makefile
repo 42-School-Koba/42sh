@@ -61,6 +61,7 @@ SRCS	=	main.c											\
 			internal/dynamic.c								\
 			internal/error.c								\
 			internal/hash.c									\
+			internal/localization.c						\
 			internal/mail.c									\
 			internal/memory.c								\
 			internal/options.c								\

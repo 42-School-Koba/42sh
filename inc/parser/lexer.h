@@ -200,6 +200,7 @@
 			t_text			record;				// texto original del token en curso
 			t_text			line_text;			// línea física de la entrada que se está leyendo, para los errores
 			int				recording;
+			int				double_construct;	// leyendo ${...}, $((...)) o $[...] entre comillas dobles
 
 			// Posición de comando
 			t_token_type	last_type;
@@ -301,6 +302,8 @@
 	t_lex_mark	lex_mark(t_lexer *lexer);
 	void		lex_unread(t_lexer *lexer, t_lex_mark mark);
 	void		lex_push_text(t_lexer *lexer, const char *text);
+	void		lex_replace(t_lexer *lexer, t_lex_mark mark, const char *text);
+	void		lex_rewrite(t_lexer *lexer, t_lex_mark mark, const char *text);
 	void		lex_push_alias(t_lexer *lexer, const char *name, const char *value);
 	int			lex_alias_active(t_lexer *lexer, const char *name);
 	size_t		lex_line_column(const t_lexer *lexer);

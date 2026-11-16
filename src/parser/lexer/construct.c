@@ -2,6 +2,9 @@
 
 	#include "parser/lexer.h"
 	#include "executor/function.h"
+	#include "internal/localization.h"
+	#include "internal/shell.h"
+	#include "utils/utils.h"
 
 	#include <stdio.h>
 	#include <stdlib.h>
@@ -207,12 +210,15 @@
 
 	#pragma region "Dollar"
 
+		static int copy_translation(t_lexer *lexer, t_text *out);
+
 		// $(...), ${...}, $[...], $'...' y $"..." dentro de otra construcción
 		static int copy_dollar(t_lexer *lexer, t_text *out) {
 			int next = lex_peek_at(lexer, 1);
 			int line = lexer->line;
 
 			if (next == '\'') return (copy_ansi(lexer, out));
+			if (next == '"') return (copy_translation(lexer, out));
 
 			take(lexer, out);
 			if (next == '(' && lex_peek_at(lexer, 1) == '(') { take(lexer, out); return (copy_balanced(lexer, out, '(', ')', 1, line)); }
@@ -224,6 +230,33 @@
 			return (0);
 		}
 
+		// $"..." dentro de ${...}, $((...)) o $[...], como parse_matched_pair de bash: se cambia por
+		// el texto traducido entre comillas, también en el texto original. Dentro de comillas
+		// dobles, solo con extquote; sin ella se queda como está
+		static int copy_translation(t_lexer *lexer, t_text *out) {
+			int in_double = (lexer->quote == '"' || lexer->double_construct);
+			if (in_double && !shell.options.extquote) {
+				take(lexer, out);
+				return (copy_double(lexer, out));
+			}
+
+			t_lex_mark	mark = lex_mark(lexer);
+			t_text		raw = {0};
+			lex_take(lexer);
+			if (copy_double(lexer, &raw)) return (text_free(&raw), -1);
+
+			char *message = ft_strndup(raw.value + 1, (raw.len >= 2) ? raw.len - 2 : 0);
+			char *translated = locale_translate(message);
+			char *replacement = locale_quote(translated, in_double);
+			text_append(out, replacement, strlen(replacement));
+			lex_rewrite(lexer, mark, replacement);
+			text_free(&raw);
+			free(message);
+			free(translated);
+			free(replacement);
+			return (0);
+		}
+
 	#pragma endregion
 
 	#pragma region "Command"
@@ -232,10 +265,13 @@
 		static int copy_command(t_lexer *lexer, t_text *out, int line) {
 			t_text	content = {0};
 			int		saved_quote = lexer->quote;
+			int		saved_double = lexer->double_construct;
 
 			lexer->quote = 0;
+			lexer->double_construct = 0;
 			int failed = parse_substitution(lexer, &content, line);
 			lexer->quote = saved_quote;
+			lexer->double_construct = saved_double;
 			if (failed) return (text_free(&content), -1);
 			text_append(out, content.value, content.len);
 			text_append_char(out, ')');

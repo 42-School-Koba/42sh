@@ -3,6 +3,8 @@
 	#include "parser/lexer.h"
 	#include "parser/parser.h"
 	#include "internal/shell.h"
+	#include "internal/localization.h"
+	#include "utils/utils.h"
 
 	#include <ctype.h>
 	#include <stdlib.h>
@@ -219,6 +221,38 @@
 
 	#pragma endregion
 
+	#pragma region "Translation"
+
+		// $"...", como bash al leer la orden: se lee entero para saber su texto, que se traduce
+		// con TEXTDOMAIN, y en la entrada se cambia por el resultado entre comillas, que se lee a
+		// continuación. Así también es lo que guarda una función
+		static int scan_translation(t_lexer *lexer, int in_double) {
+			t_lex_mark		mark = lex_mark(lexer);
+			int				recording = lexer->recording;
+			t_word_builder	scratch = {0};
+
+			lexer->recording = 1;
+			lex_take(lexer);
+			int failed = scan_double(lexer, &scratch);
+			builder_free(&scratch);
+			lexer->recording = recording;
+			if (failed) return (-1);
+
+			size_t	start = mark.record_len + 2;
+			size_t	len = (lexer->record.len > start) ? lexer->record.len - start - 1 : 0;
+			char	*message = ft_strndup(lexer->record.value + start, len);
+			char	*translated = locale_translate(message);
+			char	*replacement = locale_quote(translated, in_double);
+
+			lex_replace(lexer, mark, replacement);
+			free(message);
+			free(translated);
+			free(replacement);
+			return (0);
+		}
+
+	#pragma endregion
+
 	#pragma region "ANSI-C"
 
 		static int scan_ansi(t_lexer *lexer, t_word_builder *word) {
@@ -270,9 +304,12 @@
 
 			// Dentro de $(...) y <(...) las comillas de fuera ya no cuentan para el historial
 			int saved_quote = lexer->quote;
+			int saved_double = lexer->double_construct;
 			lexer->quote = 0;
+			lexer->double_construct = (quote == QUOTE_DOUBLE);
 			int failed = scan_body(lexer, &content, line);
 			lexer->quote = saved_quote;
+			lexer->double_construct = saved_double;
 
 			// Los cuerpos de los heredocs sin cerrar de una sustitución van con su segmento
 			t_heredoc_tail *bodies = lexer->closed_bodies;
@@ -347,10 +384,7 @@
 			int next = lex_peek_at(lexer, 1);
 
 			if (quote == QUOTE_NONE && next == '\'') return (scan_ansi(lexer, word));
-			if (quote == QUOTE_NONE && next == '"') {
-				lex_take(lexer);
-				return (scan_double(lexer, word));
-			}
+			if (quote == QUOTE_NONE && next == '"') return (scan_translation(lexer, 0));
 
 			if (next == '(' && lex_peek_at(lexer, 2) == '(')	return (scan_arithmetic(lexer, word, quote));
 			if (next == '(')									return (scan_construct(lexer, word, 2, PART_COMMAND, quote, parse_substitution));
@@ -671,8 +705,7 @@
 
 			if (shell.options.extquote) {
 				if (next == '\'') return (scan_ansi(lexer, word));
-				lex_take(lexer);
-				return (0);
+				return (scan_translation(lexer, 1));
 			}
 			if (next == '\'') {
 				word_add_char(word, QUOTE_DOUBLE, lex_take(lexer));

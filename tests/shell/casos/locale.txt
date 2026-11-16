@@ -1,0 +1,55 @@
+Locale: las variables LC_* y LANG cambian el locale al asignarlas, y $"..." se traduce con
+gettext (TEXTDOMAIN y TEXTDOMAINDIR) al leer la orden. Para traducir hace falta un locale que no
+sea C: los casos compilan uno con localedef (la fuente C, en UTF-8) y escriben el
+catálogo .mo con printf. Sin localedef, los dos shells dejan el texto sin traducir.
+
+@ salida: $"..." sin traducción es "...", y con noexpand_translation '...'
+x=1; echo $"hola $x" $"" "$"a"" ${u:-$"b $x"} "${u:-$"c $x"}" $"a\"b \$x \\ \z"
+f() { echo $"d $x"; }; declare -f f
+shopt -s noexpand_translation
+echo $"hola $x" $"a'b" ${u:-$"b $x"} "${u:-$"c $x"}" $"a\"b \$x \\ \z"
+g() { echo $"d $x"; }; declare -f g
+
+@ salida: traducción con TEXTDOMAIN y TEXTDOMAINDIR, al leer la orden
+mkdir -p loc td/yy_YY/LC_MESSAGES; localedef -i C -f UTF-8 loc/yy_YY.UTF-8 2>/dev/null
+printf '\xde\x12\x04\x95\x00\x00\x00\x00\x05\x00\x00\x00\x1c\x00\x00\x00\x44\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x6c\x00\x00\x00\x05\x00\x00\x00\x6d\x00\x00\x00\x0f\x00\x00\x00\x73\x00\x00\x00\x07\x00\x00\x00\x83\x00\x00\x00\x07\x00\x00\x00\x8b\x00\x00\x00\x28\x00\x00\x00\x93\x00\x00\x00\x04\x00\x00\x00\xbc\x00\x00\x00\x1f\x00\x00\x00\xc1\x00\x00\x00\x08\x00\x00\x00\xe1\x00\x00\x00\x07\x00\x00\x00\xea\x00\x00\x00\x00\x61\x64\x69\x6f\x73\x00\x63\x6f\x6e\x20\x24\x28\x65\x63\x68\x6f\x20\x73\x75\x62\x29\x00\x68\x6f\x6c\x61\x20\x24\x78\x00\x75\x6e\x61\x0a\x64\x6f\x73\x00\x43\x6f\x6e\x74\x65\x6e\x74\x2d\x54\x79\x70\x65\x3a\x20\x74\x65\x78\x74\x2f\x70\x6c\x61\x69\x6e\x3b\x20\x63\x68\x61\x72\x73\x65\x74\x3d\x55\x54\x46\x2d\x38\x0a\x00\x61\x67\x75\x72\x00\x74\x72\x61\x64\x75\x63\x69\x64\x6f\x20\x24\x28\x65\x63\x68\x6f\x20\x73\x75\x62\x29\x20\x60\x65\x63\x68\x6f\x20\x62\x74\x60\x00\x68\x65\x6c\x6c\x6f\x20\x24\x78\x00\x6f\x6e\x65\x0a\x74\x77\x6f\x00' > td/yy_YY/LC_MESSAGES/prueba.mo
+cat > s <<'FIN'
+TEXTDOMAIN=prueba
+TEXTDOMAINDIR=$PWD/td
+x=1
+echo $"hola $x" $"adios" $"nada" $"con $(echo sub)"
+echo ${u:-$"adios"} "${u:-$"adios"}" $"adi"$"os" "$(echo $"adios")" `echo $"adios"`
+echo $"una
+dos" ; echo $"adi\
+os"
+f() { echo $"adios" $"nada"; }; declare -f f
+case $"adios" in agur) echo caso;; esac; [[ $"adios" == agur ]] && echo cond; a=($"adios" x); echo "${a[@]}"
+shopt -s noexpand_translation
+echo $"hola $x" "$"hola $x"" $"nada $x" $"a'b" ${u:-$"adios"} "${u:-$"adios"}"
+g() { echo $"adios" $"x'y"; }; declare -f g
+shopt -u noexpand_translation
+TEXTDOMAIN=otro
+f
+TEXTDOMAIN=prueba
+LC_ALL=C
+echo $"adios"
+unset LC_ALL
+echo $"adios"
+LANG=C
+echo $"adios"
+LC_MESSAGES=yy_YY.UTF-8
+echo $"adios"
+FIN
+printf 'TEXTDOMAINDIR=%s/td\nTEXTDOMAIN=prueba\necho $"adios"\nunset TEXTDOMAINDIR\necho $"adios"\n' "$PWD" > s2
+LOCPATH=$PWD/loc LANG=yy_YY.UTF-8 $0 s; LOCPATH=$PWD/loc LANG=yy_YY.UTF-8 $0 s2
+rm -r loc td s s2
+
+@ salida: avisos de setlocale, con LC_ALL por encima de las demás y LANG por debajo
+LC_ALL=xx_YY; LANG=zz; LC_MESSAGES=qq; unset LC_ALL; LC_CTYPE=ww; LC_NUMERIC=
+f() { local LC_ALL=pp; }; f; LC_ALL=C true; echo fin
+LC_ALL=xx_YY true; LC_ALL=xx_YY; unset LC_ALL; LC_ALL=zz true
+
+@ salida: LC_ALL, LANG y LC_CTYPE cambian cómo se cuentan los caracteres
+x=é; LC_ALL=C.UTF-8; echo ${#x}; LC_ALL=C; echo ${#x}; [[ é == ? ]] && echo uno || echo dos
+unset LC_ALL; LANG=C.UTF-8; echo ${#x}; [[ é == ? ]] && echo uno || echo dos; LC_CTYPE=C; echo ${#x}
+LC_CTYPE=C.UTF-8 eval 'echo ${#x}'; echo ${#x}

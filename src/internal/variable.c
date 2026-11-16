@@ -5,6 +5,7 @@
 	#include "terminal/readinput/history.h"
 	#include "internal/shell.h"
 	#include "internal/mail.h"
+	#include "internal/localization.h"
 	#include "executor/function.h"
 	#include "expansion/expansion.h"
 	#include "utils/utils.h"
@@ -55,6 +56,9 @@
 
 			// El aviso de correo rehace la lista de buzones o pone el reloj en marcha
 			if (!strcmp(key, "MAIL") || !strcmp(key, "MAILPATH") || !strcmp(key, "MAILCHECK")) mail_variable_changed(key);
+
+			// LC_*, LANG, TEXTDOMAIN y TEXTDOMAINDIR cambian el locale o la traducción de $"..."
+			if (locale_variable(key))				locale_variable_changed(key);
 		}
 
 		void specials_unset(t_env *env, const char *key) {
@@ -78,6 +82,9 @@
 			if (!strcmp(key, "OPTIND"))				getopts_reset(NULL);
 			if (!strcmp(key, "OPTERR"))				getopts_opterr(NULL);
 			if (!strcmp(key, "MAIL") || !strcmp(key, "MAILPATH") || !strcmp(key, "MAILCHECK")) mail_variable_changed(key);
+
+			// LC_*, LANG, TEXTDOMAIN y TEXTDOMAINDIR cambian el locale o la traducción de $"..."
+			if (locale_variable(key))				locale_variable_changed(key);
 		}
 
 		static unsigned int hash_index(const char *key);
@@ -87,7 +94,7 @@
 		void specials_restore(t_env *popped) {
 			if (!popped || !shell.env) return;
 
-			const char *names[] = { "GLOBIGNORE", "PATH", "OPTIND", "OPTERR", "MAIL", "MAILPATH", "MAILCHECK", NULL };
+			const char *names[] = { "GLOBIGNORE", "PATH", "OPTIND", "OPTERR", "MAIL", "MAILPATH", "MAILCHECK", "LANG", "LC_ALL", "LC_CTYPE", "LC_COLLATE", "LC_MESSAGES", "LC_NUMERIC", "LC_TIME", "TEXTDOMAIN", "TEXTDOMAINDIR", NULL };
 			for (int i = 0; names[i]; ++i) {
 				int local = 0;
 				for (t_var *var = popped->variable[hash_index(names[i])]; var; var = var->next)

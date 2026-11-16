@@ -370,7 +370,7 @@ echo $'a\tb\x41\101\u00e9\cA' $'x\0y' $'\''
 echo $"hola $x"
 @@
 1 WORD echo
-1 WORD $"hola $x" = "lit{hola } "param{x}
+1 WORD "hola $x" = "lit{hola } "param{x}
 1 NEWLINE \n
 2 EOF
 

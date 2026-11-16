@@ -6,6 +6,7 @@
 	#include "executor/function.h"
 	#include "expansion/expansion.h"
 	#include "internal/shell.h"
+	#include "internal/localization.h"
 	#include "utils/utils.h"
 
 	#include <ctype.h>
@@ -768,7 +769,9 @@
 		// temporales, como en bash (expanding_redir): x=b cmd > $x escribe en el $x de antes.
 		// La lista va de la última asignación a la primera, así con a=1 a=2 queda el original
 		void temporary_hide(t_saved_var *saved_list) {
+			locale_quiet(1);
 			for (t_saved_var *saved = saved_list; saved; saved = saved->next) saved_restore(saved, 0);
+			locale_quiet(0);
 		}
 
 		// Después de las redirecciones, otra vez los valores de las asignaciones, con sus
@@ -790,7 +793,9 @@
 			var->data.scalar = value;
 			var->flags = saved_list->temporary_flags;
 			dynamic_restored(var);
+			locale_quiet(1);
 			specials_set(shell.env, saved_list->name, var->data.scalar);
+			locale_quiet(0);
 		}
 
 	#pragma endregion
