@@ -474,6 +474,12 @@ $ 42sh -c 'v="a b"; set -x; for x in $v; do :; done'
 
 **42sh:** sale con 2, como con cualquier otro error de sintaxis.
 
+## Modo interactivo sin terminal
+
+**bash:** con `-i` y la entrada de un fichero o de una tubería (`bash -i < fichero`), pasa la entrada por readline como si se tecleara: un tabulador completa nombres (`echo a⇥` puede acabar en `echo a.out`), Ctrl+A mueve el cursor, y cada línea se escribe detrás del prompt en la salida de errores, con las secuencias de control del terminal. Con `--noediting` no.
+
+**42sh:** sin terminal lee las líneas tal cual, como `bash --noediting`: los caracteres de control del fichero llegan a la orden sin hacer nada, y en la salida de errores solo salen los prompts.
+
 ## Ausencias
 
 Lo que bash tiene y 42sh no, a propósito.

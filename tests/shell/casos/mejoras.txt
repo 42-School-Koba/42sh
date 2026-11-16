@@ -415,3 +415,12 @@ rc: 2
 caso.sh: line 2: unexpected EOF while looking for matching `"'
 --- ficheros
 
+@ mejora: con -i y la entrada de una tubería, las líneas se leen tal cual, sin pasar por el editor
+printf 'unset HISTFILE\necho a\tb\001c | od -c | head -1\n' | $0 --norc -i 2>/dev/null
+@@
+rc: 0
+--- stdout
+0000000   a       b 001   c  \n
+--- stderr
+--- ficheros
+
