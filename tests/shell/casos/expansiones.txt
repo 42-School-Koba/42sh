@@ -307,3 +307,36 @@ declare -i n; for n in 9x 3; do echo "dentro [$n]"; done; echo no
 
 @ salida: errores de declare -i en ${:=}
 declare -i n; : ${n:=9x}; echo no
+
+@ salida script: ${x:=v} que no puede asignar descarta la orden con 2 en un script, en un subshell y en un compuesto en segundo plano, y con 1 en el texto de -c, eval, . y $( )
+readonly r; readonly -a ra=(1); x=(1); declare -n q
+: ${r:=x}
+echo "script $?"
+echo ${r=x}
+echo "sin dos puntos $?"
+: ${ra[3]:=x}
+echo "elemento $?"
+: ${x[-5]:=x}
+echo "índice $?"
+: ${q[1]:=x}
+echo "referencia $?"
+f() { : ${r:=x}; echo no; }; f
+echo "función $?"
+eval ': ${r:=x}'; echo "eval $?"
+echo ': ${r:=x}' > ro.sh; . ./ro.sh; echo "punto $?"; rm -f ro.sh
+(: ${r:=x}; echo no); echo "subshell $?"
+x=$(: ${r:=x}); echo "sustitución $?"
+echo "dentro $( (: ${r:=x}); echo $?)"
+{ : ${r:=x}; } & wait $!; echo "grupo en segundo plano $?"
+: ${r:=x} & wait $!; echo "simple en segundo plano $?"
+: ${r:=x} | cat; echo "pipeline ${PIPESTATUS[0]}"
+eval '( : ${r:=x} )'; echo "subshell en eval $?"
+: ${1x:=y}
+echo "bad substitution $?"
+
+@ salida: lo mismo con -c: el texto de -c lo deja en 1
+readonly r; : ${r:=x}; echo no
+echo "c $?"
+: ${r:=x} & wait $!; echo "simple en segundo plano $?"
+{ : ${r:=x}; } & wait $!; echo "grupo en segundo plano $?"
+: ${r:=x} | cat; echo "pipeline ${PIPESTATUS[0]}"

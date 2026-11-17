@@ -233,6 +233,9 @@
 	void execute_in_child(const t_node *node, int async) {
 		node = only_command(node);
 		if (async || !node || node->type != NODE_SIMPLE) subshell_enter();
+		// Un compuesto en un hijo recoge sus propios descartes, como execute_in_subshell de
+		// bash; un comando simple, como su padre
+		if (node && node->type != NODE_SIMPLE) shell.discard_in_text = 0;
 
 		if (node && node->type == NODE_SIMPLE) execute_simple_in_place(node, 0);
 		if (node && node->type == NODE_SUBSHELL) {

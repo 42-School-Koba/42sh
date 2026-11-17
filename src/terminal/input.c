@@ -373,9 +373,10 @@
 
 			// Un error que descarta la orden, como una asignación a una variable de solo lectura,
 			// corta hasta aquí: la siguiente se ejecuta, también dentro de un eval o de un .
-			if (shell.discard == DISCARD_COMMAND) {
-				shell.discard = DISCARD_NONE;
+			if (shell.discard == DISCARD_COMMAND || shell.discard == DISCARD_ASSIGN) {
 				shell.exit_code = 1;
+				if (shell.discard == DISCARD_ASSIGN && !shell.discard_in_text) shell.exit_code = 2;
+				shell.discard = DISCARD_NONE;
 			}
 		}
 
@@ -501,9 +502,15 @@
 			parser.lexer.echo_input = (source != SOURCE_SUBSTITUTION);
 			if (parser.lexer.input) lex_echo_line(&parser.lexer, parser.lexer.input->value);
 
+			// Un descarte lo recoge el script o la entrada estándar, o el texto de -c, eval, . o
+			// una sustitución, que deja otro código (DISCARD_ASSIGN)
+			int in_text = shell.discard_in_text;
+			shell.discard_in_text = (parser.outer || (source != SOURCE_FILE && source != SOURCE_STDIN));
+
 			if (getenv("SH42_DEBUG_TOKENS"))					shell.exit_code = parser_dump_tokens(&parser);
 			else if (main_input && shell.startup.pretty_print)	count = pretty_print_commands(&parser);
 			else												count = run_commands(&parser);
+			shell.discard_in_text = in_text;
 
 			parser_free(&parser);
 			if (main_input) {

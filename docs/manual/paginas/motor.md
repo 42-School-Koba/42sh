@@ -24,7 +24,7 @@ Hay un contexto para cada uso, porque cada uno expande distinto: los argumentos 
 | `pattern.c` | El motor de patrones: `*`, `?`, `[...]` y extglob, sobre caracteres anchos |
 | `glob.c` | La expansión de rutas, con `globstar`, las opciones de `shopt` y `GLOBIGNORE` |
 
-Un error de expansión (`${x:?}`, una división por cero, `bad substitution`) descarta la orden, y en un script no interactivo, como en bash, según el caso termina el shell (`expansion_discard` y `expansion_fatal`).
+Un error de expansión (`${x:?}`, una división por cero, `bad substitution`) descarta la orden, y en un script no interactivo, como en bash, según el caso termina el shell (`expansion_discard` y `expansion_fatal`). Un `${x:=v}` que no puede asignar (una variable de solo lectura) descarta con 2, como bash, salvo en el texto de `-c`, `eval`, `.` o `$( )`, que lo deja en 1 (`expansion_discard_assign`).
 
 ## Patrones sin recursión
 

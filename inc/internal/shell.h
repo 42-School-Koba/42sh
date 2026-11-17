@@ -35,6 +35,7 @@
 			typedef enum e_discard {
 				DISCARD_NONE,						// Nothing to discard
 				DISCARD_COMMAND,					// The rest of the current command, at the nearest level (eval, ., -c)
+				DISCARD_ASSIGN,						// Como DISCARD_COMMAND, con 2 donde bash lo deja: ${r:=x} sobre una de solo lectura
 				DISCARD_TOP							// Up to the main input: ends -c, and unwinds eval and . (shift 1 2, exit 1 2)
 			} t_discard;
 
@@ -106,6 +107,7 @@
 			long			command_number;			// \# del prompt: las órdenes leídas en modo interactivo, desde 1
 			long			exit_warned;			// command_count when exit warned about stopped jobs
 			t_discard		discard;				// An error discards the rest of the current command, like bash
+			int				discard_in_text;		// Recoge el descarte texto ejecutado aparte (-c, eval, ., $( )), que deja 1, como parse_and_execute de bash
 			int				builtin_failed;			// The builtin failed with a usage or assignment error (POSIX mode exits on special builtins)
 			int				builtin_running;	// se ejecuta el código de un builtin: sus errores no siguen gnu_errfmt
 			int				keep_redirections;		// exec without a command: the redirections of the command stay

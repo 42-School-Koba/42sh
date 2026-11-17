@@ -99,6 +99,7 @@
 	char	*field_pattern(const t_field *field);
 	void	field_free(t_field *field);
 	void	expansion_discard(void);
+	void	expansion_discard_assign(void);
 	void	expansion_abort(int status);
 	void	expansion_fatal(void);
 	void	expansion_fatal_failure(void);

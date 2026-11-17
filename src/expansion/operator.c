@@ -206,7 +206,7 @@
 			if (subscript && variable_reference_empty(shell.env, name)) {
 				error_print("`': not a valid identifier");
 				free(text);
-				expansion_discard();
+				expansion_discard_assign();
 				return (-1);
 			}
 			if (subscript) {
@@ -225,12 +225,16 @@
 
 			if (failed) {
 				char *shown = display_name(name, subscript);
-				// Una expresión de declare -i que falla ya está avisada
-				if (shell.error == E_VAR_READONLY)			error_print("%s: readonly variable", shown);
+				// Una expresión de declare -i que falla ya está avisada. Un elemento de uno de solo
+				// lectura se avisa con el nombre del array, como en bash
+				if (shell.error == E_VAR_READONLY)			error_print("%s: readonly variable", name);
 				else if (shell.error != E_VAR_ARITHMETIC)	error_print("%s: bad array subscript", shown);
 				free(shown);
 				free(text);
-				expansion_discard();
+				// Descarta con 2, como en bash. Un error de declare -i ya ha vuelto a la entrada
+				// principal (arith_abandon), y eso se queda
+				if (shell.error == E_VAR_ARITHMETIC)	arith_discard();
+				else									expansion_discard_assign();
 				return (-1);
 			}
 

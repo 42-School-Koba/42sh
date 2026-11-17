@@ -33,6 +33,15 @@
 		shell.discard = DISCARD_COMMAND;
 	}
 
+	// Una asignación de ${x:=v} que falla sobre una variable que no la admite (de solo lectura):
+	// descarta la orden con 2, como el EX_BADUSAGE de bash. Si recoge el descarte texto
+	// ejecutado aparte (-c, eval, ., $( )), queda 1, como en bash
+	void expansion_discard_assign(void) {
+		g_status = 1;
+		if (!shell.discard_in_text) g_status = 2;
+		shell.discard = DISCARD_ASSIGN;
+	}
+
 	// La expansión se corta sin error propio, como cuando Ctrl+C mata una sustitución de
 	// comandos: la orden no se ejecuta y su código es status
 	void expansion_abort(int status) {
