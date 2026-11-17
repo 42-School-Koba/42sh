@@ -105,6 +105,7 @@
 	int		variable_array_reference(const char *text, char **name, char **subscript);
 	int		variable_noassign(t_env *env, const char *key);
 	char	*variable_reference_target(t_env *env, const char *name);
+	t_var	*variable_reference_empty(t_env *env, const char *name);
 	void	variable_attribute_letters(const t_var *var, char *letters);
 	int		variable_reference_element(t_env *env, const char *name, char **base, char **subscript);
 	//	---------- DELETE ----------

@@ -120,6 +120,7 @@
 	int			arith_integer(const char *text, long *value);
 	int			arith_integer_soft(const char *text, long *value);
 	const char	*arith_context(const char *builtin);
+	const char	*arith_running(void);
 	void		arith_discard(void);
 	void		arith_abandon(void);
 	int			arith_status(void);

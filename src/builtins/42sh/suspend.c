@@ -4,8 +4,11 @@
 	#include "utils/utils.h"
 	#include "utils/getopt.h"
 	#include "executor/executor.h"
+	#include "internal/sandbox.h"
 
+	#include <errno.h>
 	#include <signal.h>
+	#include <string.h>
 
 #pragma endregion
 
@@ -81,6 +84,13 @@
 		}
 		if (shell.login_shell && !force) {
 			error_print("suspend: cannot suspend a login shell");
+			return (1);
+		}
+
+		// En el fuzzing, el grupo del shell es también el del forkserver de AFL: detenerlo
+		// dejaría al fuzzer esperando para siempre
+		if (!sandbox_kill_allowed(0, SIGSTOP)) {
+			error_print("suspend: %s", strerror(errno));
 			return (1);
 		}
 

@@ -299,6 +299,13 @@
 				while (count < MAX_REFERENCES) {
 					char *target = var->data.scalar;
 
+					// Una referencia sin valor (declare -n r) es la propia variable, como en bash:
+					// r=x le da valor
+					if (!target) {
+						variable_clear_table(visited);
+						break;
+					}
+
 					// Check target in visited
 					t_var *check_var = visited[hash_index(target)];
 					while (check_var) {
@@ -1405,6 +1412,14 @@
 				}
 
 				return (target);
+			}
+
+			// Una referencia sin valor (declare -n r), que hace de la propia variable. NULL si no lo es
+			t_var *variable_reference_empty(t_env *env, const char *name) {
+				t_var *var = variable_get_stored(env, name, 0);
+				shell.error = 0;
+				if (!var || !(var->flags & VAR_REFERENCE) || var->data.scalar) return (NULL);
+				return (var);
 			}
 
 			// Una referencia que lleva a un elemento (declare -n r='a[1]'), como en bash: el nombre del

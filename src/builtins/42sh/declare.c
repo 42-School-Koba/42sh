@@ -480,10 +480,11 @@
 			if (as_array) set &= ~VAR_REFERENCE;
 
 			int failed = declare_create(name, builtin, local);
-			if (!failed && as_array) {
+			// Una referencia sin valor (declare -n r) también deja de serlo, sin aviso
+			if (!failed && (set & (VAR_ARRAY | VAR_ASSOCIATIVE))) {
 				t_var *own = variable_get(shell.env, name, 0);
 				shell.error = 0;
-				if (own) own->flags &= ~VAR_REFERENCE;
+				if (own && (as_array || !own->data.scalar)) own->flags &= ~VAR_REFERENCE;
 			}
 			if (!failed && (set & (VAR_ARRAY | VAR_ASSOCIATIVE))) {
 				failed = variable_array_convert(shell.env, name, (set & VAR_ASSOCIATIVE) != 0);

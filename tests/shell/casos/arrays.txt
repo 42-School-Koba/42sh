@@ -300,3 +300,21 @@ read "h[\$k]" <<< z; declare -p h
 shopt -s assoc_expand_once
 declare "h[\$k]=w"; read "h[\$k]" <<< v; printf -v "h[\$k]" u; declare -p h
 f() { local -A g; local "g[\$k]=l"; declare -p g; }; f
+
+@ salida script: referencia sin valor (declare -n r): hace de la propia variable; un elemento es un error salvo con declare, y un array le quita el atributo
+declare -n e; declare -x e; declare -p e; e=x; declare -p e
+declare -n f; f[1]=x; echo "f $?"; declare -p f
+declare -n g; g=(a b); declare -p g
+declare -n h; h+=(a); declare -p h
+declare -n i; declare i[1]=x; declare -p i
+declare -n j; declare -a j; declare -p j
+declare -n k; declare -A k; declare -p k
+declare -n l; read -a l <<< "a b"; declare -p l
+declare -n m; mapfile m <<< a; declare -p m
+declare -n o; read "o[1]" <<< x; echo "read $?"; printf -v "o[1]" x; echo "printf $?"; declare -p o
+declare -n p; (( p[1]=3 )); echo "(( $?"; let "p[1]=3"; echo "let $?"; declare -p p
+declare -n q; : ${q[1]:=x}; echo no se ve
+declare -p q
+declare -n r1=r2; declare -n r2; r1=(a); declare -p r1 r2
+f() { local -n s; s=(1); declare -p s; local -n t; t=y; declare -p t; }; f
+declare -n u; echo "[$u]" ${#u} ${u:-d}; unset u; declare -p u

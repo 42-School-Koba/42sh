@@ -1076,6 +1076,11 @@
 
 	#pragma region "Integer"
 
+		// La orden de la expresión que se evalúa ahora ((( , let...), o NULL
+		const char *arith_running(void) {
+			return (g_arith.command);
+		}
+
 		// El builtin que asigna (declare, local...), que va delante de los errores de declare -i
 		const char *arith_context(const char *builtin) {
 			const char *previous = g_arith.context;

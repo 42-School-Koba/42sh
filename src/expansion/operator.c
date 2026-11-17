@@ -202,6 +202,13 @@
 
 			int failed = 0;
 			shell.error = 0;
+			// Un elemento de una referencia sin valor (declare -n r), como en bash
+			if (subscript && variable_reference_empty(shell.env, name)) {
+				error_print("`': not a valid identifier");
+				free(text);
+				expansion_discard();
+				return (-1);
+			}
 			if (subscript) {
 				t_var *var = variable_get(shell.env, name, 1);
 				if (var && (var->flags & VAR_ASSOCIATIVE)) failed = variable_assoc_set(shell.env, name, subscript, text, 0, 0);

@@ -446,6 +446,24 @@
 		if (!builtin) arith_context(context);
 		shell.error = 0;
 
+		// Una referencia sin valor (declare -n r), como en bash: un elemento suelto es un error,
+		// salvo con declare, y una lista le quita el atributo con un aviso
+		t_var *empty = variable_reference_empty(shell.env, target);
+		if (empty && assignment.subscript && !builtin) {
+			const char *command = context;
+			if (!command) command = arith_running();
+			if (command)	error_print("%s: `': not a valid identifier", command);
+			else			error_print("`': not a valid identifier");
+			arith_context(context);
+			free(target);
+			free(copy);
+			return (1);
+		}
+		if (empty && (is_list || assignment.subscript)) {
+			error_print("warning: %s: removing nameref attribute", assignment.name);
+			empty->flags &= ~VAR_REFERENCE;
+		}
+
 		// declare -n r='a[1]': el destino es un elemento
 		if (strcmp(target, assignment.name)) {
 			failed = assign_through_element(target, &assignment, is_list, local, builtin);
@@ -493,6 +511,13 @@
 	char *assign_array_prepare(const char *name, const char *builtin, int clear) {
 		char *target = reference_target(name);
 		if (!target) return (NULL);
+
+		// Una referencia sin valor (declare -n r) deja de serlo, con el aviso de bash
+		t_var *empty = variable_reference_empty(shell.env, target);
+		if (empty) {
+			error_print("warning: %s: removing nameref attribute", name);
+			empty->flags &= ~VAR_REFERENCE;
+		}
 
 		// En una noassign (FUNCNAME, GROUPS...), los elementos no se guardan y no es un error,
 		// salvo con readonly
