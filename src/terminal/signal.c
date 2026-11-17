@@ -452,6 +452,8 @@
 			const char *trap = trap_command(sig);
 			int original = g_ignored_at_start[sig];
 			if (replace && shell.interactive && !shell.is_child) original = signal_hard_ignored(sig);
+			// Las del terminal, como default_tty_job_signals de bash: ignoradas solo si quedan fijas
+			if (sig == SIGTSTP || sig == SIGTTIN || sig == SIGTTOU) original = signal_hard_ignored(sig);
 			int inherited = (original || g_async_ignored[sig]);
 			if ((inherited && !trap) || (trap && !*trap))	signal(sig, SIG_IGN);
 			else											signal(sig, SIG_DFL);
