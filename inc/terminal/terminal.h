@@ -47,6 +47,9 @@
 	void		signals_default(void);
 	void		signals_reset_pending(void);
 	int			signal_ignored_at_start(int sig);
+	void		signal_wake(void);
+	int			signal_wake_fd(void);
+	void		signal_wake_drain(void);
 	void		signal_list(int fd);
 	void		shell_die_by_signal(int sig);
 	void		shell_hangup(void) __attribute__((noreturn));

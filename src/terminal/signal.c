@@ -8,10 +8,14 @@
 	#include "terminal/readinput/readinput.h"
 	#include "terminal/readinput/termcaps.h"
 	#include "internal/shell.h"
+	#include "internal/descriptor.h"
 	#include "utils/utils.h"
+	#include <errno.h>
+	#include <fcntl.h>
 	#include <signal.h>
 	#include <stdio.h>
 	#include <string.h>
+	#include <unistd.h>
 
 #pragma endregion
 
@@ -223,15 +227,78 @@
 
 	// Ctrl+C llega al editor como el byte 3, porque el modo crudo quita ISIG. Esto es un SIGINT
 	// enviado desde fuera, o el de un shell no interactivo, que se atiende entre órdenes
+	#pragma region "Wake Pipe"
+
+		// La espera del editor no puede bloquear las señales hasta el último momento con la máscara
+		// de pselect: valgrind 3.22 da un falso error si una señal reinicia la llamada, y solo se
+		// bloqueaban SIGINT y SIGWINCH. Cada manejador deja un byte en esta tubería, y el editor
+		// espera al terminal y a ella: una señal que llega justo antes de esperar la despierta igual
+		static int			g_wake[2] = { -1, -1 };
+		static pid_t		g_wake_owner;
+		static t_fd_guard	g_wake_guards[2];
+
+		// Desde un manejador: solo write, y errno intacto. Llena, no bloquea y no importa
+		void signal_wake(void) {
+			int saved_errno = errno;
+
+			if (g_wake[1] >= 0) {
+				ssize_t written = write(g_wake[1], "", 1);
+				(void) written;
+			}
+			errno = saved_errno;
+		}
+
+		static void wake_close(void) {
+			for (int i = 0; i < 2; ++i) {
+				if (g_wake[i] < 0) continue;
+				fd_guard_pop(&g_wake_guards[i]);
+				close(g_wake[i]);
+				g_wake[i] = -1;
+			}
+		}
+
+		// El extremo de lectura, creado la primera vez que espera cada proceso: un hijo no comparte
+		// la del padre. -1 si no se puede crear, y entonces solo despierta la propia señal
+		int signal_wake_fd(void) {
+			if (g_wake[0] >= 0 && g_wake_owner == getpid()) return (g_wake[0]);
+			wake_close();
+
+			int fds[2];
+			if (pipe(fds)) return (-1);
+			for (int i = 0; i < 2; ++i) {
+				fcntl(fds[i], F_SETFL, fcntl(fds[i], F_GETFL) | O_NONBLOCK);
+				fds[i] = fd_move_high(fds[i]);
+			}
+			// El de lectura primero: un manejador solo escribe cuando ya hay dónde leer
+			g_wake[0] = fds[0];
+			fd_guard_push(&g_wake_guards[0], &g_wake[0]);
+			g_wake[1] = fds[1];
+			fd_guard_push(&g_wake_guards[1], &g_wake[1]);
+			g_wake_owner = getpid();
+			return (g_wake[0]);
+		}
+
+		// Antes de mirar las marcas: lo que llegue después deja otro byte
+		void signal_wake_drain(void) {
+			char buffer[64];
+
+			if (g_wake[0] < 0 || g_wake_owner != getpid()) return;
+			while (read(g_wake[0], buffer, sizeof(buffer)) > 0) {}
+		}
+
+	#pragma endregion
+
 	static void sigint_handler(int sig) {
 		terminal.signal = sig;
 		terminal.pending_interrupt = 1;
+		signal_wake();
 	}
 
 	// El editor lee el tamaño nuevo y repinta la línea cuando atiende la marca
 	static void sigwinch_handler(int sig) {
 		(void) sig;
 		terminal.pending_resize = 1;
+		signal_wake();
 	}
 
 	// El terminal se ha cerrado: el shell interactivo avisa a sus trabajos y termina, entre
@@ -240,12 +307,15 @@
 		(void) sig;
 		terminal.pending_hangup = 1;
 		terminal.input_closed = 1;
+		signal_wake();
 	}
 
 	// Un hijo ha cambiado de estado. Con set -b, el editor avisa sin esperar al siguiente prompt
 	static void sigchld_handler(int sig) {
 		(void) sig;
-		if (shell.options.notify) terminal.pending_child = 1;
+		if (!shell.options.notify) return;
+		terminal.pending_child = 1;
+		signal_wake();
 	}
 
 #pragma endregion

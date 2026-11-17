@@ -124,6 +124,7 @@
 		if (sig <= 0 || sig >= NSIG) return;
 		g_pending[sig] = 1;
 		g_any_pending = 1;
+		signal_wake();
 	}
 
 	int traps_pending(void) {

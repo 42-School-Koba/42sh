@@ -1,6 +1,6 @@
 #pragma region "Includes"
 
-	// pselect y sigset_t son POSIX
+	// select y clock_gettime son POSIX
 	#define _XOPEN_SOURCE 700
 
 	#include "terminal/terminal.h"
@@ -10,7 +10,6 @@
 
 	#include <errno.h>
 	#include <limits.h>
-	#include <signal.h>
 	#include <stdlib.h>
 	#include <string.h>
 	#include <sys/select.h>
@@ -23,8 +22,9 @@
 // caracteres son unas pocas llamadas a read(), y nada se pierde: lo que no forma parte de la
 // tecla en curso, como lo escrito antes de la respuesta a ESC[6n, se queda para después.
 //
-// Las señales solo marcan una variable. La espera usa pselect con SIGINT y SIGWINCH bloqueadas
-// hasta el último momento, así una señal que llega justo antes de esperar no se pierde.
+// Las señales solo marcan una variable y dejan un byte en la tubería de signal_wake_fd. La espera
+// mira las marcas y luego espera al terminal y a la tubería, así una señal que llega justo antes
+// de esperar no se pierde.
 
 #pragma region "Variables"
 
@@ -64,33 +64,31 @@
 		// Espera a que haya algo que leer durante timeout ms, o sin límite si es negativo.
 		// Con signals, una señal pendiente corta la espera antes de empezar
 		static t_fill wait_input(int timeout, int signals) {
-			sigset_t		blocked, previous;
 			fd_set			readable;
-			struct timespec	limit;
-			struct timespec	*limit_pointer = NULL;
+			struct timeval	limit;
+			struct timeval	*limit_pointer = NULL;
 
-			sigemptyset(&blocked);
-			sigaddset(&blocked, SIGINT);
-			sigaddset(&blocked, SIGWINCH);
-			sigprocmask(SIG_BLOCK, &blocked, &previous);
-
-			if (signals && (terminal.pending_interrupt || terminal.pending_resize || terminal.pending_hangup || terminal.pending_child)) {
-				sigprocmask(SIG_SETMASK, &previous, NULL);
-				return (FILL_SIGNAL);
-			}
+			int wake = signal_wake_fd();
+			signal_wake_drain();
+			if (signals && (terminal.pending_interrupt || terminal.pending_resize || terminal.pending_hangup || terminal.pending_child)) return (FILL_SIGNAL);
 
 			if (timeout >= 0) {
 				limit.tv_sec = timeout / 1000;
-				limit.tv_nsec = (long)(timeout % 1000) * 1000000L;
+				limit.tv_usec = (long)(timeout % 1000) * 1000L;
 				limit_pointer = &limit;
 			}
 
 			FD_ZERO(&readable);
 			FD_SET(STDIN_FILENO, &readable);
-			int result = pselect(STDIN_FILENO + 1, &readable, NULL, NULL, limit_pointer, &previous);
-			sigprocmask(SIG_SETMASK, &previous, NULL);
+			int highest = STDIN_FILENO;
+			if (wake >= 0) {
+				FD_SET(wake, &readable);
+				if (wake > highest) highest = wake;
+			}
+			int result = select(highest + 1, &readable, NULL, NULL, limit_pointer);
 
-			if (result > 0)		return (FILL_DATA);
+			if (result > 0 && FD_ISSET(STDIN_FILENO, &readable))	return (FILL_DATA);
+			if (result > 0)		return (FILL_SIGNAL);
 			if (result == 0)	return (FILL_TIMEOUT);
 			if (errno == EINTR)	return (FILL_SIGNAL);
 			return (FILL_END);
@@ -408,23 +406,20 @@
 	// restos en los terminales que recolocan el texto. Lo que se escriba mientras se queda en el
 	// terminal, y un SIGINT o un SIGHUP cortan la espera y quedan pendientes para key_read
 	void key_settle_resize(void) {
-		sigset_t		blocked, previous;
-		struct timespec	limit;
+		fd_set			readable;
+		struct timeval	limit;
 
-		sigemptyset(&blocked);
-		sigaddset(&blocked, SIGINT);
-		sigaddset(&blocked, SIGWINCH);
 		while (1) {
-			sigprocmask(SIG_BLOCK, &blocked, &previous);
+			int wake = signal_wake_fd();
+			signal_wake_drain();
 			terminal.pending_resize = 0;
-			if (terminal.pending_interrupt || terminal.pending_hangup) {
-				sigprocmask(SIG_SETMASK, &previous, NULL);
-				return;
-			}
+			if (terminal.pending_interrupt || terminal.pending_hangup) return;
+
 			limit.tv_sec = RESIZE_QUIET / 1000;
-			limit.tv_nsec = (long)(RESIZE_QUIET % 1000) * 1000000L;
-			int result = pselect(0, NULL, NULL, NULL, &limit, &previous);
-			sigprocmask(SIG_SETMASK, &previous, NULL);
+			limit.tv_usec = (long)(RESIZE_QUIET % 1000) * 1000L;
+			FD_ZERO(&readable);
+			if (wake >= 0) FD_SET(wake, &readable);
+			int result = select(wake + 1, &readable, NULL, NULL, &limit);
 			// Otra señal, como SIGCHLD, vuelve a empezar la espera
 			if (!result) return;
 		}

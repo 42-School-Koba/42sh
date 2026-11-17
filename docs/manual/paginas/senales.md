@@ -21,7 +21,7 @@ Tanto el padre como el hijo ponen al hijo en su grupo (`setpgid` en los dos lado
 
 Los hijos empiezan con las señales por defecto, salvo las que el usuario ignora con `trap '' SEÑAL`. Los trabajos en segundo plano sin control de trabajos ignoran `SIGINT` y `SIGQUIT`, como en bash.
 
-Los manejadores solo apuntan que la señal ha llegado; el trabajo de verdad se hace en `executor_checkpoint`, entre orden y orden, y en las esperas. Así ninguna función que no es segura en un manejador se llama desde él.
+Los manejadores solo apuntan que la señal ha llegado; el trabajo de verdad se hace en `executor_checkpoint`, entre orden y orden, y en las esperas. Así ninguna función que no es segura en un manejador se llama desde él. Además, cada manejador deja un byte en una tubería interna, y el editor espera a la vez al teclado y a esa tubería: una señal que llega justo antes de que empiece a esperar lo despierta igual, sin bloquear señales con la máscara de `pselect` (con la que valgrind 3.22 da a veces un falso error).
 
 ## Trampas
 
