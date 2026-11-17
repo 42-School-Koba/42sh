@@ -4,6 +4,7 @@
 	#include "terminal/terminal.h"
 	#include "internal/shell.h"
 	#include "internal/sandbox.h"
+	#include "internal/trap.h"
 	#include "utils/utils.h"
 
 	#include <errno.h>
@@ -154,7 +155,10 @@
 				return;
 			}
 
-			if (!background && (shell.interactive || sig == SIGTERM)) {
+			// Con la señal atrapada en el shell (con orden o ignorada), el aviso corto, y de un trabajo
+			// en segundo plano ninguno, como bash
+			if (background && trap_command(sig)) return;
+			if (!background && (shell.interactive || sig == SIGTERM || trap_command(sig))) {
 				const char *core = "";
 				if (WCOREDUMP(status)) core = " (core dumped)";
 				dprintf(STDERR_FILENO, "%s%s\n", signal_description(sig), core);

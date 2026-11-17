@@ -1,6 +1,7 @@
 #pragma region "Includes"
 
 	#include "executor/executor.h"
+	#include "terminal/terminal.h"
 	#include "internal/shell.h"
 	#include "internal/descriptor.h"
 	#include "internal/trap.h"
@@ -38,8 +39,7 @@
 	static void background_child(int job_control, int first) {
 		if (job_control) return;
 
-		signal(SIGINT, SIG_IGN);
-		signal(SIGQUIT, SIG_IGN);
+		signal_async_ignore();
 		if (!first) return;
 
 		int null_fd = open("/dev/null", O_RDONLY);

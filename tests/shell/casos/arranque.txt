@@ -213,3 +213,10 @@ for t in 'echo a\n\n\necho b\n' 'echo a' '\n\necho a\n#x\n' 'cat <<E\nx\nE\necho
 
 @ salida: --debugger activa extdebug y lee el fichero de arranque de bashdb; si no está, avisa y la quita
 [ -e /usr/share/bashdb/bashdb-main.inc ] || $0 --debugger -c 'shopt extdebug; set -o | grep -w "errtrace\|functrace"; echo "${BASH_ARGV[@]}"' a b 2>&1
+
+@ salida: opciones de arranque con +, como en bash: +c es -c, +i deshace un -i, +l y +s no hacen nada (POSIX: sh +i +m)
+echo 'echo "$-"' | $0 +i +m
+echo 'echo "$-"' | $0 -i +i 2>/dev/null
+$0 +c 'echo c $0' x
+echo 'echo "l $-"' | $0 +l
+echo 'echo s $1' | $0 -s +s a

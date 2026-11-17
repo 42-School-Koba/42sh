@@ -77,53 +77,82 @@
 
 #pragma region "Symbolic"
 
-	// Como parse_symbolic_mode de bash, sobre los permisos que se conceden (el complemento de la
-	// máscara): cláusulas [ugoa]*[+-=][rwx]* separadas por comas. -1 si no vale
-	static long parse_symbolic_mode(const char *mode, long bits) {
-		const char *s = mode;
+	#pragma region "Permissions"
 
-		while (1) {
-			long who = 0, perm = 0;
-
-			for (; *s && strchr("agou", *s); ++s) {
-				if (*s == 'u') who |= S_IRWXU;
-				if (*s == 'g') who |= S_IRWXG;
-				if (*s == 'o') who |= S_IRWXO;
-				if (*s == 'a') who |= S_IRWXU | S_IRWXG | S_IRWXO;
-			}
-
-			char op = *s;
-			if (op != '+' && op != '-' && op != '=') {
-				error_print("umask: `%c': invalid symbolic mode operator", op);
-				return (-1);
-			}
-			s++;
-
-			for (; *s && strchr("rwx", *s); ++s) {
-				if (*s == 'r') perm |= S_IRUSR | S_IRGRP | S_IROTH;
-				if (*s == 'w') perm |= S_IWUSR | S_IWGRP | S_IWOTH;
-				if (*s == 'x') perm |= S_IXUSR | S_IXGRP | S_IXOTH;
-			}
-
-			if (*s && *s != ',') {
-				error_print("umask: `%c': invalid symbolic mode character", *s);
-				return (-1);
-			}
-
-			if (who) perm &= who;
-			if (op == '+') bits |= perm;
-			if (op == '-') bits &= ~perm;
-			if (op == '=') {
-				if (!who) who = S_IRWXU | S_IRWXG | S_IRWXO;
-				bits = (bits & ~who) | perm;
-			}
-
-			if (!*s) break;
-			s++;
+		// r, w y x en las tres clases
+		static long perm_bits(char c) {
+			if (c == 'r') return (S_IRUSR | S_IRGRP | S_IROTH);
+			if (c == 'w') return (S_IWUSR | S_IWGRP | S_IWOTH);
+			if (c == 'x') return (S_IXUSR | S_IXGRP | S_IXOTH);
+			return (0);
 		}
 
-		return (bits);
-	}
+		// Copia de permisos (g=u): los que tiene ahora esa clase, puestos en las tres
+		static long copied_bits(char c, long bits) {
+			int shift = 0;
+
+			if (c == 'u') shift = 6;
+			if (c == 'g') shift = 3;
+			long rwx = (bits >> shift) & 07;
+			return ((rwx << 6) | (rwx << 3) | rwx);
+		}
+
+	#pragma endregion
+
+	#pragma region "Parse"
+
+		// Sobre los permisos que se conceden (el complemento de la máscara), con la gramática de
+		// los modos de chmod en POSIX: cláusulas [ugoa]* seguidas de una o más acciones, cada una
+		// [+-=] con [rwx]* o con una copia de otra clase (u, g u o), separadas por comas:
+		// u=r+w, g=u, o+rwx-u. bash solo admite una acción por cláusula y sin copias. -1 si no vale
+		static long parse_symbolic_mode(const char *mode, long bits) {
+			const char *s = mode;
+
+			while (1) {
+				long who = 0;
+
+				for (; *s && strchr("agou", *s); ++s) {
+					if (*s == 'u') who |= S_IRWXU;
+					if (*s == 'g') who |= S_IRWXG;
+					if (*s == 'o') who |= S_IRWXO;
+					if (*s == 'a') who |= S_IRWXU | S_IRWXG | S_IRWXO;
+				}
+
+				if (*s != '+' && *s != '-' && *s != '=') {
+					// Con %.1s, el final del texto (u=r,) no escribe un byte nulo
+					error_print("umask: `%.1s': invalid symbolic mode operator", s);
+					return (-1);
+				}
+
+				while (*s == '+' || *s == '-' || *s == '=') {
+					char op = *s++;
+					long perm = 0;
+
+					if (*s && strchr("ugo", *s))	perm = copied_bits(*s++, bits);
+					else							for (; *s && strchr("rwx", *s); ++s) perm |= perm_bits(*s);
+
+					if (who) perm &= who;
+					if (op == '+') bits |= perm;
+					if (op == '-') bits &= ~perm;
+					if (op == '=') {
+						long affected = who;
+						if (!affected) affected = S_IRWXU | S_IRWXG | S_IRWXO;
+						bits = (bits & ~affected) | perm;
+					}
+				}
+
+				if (*s && *s != ',') {
+					error_print("umask: `%c': invalid symbolic mode character", *s);
+					return (-1);
+				}
+				if (!*s) break;
+				s++;
+			}
+
+			return (bits);
+		}
+
+	#pragma endregion
 
 	// u=rwx,g=rx,o=rx: los permisos que la máscara deja
 	static void print_symbolic(mode_t mask) {

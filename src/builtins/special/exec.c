@@ -186,7 +186,7 @@
 
 			fflush(stdout);
 			fflush(stderr);
-			signals_default();
+			signals_default(1);
 			int exit_code = exec_replace(exec->path, exec->argv, exec->envp);
 			int error = errno;
 			signals_set();

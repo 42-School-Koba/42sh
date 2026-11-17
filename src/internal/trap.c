@@ -21,6 +21,9 @@
 
 	// La orden de cada trampa: NULL es la acción por defecto y "" ignorar la señal
 	static char						*g_traps[TRAP_COUNT];
+	// En un subshell, las órdenes de las trampas del padre, solo para mostrarlas: trap las
+	// escribe hasta que el subshell cambie alguna, como bash, y así funciona guardado=$(trap)
+	static char						*g_shown[TRAP_COUNT];
 	// Las señales atrapadas solo se marcan; la orden se ejecuta entre órdenes
 	static volatile sig_atomic_t	g_pending[NSIG];
 	static volatile sig_atomic_t	g_any_pending;
@@ -75,13 +78,22 @@
 
 #pragma region "Set"
 
-	// Una señal que ya venía ignorada no se puede atrapar ni restaurar: se acepta sin hacer nada.
-	// POSIX solo lo exige al shell no interactivo; bash lo hace también en el interactivo
+	static void forget_shown(void) {
+		for (int index = 0; index < TRAP_COUNT; ++index) {
+			free(g_shown[index]);
+			g_shown[index] = NULL;
+		}
+	}
+
+	// Una señal que llegó ignorada no se puede atrapar ni restaurar (signal_hard_ignored): se
+	// acepta sin hacer nada
 	void trap_set(int index, const char *command) {
 		if (index < 0 || index >= TRAP_COUNT) return;
 
 		int is_signal = (index > 0 && index < NSIG);
-		if (is_signal && signal_ignored_at_start(index)) return;
+		if (is_signal && signal_hard_ignored(index)) return;
+		forget_shown();
+		if (is_signal) signal_async_forget(index);
 
 		free(g_traps[index]);
 		g_traps[index] = NULL;
@@ -96,7 +108,8 @@
 	// ignorada sale como trap -- '' NOMBRE, como en bash
 	void trap_print(int index) {
 		const char *command = trap_command(index);
-		if (!command && index > 0 && index < NSIG && signal_ignored_at_start(index)) command = "";
+		if (!command && index >= 0 && index < TRAP_COUNT) command = g_shown[index];
+		if (!command && index > 0 && index < NSIG && signal_hard_ignored(index)) command = "";
 		if (!command) return;
 
 		t_text out = {0};
@@ -296,8 +309,10 @@
 			if (!g_traps[index] || !*g_traps[index]) continue;
 			if (index == TRAP_ERR && shell.options.errtrace) continue;
 			if ((index == TRAP_DEBUG || index == TRAP_RETURN) && shell.options.functrace) continue;
-			free(g_traps[index]);
+			free(g_shown[index]);
+			g_shown[index] = g_traps[index];
 			g_traps[index] = NULL;
+			if (index > 0 && index < NSIG) signal_forget_ignored(index);
 		}
 		for (int sig = 0; sig < NSIG; ++sig) g_pending[sig] = 0;
 		g_any_pending = 0;
@@ -308,6 +323,7 @@
 			free(g_traps[index]);
 			g_traps[index] = NULL;
 		}
+		forget_shown();
 	}
 
 #pragma endregion

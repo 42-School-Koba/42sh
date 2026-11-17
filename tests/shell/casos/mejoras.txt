@@ -470,3 +470,51 @@ rc=3
 --- stderr
 environment: line 1: otra_que_no_existe: command not found
 --- ficheros
+
+@ mejora: umask con la gramática de modos de POSIX: varias acciones por cláusula y copias de permisos
+umask 077; umask u=r+w; umask -S
+umask 077; umask u+w=r+x; umask -S
+umask 077; umask g=u; umask -S
+umask 077; umask og=u; umask -S
+umask 077; umask g+u,o+rwx-u; umask -S
+umask 077; umask u=w-; umask -S
+umask 'u=r,'; echo $?
+umask g=uu; echo $?
+@@
+rc: 0
+--- stdout
+u=rw,g=,o=
+u=rx,g=,o=
+u=rwx,g=rwx,o=
+u=rwx,g=rwx,o=rwx
+u=rwx,g=rwx,o=
+u=w,g=,o=
+1
+1
+--- stderr
+42sh: line 7: umask: `': invalid symbolic mode operator
+42sh: line 8: umask: `u': invalid symbolic mode character
+--- ficheros
+
+@ mejora: un shell no interactivo no ignora SIGQUIT, como pide POSIX (bash sí)
+{ ( ulimit -c 0; $0 -c 'kill -s QUIT $$; echo sigue' ); } 2>/dev/null; echo $?
+{ ( ulimit -c 0; $0 -c '( kill -s QUIT $BASHPID; echo sigue )' ); } 2>/dev/null; echo $?
+@@
+rc: 0
+--- stdout
+131
+131
+--- stderr
+--- ficheros
+
+@ mejora: sin control de trabajos, los comandos de una lista en segundo plano ignoran SIGINT y SIGQUIT, como pide POSIX (bash solo los de cmd &)
+{ sh -c 'kill -s INT $$; kill -s QUIT $$; echo vive'; } & wait $!; echo $?
+{ trap - INT; sh -c 'kill -s INT $$; echo no'; } & wait $!; echo $?
+@@
+rc: 0
+--- stdout
+vive
+0
+130
+--- stderr
+--- ficheros

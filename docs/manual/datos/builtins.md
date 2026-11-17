@@ -116,7 +116,7 @@ Sale del bucle, o de `n` bucles anidados.
 Pasa a la siguiente vuelta del bucle, o del bucle `n`.
 
 ### trap
-Ejecuta una orden al llegar una señal o en las trampas `EXIT`, `ERR`, `DEBUG` y `RETURN`. `trap - SEÑAL` la quita, `trap '' SEÑAL` ignora la señal, `-p` las lista y `-l` lista las señales. Una señal que llegaba ignorada al arrancar el shell no se puede atrapar ni restaurar, y se lista como ignorada.
+Ejecuta una orden al llegar una señal o en las trampas `EXIT`, `ERR`, `DEBUG` y `RETURN`. `trap - SEÑAL` la quita, `trap '' SEÑAL` ignora la señal, `-p` las lista y `-l` lista las señales. Una señal que llegaba ignorada al arrancar el shell no se puede atrapar ni restaurar, y se lista como ignorada (en el modo interactivo, solo `SIGINT`, `SIGQUIT` y `SIGTERM`). En un subshell lista las trampas del padre hasta que se cambie alguna.
 
 ### caller
 Dentro de una función, la línea, la función y el fichero desde donde se la ha llamado; con un número, de más arriba en la pila.
@@ -128,7 +128,7 @@ Escribe el tiempo de CPU gastado por el shell y por sus hijos.
 Muestra o cambia los límites de recursos del shell y sus hijos: `-n` descriptores, `-s` pila, `-c` ficheros core, `-v` memoria, `-u` procesos, `-t` tiempo de CPU... `-a` los muestra todos, `-S` y `-H` el límite blando y el duro.
 
 ### umask
-Muestra o cambia la máscara de permisos de los ficheros nuevos, en octal o simbólica (`-S`). `-p` la escribe como orden.
+Muestra o cambia la máscara de permisos de los ficheros nuevos, en octal o simbólica (`-S`). `-p` la escribe como orden. El modo simbólico sigue la gramática de `chmod` en POSIX, también con varias acciones por cláusula y copias de permisos (`u=r+w`, `g=u`), que bash no admite.
 
 ## Trabajos
 

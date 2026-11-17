@@ -68,6 +68,29 @@ trap '' INT QUIT
 $0 -c 'trap -p INT QUIT TERM; trap "echo x" INT; trap - QUIT; trap -p INT QUIT; (trap -p INT); kill -INT $$; echo vivo'
 $0 -i -c 'trap "echo x" INT; trap -p INT' 2>/dev/null </dev/null | grep trap
 
+@ salida: en el modo interactivo, una señal que venía ignorada y no es SIGINT, SIGQUIT ni SIGTERM se puede atrapar, y sin trampa vuelve a la acción por defecto; los hijos heredan la original
+trap '' USR1 INT
+$0 -i -c 'trap -p USR1 INT; trap "echo atrapada" USR1 INT; trap -p USR1 INT; kill -s USR1 $$; sh -c "kill -s USR1 \$\$; echo hijo vive"; trap - USR1; sh -c "kill -s USR1 \$\$; echo hijo2 vive"' 2>/dev/null </dev/null | grep -v -e '^$' -e sudo
+$0 -i -c 'kill -s USR1 $$; echo no' 2>/dev/null </dev/null | grep -v -e '^$' -e sudo; echo ${PIPESTATUS[0]}
+
+@ salida: un subshell muestra las trampas del padre hasta que cambia alguna, y guardado=$(trap) las restaura
+trap "echo a" USR1; trap "echo t" TERM
+( trap -p USR1 TERM; ( trap -p USR1 ) )
+( trap "echo b" USR2; trap -p USR1 USR2 )
+( trap - USR1; trap -p TERM )
+f() { trap -p USR1; }; x=$(f); echo "[$x]"
+guardado=$(trap); trap - USR1 TERM; trap -p USR1; eval "$guardado"; trap -p USR1 TERM
+
+@ salida: un proceso que muere por una señal atrapada en el shell da el aviso corto, y en segundo plano ninguno
+trap "echo a" USR1
+sh -c 'kill -s USR1 $$'; echo $?
+( kill -s USR1 $BASHPID ); echo $?
+{ kill -s USR1 $BASHPID; } & wait $!; echo $?
+trap "" USR2
+( trap - USR2; kill -s USR2 $BASHPID ); echo $?
+trap - USR1 USR2
+sh -c 'kill -s USR1 $$' 2>&1 | sed 's/[0-9][0-9]* User/PID User/'; echo $?
+
 @ salida: exit dentro de una trampa de señal
 trap 'echo sale; exit 4' USR1
 kill -USR1 $$

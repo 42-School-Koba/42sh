@@ -44,9 +44,13 @@
 	int			str_to_signal(const char *sig);
 	void		signals_set(void);
 	void		signal_install(int sig);
-	void		signals_default(void);
+	void		signals_default(int replace);
 	void		signals_reset_pending(void);
 	int			signal_ignored_at_start(int sig);
+	int			signal_hard_ignored(int sig);
+	void		signal_forget_ignored(int sig);
+	void		signal_async_ignore(void);
+	void		signal_async_forget(int sig);
 	void		signal_wake(void);
 	int			signal_wake_fd(void);
 	void		signal_wake_drain(void);

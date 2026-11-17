@@ -345,6 +345,36 @@
 			return (g_ignored_at_start[sig]);
 		}
 
+		// Sin control de trabajos, una lista en segundo plano ignora SIGINT y SIGQUIT, y como pide
+		// POSIX sus comandos lo heredan, hasta que la lista cambie la trampa de la señal
+		static int	g_async_ignored[NSIG];
+
+		void signal_async_ignore(void) {
+			g_async_ignored[SIGINT] = g_async_ignored[SIGQUIT] = 1;
+			signal(SIGINT, SIG_IGN);
+			signal(SIGQUIT, SIG_IGN);
+		}
+
+		void signal_async_forget(int sig) {
+			if (sig > 0 && sig < NSIG) g_async_ignored[sig] = 0;
+		}
+
+		// En un hijo, una señal que tenía una trampa con orden vuelve a la acción por defecto, como
+		// en bash, aunque el shell la recibiera ignorada: para el hijo deja de venir ignorada
+		void signal_forget_ignored(int sig) {
+			check_ignored();
+			if (sig > 0 && sig < NSIG) g_ignored_at_start[sig] = 0;
+		}
+
+		// Una señal que llegó ignorada y no se puede atrapar ni restaurar, como el SIG_HARD_IGNORE
+		// de bash: todas en el shell no interactivo, y en el interactivo solo SIGINT, SIGQUIT y
+		// SIGTERM. Las demás, el shell interactivo las trata como si no vinieran ignoradas
+		int signal_hard_ignored(int sig) {
+			if (!signal_ignored_at_start(sig)) return (0);
+			if (!shell.interactive) return (1);
+			return (sig == SIGINT || sig == SIGQUIT || sig == SIGTERM);
+		}
+
 	#pragma endregion
 
 	// Sin SA_RESTART, para que la espera de una tecla o de un hijo se corte al llegar la señal
@@ -365,11 +395,16 @@
 	void signal_install(int sig) {
 		if (sig <= 0 || sig >= NSIG || sig == SIGKILL || sig == SIGSTOP) return;
 
-		int			interactive = (shell.interactive);
+		// Un subshell de un shell interactivo ya no tiene las acciones del modo interactivo: su
+		// trap - TERM deja la acción por defecto, como en bash
+		int			interactive = (shell.interactive && !shell.is_child);
 		const char	*trap = trap_command(sig);
 
-		if (!interactive && signal_ignored_at_start(sig))	return (signal_handle(sig, SIG_IGN));
+		// Las que quedan fijas se deciden con el shell principal: en un subshell de uno
+		// interactivo, una que llegó ignorada y no es SIGINT, SIGQUIT ni SIGTERM se puede atrapar
+		if (!interactive && signal_hard_ignored(sig))		return (signal_handle(sig, SIG_IGN));
 		if (trap && !*trap)									return (signal_handle(sig, SIG_IGN));
+		if (!trap && g_async_ignored[sig])					return (signal_handle(sig, SIG_IGN));
 		if (trap)											return (signal_handle(sig, trap_handler));
 
 		// SIGCHLD reinicia las llamadas: solo tiene que despertar la espera de una tecla
@@ -389,6 +424,7 @@
 		if (sig == SIGINT)								action = sigint_handler;
 		if (sig == SIGWINCH)							action = sigwinch_handler;
 		if (sig == SIGHUP && interactive)				action = sighup_handler;
+		// Un shell no interactivo no ignora SIGQUIT, como pide POSIX: bash sí (docs/Mejoras.md)
 		if ((sig == SIGQUIT || sig == SIGTERM) && interactive)						action = SIG_IGN;
 		if ((sig == SIGTSTP || sig == SIGTTIN || sig == SIGTTOU) && job_control)	action = SIG_IGN;
 		signal_handle(sig, action);
@@ -397,21 +433,28 @@
 	void signals_set(void) {
 		check_ignored();
 		for (int sig = 1; sig < NSIG; ++sig) {
+			// Las que llegaron ignoradas también: el shell interactivo les devuelve su acción por
+			// defecto, como bash, y el no interactivo las deja ignoradas
 			if (trap_command(sig) || sig == SIGINT || sig == SIGWINCH || sig == SIGHUP || sig == SIGQUIT || sig == SIGCHLD
-				|| sig == SIGTERM || sig == SIGTSTP || sig == SIGTTIN || sig == SIGTTOU)
+				|| sig == SIGTERM || sig == SIGTSTP || sig == SIGTTIN || sig == SIGTTOU || g_ignored_at_start[sig])
 				signal_install(sig);
 		}
 	}
 
-	// En un hijo, antes de un execve: todo vuelve a la acción por defecto, salvo lo que el
-	// shell recibió ignorado y las trampas que ignoran la señal, que se heredan ignoradas
-	void signals_default(void) {
+	// Antes de un execve: todo vuelve a la acción por defecto, salvo las trampas que ignoran la
+	// señal y lo que el shell recibió ignorado, que se heredan ignorados. Una trampa con orden
+	// deja la acción por defecto; sin trampa, o tras trap -, la original, como en bash. Con
+	// replace (exec), el shell interactivo pasa lo que tiene él, que solo deja ignoradas las fijas
+	void signals_default(int replace) {
 		check_ignored();
 		for (int sig = 1; sig < NSIG; ++sig) {
 			if (sig == SIGKILL || sig == SIGSTOP) continue;
 			const char *trap = trap_command(sig);
-			if (g_ignored_at_start[sig] || (trap && !*trap))	signal(sig, SIG_IGN);
-			else												signal(sig, SIG_DFL);
+			int original = g_ignored_at_start[sig];
+			if (replace && shell.interactive && !shell.is_child) original = signal_hard_ignored(sig);
+			int inherited = (original || g_async_ignored[sig]);
+			if ((inherited && !trap) || (trap && !*trap))	signal(sig, SIG_IGN);
+			else											signal(sig, SIG_DFL);
 		}
 	}
 

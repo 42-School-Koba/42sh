@@ -306,7 +306,7 @@
 				jobs_inherit();
 				saved_status_clear();
 				traps_child_reset();
-				signals_default();
+				signals_default(0);
 				return (0);
 			}
 

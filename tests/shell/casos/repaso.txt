@@ -74,7 +74,7 @@ umask 022; umask; umask -S; umask -p; umask -pS
 umask -S 027; umask
 umask u=rwx,g=rx,o=; umask
 umask a+w; umask; umask g-w,o-rwx; umask
-umask ug=; umask; umask =; umask; umask o=u; echo $?
+umask ug=; umask; umask =; umask; umask o=z; echo $?
 umask 7777; umask; umask 1 2; umask
 
 @ salida: errores de umask

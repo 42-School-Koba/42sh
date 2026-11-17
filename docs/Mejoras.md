@@ -511,6 +511,29 @@ environment: line 1: otra: command not found
 rc=3
 ```
 
+## `umask` con la gramática de modos de POSIX
+
+**bash:** solo admite una acción por cláusula y sin copias de permisos: `umask u=r+w`, `umask g=u` o `umask o+rwx-u` dan `invalid symbolic mode character` y no cambian la máscara. POSIX define el modo de `umask` como el de `chmod`, que sí los admite, y la batería POSIX de yash los prueba.
+
+**42sh:** cada cláusula lleva una o más acciones (`u=r+w` es `u=r` y luego `u+w`), y la lista de permisos de una acción puede ser una copia de los que tiene ahora otra clase: `g=u`, `og=u`, `o+rwx-u`. Lo que bash admite sale igual. Con una coma al final (`umask u=r,`), bash escribe un byte nulo en el mensaje y 42sh no escribe nada entre las comillas.
+
+```consola
+$ 42sh -c 'umask 077; umask u=r+w,g=u; umask -S'
+u=rw,g=rw,o=
+```
+
+## SIGQUIT en un shell no interactivo
+
+**bash:** un bash no interactivo ignora SIGQUIT en su propio proceso, también con `--posix`: un script no se puede cortar con Ctrl+\, y `bash -c 'kill -QUIT $$; echo sigue'` escribe `sigue`. Sus comandos y sus subshells sí reciben la acción por defecto.
+
+**42sh:** como pide POSIX, y como dash, ksh, zsh o yash, un shell no interactivo tiene la acción por defecto de SIGQUIT: termina, con un core si el límite lo permite. El interactivo la ignora, como bash. La batería POSIX de yash prueba los dos casos.
+
+## SIGINT y SIGQUIT en una lista en segundo plano
+
+**bash:** sin control de trabajos (en un script), un comando simple en segundo plano (`cmd &`) ignora SIGINT y SIGQUIT, pero en una lista (`{ cmd; } &` o `( cmd ) &`) sus comandos reciben la acción por defecto: un Ctrl+C en el terminal mata el `cmd` de la lista, que está en el mismo grupo de procesos que el script.
+
+**42sh:** como pide POSIX, todo lo que va dentro de una lista en segundo plano ignora SIGINT y SIGQUIT, sus comandos incluidos, salvo que la lista cambie la trampa de la señal (`{ trap - INT; cmd; } &`).
+
 ## Ausencias
 
 Lo que bash tiene y 42sh no, a propósito.

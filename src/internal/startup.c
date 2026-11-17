@@ -223,10 +223,13 @@
 			for (const char *option = cluster + 1; *option; ++option) {
 				const char letter = *option;
 
-				if (value && letter == 'c')			arguments->use_command = 1;
+				// Como en bash: +c es -c, +i deshace un -i anterior, y +l y +s no hacen nada. POSIX
+				// recoge la forma con + en la sinopsis de sh: sh +i +m script
+				if (letter == 'c')					arguments->use_command = 1;
+				else if (letter == 'i')				shell.startup.interactive = value;
 				else if (value && letter == 's')	shell.startup.read_stdin = 1;
-				else if (value && letter == 'i')	shell.startup.interactive = 1;
 				else if (value && letter == 'l')	shell.login_shell = shell.options.login_shell = 1;
+				else if (letter == 's' || letter == 'l')	;
 				else if (value && letter == 'r')	shell.startup.restricted = 1;
 				// -D y +D, como en bash
 				else if (letter == 'D')				shell.startup.dump_strings = 1;

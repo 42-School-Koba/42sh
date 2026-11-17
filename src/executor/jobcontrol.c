@@ -46,9 +46,16 @@
 
 	// Como initialize_job_control de bash, en modo interactivo. Si el shell está en segundo
 	// plano, se detiene hasta que lo traigan al primero. Después es líder de su grupo y tiene el
-	// terminal. Sin terminal avisa como bash y sigue sin control de trabajos
+	// terminal. Sin terminal avisa como bash y sigue sin control de trabajos. El terminal es el
+	// de control (/dev/tty), vaya adonde vaya la salida de errores; si no hay, la salida de errores
 	void job_control_initialize(void) {
-		int fd = fcntl(STDERR_FILENO, F_DUPFD_CLOEXEC, FD_INTERNAL_MIN);
+		int fd = open("/dev/tty", O_RDWR | O_CLOEXEC);
+		if (fd >= 0 && fd < FD_INTERNAL_MIN) {
+			int moved = fcntl(fd, F_DUPFD_CLOEXEC, FD_INTERNAL_MIN);
+			close(fd);
+			fd = moved;
+		}
+		if (fd < 0) fd = fcntl(STDERR_FILENO, F_DUPFD_CLOEXEC, FD_INTERNAL_MIN);
 
 		if (fd >= 0) fd = fd_move_high(fd);
 		pid_t terminal_pgid = -1;
