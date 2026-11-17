@@ -56,7 +56,7 @@
 	} t_piece;
 
 	// Lo que deja la barra de {Z..a}: una palabra vacía, como unas comillas vacías
-	static const t_part g_quoted_empty = {PART_LITERAL, QUOTE_SINGLE, "", 0, NULL, NULL};
+	static const t_part g_quoted_empty = {PART_LITERAL, QUOTE_SINGLE, "", 0, NULL, 0, NULL};
 
 	typedef struct s_brace {
 		t_brace_emit	emit;
@@ -175,7 +175,7 @@
 				continue;
 			}
 			if (literal.len || literal.value) {
-				t_part model = {PART_LITERAL, QUOTE_NONE, NULL, 0, NULL, NULL};
+				t_part model = {PART_LITERAL, QUOTE_NONE, NULL, 0, NULL, 0, NULL};
 				add_part(&tail, &model, literal.value, literal.len);
 				text_free(&literal);
 			}

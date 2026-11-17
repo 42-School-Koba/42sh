@@ -63,6 +63,11 @@ sh -c 'kill $$; echo no muere'
 trap - TERM
 sh -c 'kill $$; echo muere'; echo $?
 
+@ salida: una señal que venía ignorada se muestra con '' y no se puede atrapar ni restaurar
+trap '' INT QUIT
+$0 -c 'trap -p INT QUIT TERM; trap "echo x" INT; trap - QUIT; trap -p INT QUIT; (trap -p INT); kill -INT $$; echo vivo'
+$0 -i -c 'trap "echo x" INT; trap -p INT' 2>/dev/null </dev/null | grep trap
+
 @ salida: exit dentro de una trampa de señal
 trap 'echo sale; exit 4' USR1
 kill -USR1 $$

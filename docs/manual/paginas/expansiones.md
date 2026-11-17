@@ -84,6 +84,15 @@ $ fecha=$(date -d @86400 -u +%F); echo "$fecha"
 1970-01-02
 ```
 
+`$((` empieza una aritmética, pero si su `)` no va seguido de otro, era un `$(` con un subshell dentro, como en `$((echo a); (echo b))`. Entonces, como en bash, el final se busca contando paréntesis y comillas, sin comentarios, y un final de la entrada se da en la línea del `$((`. Al expandirlo, el texto se lee como órdenes; si un comentario se come el `)` que lo cerraba, la orden se descarta con `bad substitution` y la palabra entera:
+
+```consola
+$ echo $((echo a); (echo b))
+a b
+$ 42sh -c 'echo x$((echo a #) )y; echo no'
+42sh: line 1: bad substitution: no closing `)' in x$((echo a #) )y
+```
+
 ## Aritmética
 
 `$(( expresión ))` calcula con enteros de 64 bits, con los operadores de C y su precedencia: `+ - * / % **`, `++ --`, `<< >>`, `& | ^ ~`, `< <= > >= == !=`, `&& || !`, `?:`, `=` y `+=`, `-=`... y la coma. Dentro, las variables se pueden escribir sin `$`. Los números pueden ir en octal (`017`), hexadecimal (`0x1F`) o cualquier base (`2#1011`). `$[ ]` es la forma antigua.

@@ -335,7 +335,6 @@ fclean:
 	fi
 	@printf "\r%50s\r\t$(CYAN)Deleted     $(GREEN)✓ $(YELLOW)$(NAME)$(NC)\n"
 	@find $(BLD_DIR) -type d -empty -delete >/dev/null 2>&1 || true
-	@find  -type d -empty -delete >/dev/null 2>&1 || true
 	@rm -rf $(ASAN_BLD_DIR) $(ASAN_NAME) $(FUZZ_BLD_DIR) $(FUZZ_NAME) $(FUZZ_EXPAND_NAME) $(AFL_BLD_DIR) $(AFL_NAME)
 
 	@$(MAKE) -s _progress; printf "\n"

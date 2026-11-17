@@ -606,9 +606,9 @@
 
 #pragma region "Parser"
 
-	static long expcomma(t_arith *ar);
-	static long expcond(t_arith *ar);
-	static long exp1(t_arith *ar);
+	static long exp_comma(t_arith *ar);
+	static long exp_conditional(t_arith *ar);
+	static long exp_unary(t_arith *ar);
 
 	#pragma region "Primary"
 
@@ -669,7 +669,8 @@
 			return (value);
 		}
 
-		static long exp0(t_arith *ar) {
+		// ++x, --x, un operando o una expresión entre paréntesis
+		static long exp_primary(t_arith *ar) {
 			if (ar->curtok == TOKEN_PREINC || ar->curtok == TOKEN_PREDEC) return (exp_preincrement(ar));
 			if (ar->curtok == TOKEN_NUM || ar->curtok == TOKEN_STR) return (exp_operand(ar));
 			if (ar->curtok != '(') return (arith_error(ar, "syntax error: operand expected"), 0);
@@ -677,7 +678,7 @@
 			if (executor_stack_exhausted()) return (arith_error(ar, "expression recursion level exceeded"), 0);
 			readtok(ar);
 			if (g_arith.failed) return (0);
-			long value = expcomma(ar);
+			long value = exp_comma(ar);
 			if (g_arith.failed) return (0);
 			if (ar->curtok != ')') return (arith_error(ar, "missing `)'"), 0);
 			readtok(ar);
@@ -689,15 +690,15 @@
 	#pragma region "Unary"
 
 		// ! ~ - +, que se aplican a lo que sigue
-		static long exp1(t_arith *ar) {
+		static long exp_unary(t_arith *ar) {
 			int token = ar->curtok;
 
-			if (token != '!' && token != '~' && token != '-' && token != '+') return (exp0(ar));
+			if (token != '!' && token != '~' && token != '-' && token != '+') return (exp_primary(ar));
 			if (executor_stack_exhausted()) return (arith_error(ar, "expression recursion level exceeded"), 0);
 
 			readtok(ar);
 			if (g_arith.failed) return (0);
-			long value = exp1(ar);
+			long value = exp_unary(ar);
 			if (g_arith.failed) return (0);
 			ar->lasttok = TOKEN_NUM;
 
@@ -712,14 +713,14 @@
 	#pragma region "Power"
 
 		// ** asocia por la derecha. Un exponente negativo es un error
-		static long exppower(t_arith *ar) {
-			long value = exp1(ar);
+		static long exp_power(t_arith *ar) {
+			long value = exp_unary(ar);
 
 			while (!g_arith.failed && ar->curtok == TOKEN_POWER) {
 				if (executor_stack_exhausted()) return (arith_error(ar, "expression recursion level exceeded"), 0);
 				readtok(ar);
 				if (g_arith.failed) return (0);
-				long exponent = exppower(ar);
+				long exponent = exp_power(ar);
 				if (g_arith.failed) return (0);
 				ar->lasttok = TOKEN_NUM;
 				if (exponent == 0) return (1);
@@ -788,8 +789,8 @@
 		// precedencia que él. Es lo mismo que una función por nivel, como expr.c de bash, pero
 		// un paréntesis no pasa por los diez niveles y caben muchos más anidados. El lado de &&
 		// y || que no hace falta se lee sin evaluar
-		static long expbinary(t_arith *ar, int minimum) {
-			long value = exppower(ar);
+		static long exp_binary(t_arith *ar, int minimum) {
+			long value = exp_power(ar);
 
 			while (!g_arith.failed) {
 				int op = ar->curtok;
@@ -804,7 +805,7 @@
 				if (skip) ar->noeval++;
 				readtok(ar);
 				long right = 0;
-				if (!g_arith.failed) right = expbinary(ar, precedence + 1);
+				if (!g_arith.failed) right = exp_binary(ar, precedence + 1);
 				if (skip) ar->noeval--;
 				if (g_arith.failed) return (0);
 
@@ -821,8 +822,8 @@
 	#pragma region "Conditional"
 
 		// c ? a : b. Entre ? y : cabe una lista con comas
-		static long expcond(t_arith *ar) {
-			long condition = expbinary(ar, 1);
+		static long exp_conditional(t_arith *ar) {
+			long condition = exp_binary(ar, 1);
 
 			if (g_arith.failed || ar->curtok != '?') return (condition);
 			if (executor_stack_exhausted()) return (arith_error(ar, "expression recursion level exceeded"), 0);
@@ -832,7 +833,7 @@
 			readtok(ar);
 			long first = 0;
 			if (!g_arith.failed && (!ar->curtok || ar->curtok == ':')) arith_error(ar, "expression expected");
-			if (!g_arith.failed) first = expcomma(ar);
+			if (!g_arith.failed) first = exp_comma(ar);
 			if (!condition) ar->noeval--;
 			if (g_arith.failed) return (0);
 			if (ar->curtok != ':') return (arith_error(ar, "`:' expected for conditional expression"), 0);
@@ -841,7 +842,7 @@
 			readtok(ar);
 			long second = 0;
 			if (!g_arith.failed && !ar->curtok) arith_error(ar, "expression expected");
-			if (!g_arith.failed) second = expcond(ar);
+			if (!g_arith.failed) second = exp_conditional(ar);
 			if (condition) ar->noeval--;
 			if (g_arith.failed) return (0);
 
@@ -876,8 +877,8 @@
 		}
 
 		// x = y y x op= y, que asocian por la derecha. Lo de la izquierda tiene que ser un nombre
-		static long expassign(t_arith *ar) {
-			long value = expcond(ar);
+		static long exp_assignment(t_arith *ar) {
+			long value = exp_conditional(ar);
 
 			if (g_arith.failed || (ar->curtok != '=' && ar->curtok != TOKEN_OP_ASSIGN)) return (value);
 			if (executor_stack_exhausted()) return (arith_error(ar, "expression recursion level exceeded"), 0);
@@ -897,7 +898,7 @@
 
 			cleanup_push(&cleanup, release_string, &lhs);
 			readtok(ar);
-			if (!g_arith.failed) value = expassign(ar);
+			if (!g_arith.failed) value = exp_assignment(ar);
 			cleanup_pop(&cleanup);
 			if (!g_arith.failed && special) value = assign_operation(ar, op, left, value);
 			if (g_arith.failed) return (free(lhs), 0);
@@ -915,13 +916,13 @@
 
 	#pragma region "Comma"
 
-		static long expcomma(t_arith *ar) {
-			long value = expassign(ar);
+		static long exp_comma(t_arith *ar) {
+			long value = exp_assignment(ar);
 
 			while (!g_arith.failed && ar->curtok == ',') {
 				readtok(ar);
 				if (g_arith.failed) return (0);
-				value = expassign(ar);
+				value = exp_assignment(ar);
 			}
 			return (value);
 		}
@@ -971,7 +972,7 @@
 			g_arith.depth++;
 			long value = 0;
 			readtok(&ar);
-			if (!g_arith.failed) value = expcomma(&ar);
+			if (!g_arith.failed) value = exp_comma(&ar);
 			if (!g_arith.failed && ar.curtok) arith_error(&ar, "syntax error in expression");
 			g_arith.depth--;
 			cleanup_pop(&cleanup);

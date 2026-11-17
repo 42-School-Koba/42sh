@@ -146,3 +146,22 @@ $((echo 1) )
 $((1) + 2) z
 E
 echo ${y:-$(( (1+2) * 3 ))} sigue
+
+@ salida: $(( que no es aritmética: el final de la entrada se da en la línea del $((, sin comentarios, y si al expandirlo un comentario se come el ), bad substitution con la palabra
+$0 -c 'echo $(( (1 ))'
+$0 -c 'echo a
+echo $((a)
+b'
+$0 -c 'echo $((echo a #)
+); echo b)'
+$0 -c 'echo uno; echo x$((echo a #) )y; echo no'
+$0 -c 'echo "$((echo a #); echo b)"
+echo linea2'
+$0 -c 'false && echo $((echo a #) ); x=$((echo a #) ); echo no'; echo $?
+$0 -c 'declare y=$((echo a #) ); echo $?; f() { echo $((echo a #) ); }; f; echo no'
+$0 -c 'echo ${u:-$((echo a #); echo b)}; echo no'
+$0 -c 'echo uno; echo $((echo a; fi) ); echo sigue'
+$0 -c 'cat <<E
+a $((echo a #); echo b) c
+E
+echo sigue $?'

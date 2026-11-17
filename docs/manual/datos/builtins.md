@@ -116,7 +116,7 @@ Sale del bucle, o de `n` bucles anidados.
 Pasa a la siguiente vuelta del bucle, o del bucle `n`.
 
 ### trap
-Ejecuta una orden al llegar una señal o en las trampas `EXIT`, `ERR`, `DEBUG` y `RETURN`. `trap - SEÑAL` la quita, `trap '' SEÑAL` ignora la señal, `-p` las lista y `-l` lista las señales.
+Ejecuta una orden al llegar una señal o en las trampas `EXIT`, `ERR`, `DEBUG` y `RETURN`. `trap - SEÑAL` la quita, `trap '' SEÑAL` ignora la señal, `-p` las lista y `-l` lista las señales. Una señal que llegaba ignorada al arrancar el shell no se puede atrapar ni restaurar, y se lista como ignorada.
 
 ### caller
 Dentro de una función, la línea, la función y el fichero desde donde se la ha llamado; con un número, de más arriba en la pila.

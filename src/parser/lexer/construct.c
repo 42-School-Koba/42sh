@@ -221,7 +221,7 @@
 			if (next == '"') return (copy_translation(lexer, out));
 
 			take(lexer, out);
-			if (next == '(' && lex_peek_at(lexer, 1) == '(') { take(lexer, out); return (copy_balanced(lexer, out, '(', ')', 1, line)); }
+			if (next == '(' && lex_peek_at(lexer, 1) == '(') { take(lexer, out); return (copy_balanced(lexer, out, '(', ')', 0, line)); }
 			if (next == '(') { take(lexer, out); return (copy_command(lexer, out, line)); }
 			if (next == '{') { take(lexer, out); return (copy_balanced(lexer, out, '{', '}', 0, line)); }
 			if (next == '[') { take(lexer, out); return (copy_balanced(lexer, out, '[', ']', 0, line)); }
@@ -359,6 +359,26 @@
 		// comillas. Con parser se usa parse_substitution, que resuelve también un case dentro
 		int scan_command_body(t_lexer *lexer, t_text *out, int start_line) {
 			return (drop_close(out, copy_balanced(lexer, out, '(', ')', 1, start_line)));
+		}
+
+		// $(( que no era aritmética: como el parse_matched_pair de bash, solo se cuentan paréntesis
+		// y comillas, sin comentarios, y un final de la entrada se da en la línea del $((
+		int scan_dparen_command_body(t_lexer *lexer, t_text *out, int start_line) {
+			return (drop_close(out, copy_balanced(lexer, out, '(', ')', 0, start_line)));
+		}
+
+		// Al expandir ese $(...), bash vuelve a leer su texto como órdenes (xparse_dolparen), y un
+		// comentario puede comerse el ) que lo cerraba: $((echo a #); echo b). Devuelve 1 si el texto,
+		// leído así, no llega a cerrarse. Sin mostrar nada: los demás errores los da el hijo
+		int lex_substitution_unclosed(const char *text) {
+			t_lexer	lexer;
+			t_text	out = {0};
+
+			lexer_init(&lexer, ft_strjoin(text, ")", J_FREE_NONE), NULL, NULL, 0);
+			int result = scan_command_body(&lexer, &out, 1);
+			text_free(&out);
+			lexer_free(&lexer);
+			return (result != 0);
 		}
 
 	#pragma endregion

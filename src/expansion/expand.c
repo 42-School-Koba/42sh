@@ -338,13 +338,41 @@
 
 #pragma endregion
 
+#pragma region "Word"
+
+	// Texto de la palabra que se está expandiendo, para el mensaje de un $(...) sin cerrar: bash
+	// muestra la palabra entera, con lo que la rodea, y de una asignación solo el valor
+	static const char *g_word;
+
+	static const char *word_enter(const t_word *word, int flags) {
+		const char *outer_word = g_word;
+
+		g_word = word->text;
+		if (!g_word || !(flags & EXPAND_ASSIGN) || !(word->flags & TOKEN_FLAG_ASSIGNMENT)) return (outer_word);
+		int equals = lex_assignment_end(g_word);
+		if (equals >= 0) g_word += equals + 1;
+		return (outer_word);
+	}
+
+#pragma endregion
+
 #pragma region "Parts"
 
 	#pragma region "Substitutions"
 
+		// bash: line 1: bad substitution: no closing `)' in $((echo a #); echo b), con la palabra
+		static int unclosed_substitution(const t_part *part) {
+			if (g_word)	error_print("bad substitution: no closing `)' in %s", g_word);
+			else		error_print("bad substitution: no closing `)' in $(%s)", part->value);
+			expansion_discard();
+			return (-1);
+		}
+
 		// $(...) y `...`: la salida, que se divide en palabras si no va entre comillas. Los cuerpos
 		// de sus heredocs sin salto de línea dentro, $(cat <<EOF), van detrás del texto
 		static int append_command(t_expander *exp, const t_part *part) {
+			if (part->dparen && lex_substitution_unclosed(part->value)) return (unclosed_substitution(part));
+
 			char *text = part->value;
 			if (part->bodies && part->bodies->text.len) {
 				text = ft_strjoin(part->value, "\n", J_FREE_NONE);
@@ -465,9 +493,11 @@
 
 			*fields = NULL;
 			expander_init(&exp, flags);
+			const char *outer_word = word_enter(word, flags);
 			int failed = 0;
 			if (flags & EXPAND_BRACE)	failed = brace_expand(word->parts, brace_word, &exp);
 			else						failed = expand_parts(&exp, word->parts, 1);
+			g_word = outer_word;
 			if (failed) {
 				expander_free(&exp);
 				return (-1);
@@ -991,7 +1021,10 @@
 			t_expander exp;
 
 			expander_init(&exp, EXPAND_SINGLE | EXPAND_TILDE);
-			if (expand_parts(&exp, word->parts, 1)) {
+			const char *outer_word = word_enter(word, 0);
+			int failed = expand_parts(&exp, word->parts, 1);
+			g_word = outer_word;
+			if (failed) {
 				expander_free(&exp);
 				return (NULL);
 			}
@@ -1066,7 +1099,10 @@
 			t_expander exp;
 
 			expander_init(&exp, EXPAND_SINGLE | EXPAND_TILDE);
-			if (expand_parts(&exp, word->parts, 1)) {
+			const char *outer_word = word_enter(word, 0);
+			int failed = expand_parts(&exp, word->parts, 1);
+			g_word = outer_word;
+			if (failed) {
 				expander_free(&exp);
 				return (NULL);
 			}
@@ -1085,7 +1121,12 @@
 		// El cuerpo de un heredoc con el delimitador sin comillas: $, ` y la barra delante de $, `,
 		// la barra y el salto de línea. Ni división en palabras ni tilde
 		char *expand_heredoc(const char *body) {
-			return (expand_text(body, strlen(body), SEGMENT_HEREDOC, 0));
+			const char *outer_word = g_word;
+
+			g_word = body;
+			char *value = expand_text(body, strlen(body), SEGMENT_HEREDOC, 0);
+			g_word = outer_word;
+			return (value);
 		}
 
 	#pragma endregion

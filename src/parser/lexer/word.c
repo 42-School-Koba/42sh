@@ -39,6 +39,7 @@
 			part->value = text_take(content);
 			part->len = len;
 			part->bodies = NULL;
+			part->dparen = 0;
 			part->next = NULL;
 
 			if (word->tail)	word->tail->next = part;
@@ -350,7 +351,9 @@
 			if (result < 0) return (-1);
 
 			lex_unread(lexer, mark);
-			return (scan_construct(lexer, word, 2, PART_COMMAND, quote, scan_command_body));
+			if (scan_construct(lexer, word, 2, PART_COMMAND, quote, scan_dparen_command_body)) return (-1);
+			word->tail->dparen = 1;
+			return (0);
 		}
 
 	#pragma endregion

@@ -27,6 +27,8 @@ Los manejadores solo apuntan que la señal ha llegado; el trabajo de verdad se h
 
 `trap` (`src/internal/trap.c`) guarda una orden por señal. Cuando la señal llega, se ejecuta en el siguiente punto seguro: entre órdenes, o al volver de una espera. `EXIT` se ejecuta al salir, `ERR` tras una orden que falla, `DEBUG` antes de cada orden y `RETURN` al volver de una función o de un `.`. Una trampa que se dispara dentro de sí misma pasa por la guarda de pila de las funciones.
 
+Una señal que ya llegaba ignorada al arrancar el shell no se puede atrapar ni restaurar: `trap` lo acepta sin hacer nada, y `trap` o `trap -p` la muestran como `trap -- '' SEÑAL`. POSIX solo lo exige al shell no interactivo; 42sh lo hace también en el interactivo, como bash.
+
 ```consola
 $ 42sh -c 'trap "echo recibida USR1" USR1; kill -USR1 $$; echo sigue'
 recibida USR1

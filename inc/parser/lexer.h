@@ -139,6 +139,7 @@
 			char			*value;
 			size_t			len;
 			t_heredoc_tail	*bodies;			// en $(...), los cuerpos de sus heredocs sin cerrar, o NULL
+			int				dparen;				// $(...) que salió de un $(( que no era aritmética
 			struct s_part	*next;
 		} t_part;
 
@@ -360,6 +361,8 @@
 	int			lex_depth_enter(t_lexer *lexer);
 	void		lex_depth_leave(t_lexer *lexer);
 	int			scan_command_body(t_lexer *lexer, t_text *out, int start_line);
+	int			scan_dparen_command_body(t_lexer *lexer, t_text *out, int start_line);
+	int			lex_substitution_unclosed(const char *text);
 	int			scan_brace_body(t_lexer *lexer, t_text *out, int start_line);
 	int			scan_arithmetic_body(t_lexer *lexer, t_text *out, int start_line);
 	int			scan_bracket_body(t_lexer *lexer, t_text *out, int start_line);

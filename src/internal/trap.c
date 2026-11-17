@@ -75,13 +75,13 @@
 
 #pragma region "Set"
 
-	// En un shell no interactivo, una señal que ya venía ignorada no se puede atrapar ni
-	// restaurar, como en POSIX: se acepta sin hacer nada
+	// Una señal que ya venía ignorada no se puede atrapar ni restaurar: se acepta sin hacer nada.
+	// POSIX solo lo exige al shell no interactivo; bash lo hace también en el interactivo
 	void trap_set(int index, const char *command) {
 		if (index < 0 || index >= TRAP_COUNT) return;
 
 		int is_signal = (index > 0 && index < NSIG);
-		if (is_signal && signal_ignored_at_start(index) && !shell.interactive) return;
+		if (is_signal && signal_ignored_at_start(index)) return;
 
 		free(g_traps[index]);
 		g_traps[index] = NULL;
@@ -92,9 +92,11 @@
 		}
 	}
 
-	// trap -- 'orden' NOMBRE, con las comillas simples de dentro como '\''
+	// trap -- 'orden' NOMBRE, con las comillas simples de dentro como '\''. Una señal que venía
+	// ignorada sale como trap -- '' NOMBRE, como en bash
 	void trap_print(int index) {
 		const char *command = trap_command(index);
+		if (!command && index > 0 && index < NSIG && signal_ignored_at_start(index)) command = "";
 		if (!command) return;
 
 		t_text out = {0};

@@ -596,7 +596,7 @@
 
 						if (result > 0) {
 							char meta = tolower((unsigned char)seq[0]);
-							if (result == 1 && meta == 't') { swap_word();			return (1); }	//	ALT + T			Swap word				(Not working with multi-width chars 漢 🤬)
+							if (result == 1 && meta == 't') { swap_word();			return (1); }	//	ALT + T			Swap word
 							if (result == 1 && meta == 'f') { forward_word();		return (1); }	//	ALT + F			Next word end
 							if (result == 1 && meta == 'b') { backward_word();		return (1); }	//	ALT + B			Previous word start
 							if (result == 1 && meta == 'd') { kill_word();			return (1); }	//	ALT + D			Cut to the word end
