@@ -8,7 +8,7 @@ Cada apartado dice qué hace bash y qué hace 42sh, y casi todos llevan un ejemp
 
 | Tema | Mejoras | Qué cambia |
 |------|--------:|------------|
-| [Estabilidad](#estabilidad) | 15 | bash se cae, se cuelga o agota la memoria; 42sh da un error y sigue |
+| [Estabilidad](#estabilidad) | 16 | bash se cae, se cuelga o agota la memoria; 42sh da un error y sigue |
 | [Resultados correctos](#resultados-correctos) | 13 | bash da un resultado que contradice su manual o su definición |
 | [Mensajes y trazas](#mensajes-y-trazas) | 4 | mensajes con bytes sueltos o que dependen de cómo se invoca |
 | [Editor de línea, historial y modo interactivo](#editor-de-linea-historial-y-modo-interactivo) | 10 | pantalla con restos, historial que pierde órdenes, teclas que fallan |
@@ -169,6 +169,19 @@ $ 42sh -c 'echo {1..3000000}
 > echo sigue $?'
 42sh: line 1: brace expansion: too many words (more than 2000000)
 sigue 1
+```
+
+### `${x@P}` que se contiene a sí mismo
+
+
+**bash:** con `promptvars`, `${x@P}` expande el valor de `x` como un prompt, y si el valor contiene `${x@P}`, vuelve a expandirse dentro de sí mismo sin fin: `x='${x@P}'; echo "${x@P}"` agota la pila y muere con `SIGSEGV`.
+
+**42sh:** la guarda de pila corta la recursión con el error de bash para un texto que no se puede expandir, `bad substitution`, y como bash cuando falla la expansión de un prompt, ese nivel queda sin expandir. Si salta la guarda, los niveles que siguen abiertos tampoco expanden más: con dos `${x@P}` en el valor, cortar solo el nivel más hondo dejaría las demás ramas abiertas, 2 elevado a miles de expansiones, y el shell no acabaría nunca.
+
+```consola
+$ 42sh -c "x='\${x@P} \${x@P}'; y=\${x@P}; echo sigue \$?"
+42sh: line 1: ${x@P} ${x@P}: bad substitution
+sigue 0
 ```
 
 ### `command_not_found_handle` que no encuentra una orden

@@ -4,6 +4,7 @@
 	#include "terminal/readinput/history.h"
 	#include "expansion/expansion.h"
 	#include "executor/jobs.h"
+	#include "executor/function.h"
 	#include "parser/lexer.h"
 	#include "internal/cleanup.h"
 	#include "internal/shell.h"
@@ -281,22 +282,37 @@
 
 #pragma region "Expand"
 
+	static int	g_prompt_depth;		// expansiones de prompt abiertas, unas dentro de otras
+	static int	g_prompt_overflow;	// la guarda de pila ha saltado en una de ellas
+
 	// Un texto como prompt: decodificado y, con promptvars, expandido. Las sustituciones y los
-	// errores no cambian $? ni descartan la orden siguiente. También es ${x@P}
+	// errores no cambian $? ni descartan la orden siguiente, y ${x?} no termina el shell. Si la
+	// expansión falla, queda el texto decodificado sin expandir, como expand_prompt_string de
+	// bash. También es ${x@P}
+	// Un valor que se contiene a sí mismo (x='${x@P} ${x@P}') recursa hasta la guarda de pila,
+	// que corta solo el nivel más hondo: con dos ramas por nivel serían 2^N expansiones (bash
+	// muere con SIGSEGV). Si salta la guarda, los niveles abiertos dejan de expandir
 	char *prompt_string(const char *value, int editing) {
 		char *decoded = prompt_decode(value, editing);
-		if (!decoded || !shell.options.promptvars) return (decoded);
+		if (!decoded || !shell.options.promptvars || g_prompt_overflow) return (decoded);
 
 		// Una sustitución del prompt crea hijos: el texto va a la pila de limpieza mientras tanto
 		int			exit_code = shell.exit_code;
+		int			exiting = shell.exit;
+		unsigned	trips = executor_stack_trips();
 		t_cleanup	cleanup;
 		cleanup_push(&cleanup, free, decoded);
+		g_prompt_depth++;
 		char *expanded = expand_text(decoded, strlen(decoded), SEGMENT_DOUBLE, 0);
+		g_prompt_depth--;
 		cleanup_pop(&cleanup);
-		free(decoded);
+		if (executor_stack_trips() != trips) g_prompt_overflow = 1;
+		if (!g_prompt_depth) g_prompt_overflow = 0;
 		shell.exit_code = exit_code;
+		shell.exit = exiting;
 		shell.discard = DISCARD_NONE;
-		if (!expanded) return (ft_strdup(""));
+		if (!expanded) return (decoded);
+		free(decoded);
 		return (expanded);
 	}
 

@@ -235,6 +235,13 @@ x='$(false)'; true; : "${x@P}"; echo $?
 shopt -u promptvars; x='$HOME \$'; echo "${x@P}"
 set -o posix; x='\! !! !'; echo "${x@P}"
 
+@ salida: ${x@P} cuando la expansión falla: el texto decodificado sin expandir, y el shell sigue
+x='\D{%%} a ${y b'; echo "[${x@P}]"; echo $?
+x='a ${y:?vacía} b'; echo "[${x@P}]"; echo $?
+x='a $((1/0)) b'; echo "[${x@P}]"
+mkdir -p 'd$x`y'; cd 'd$x`y'; x='\W ${y b'; echo "[${x@P}]"; cd ..
+set -u; x='$z'; echo "[${x@P}]"; echo sigue $?
+
 @ salida: PS1 y PS2 solo en modo interactivo
 declare -p PS4; echo ${PS1-sin} ${PS2-sin}
 

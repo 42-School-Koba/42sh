@@ -97,6 +97,19 @@ sigue 1
 42sh: line 1: brace expansion: too many words (more than 2000000)
 --- ficheros
 
+@ mejora: ${x@P} que se contiene a sí mismo da error en vez de agotar la pila, y con dos ramas acaba
+x='${x@P}'; y=${x@P}; echo sigue $?
+x='a${x@P} ${x@P}b'; y=${x@P}; echo "${y:0:3} ${y: -3}"
+@@
+rc: 0
+--- stdout
+sigue 0
+aaa }bb
+--- stderr
+42sh: line 1: ${x@P}: bad substitution
+42sh: line 2: a${x@P} ${x@P}b: bad substitution
+--- ficheros
+
 @ mejora: test con paréntesis muy anidados da error en vez de agotar la pila
 set -- $(yes '(' | head -200000)
 test "$@" a; echo $?

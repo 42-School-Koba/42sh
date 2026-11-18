@@ -357,8 +357,18 @@
 			return (budget - used);
 		}
 
+		static unsigned g_stack_trips;
+
 		int executor_stack_exhausted(void) {
-			return (executor_stack_left() == 0);
+			if (executor_stack_left()) return (0);
+			g_stack_trips++;
+			return (1);
+		}
+
+		// Cuántas veces ha saltado la guarda: quien recursa por un camino que absorbe los errores
+		// (${x@P}) sabe así si lo que ha fallado debajo era la pila
+		unsigned executor_stack_trips(void) {
+			return (g_stack_trips);
 		}
 
 	#pragma endregion
