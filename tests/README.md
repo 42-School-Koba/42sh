@@ -10,6 +10,7 @@ Pruebas de 42sh. La referencia es bash 5.2: casi todo se comprueba ejecutando lo
 | [`jobs/`](jobs/) | Control de trabajos y señales en un terminal emulado | `make test_jobs` |
 | [`valgrind/`](valgrind/) | Las cuatro baterías anteriores con 42sh bajo valgrind, y 42sh bajo valgrind para probarlo a mano | `make test_valgrind` y `make leaks` |
 | [`fuzz/`](fuzz/) | Fuzzing del parser, de las expansiones y del ejecutor | `make fuzz`, `make afl` y `tests/fuzz/run.sh` |
+| [`evaluacion/`](evaluacion/) | La hoja de evaluación supuesta (`hoja.md`), con las pruebas para copiar y pegar, y el ensayo de la defensa ([`README.md`](evaluacion/README.md)) | A mano: `tests/evaluacion/lanzar.sh` |
 | [`docs/manual/`](../docs/manual/) | Los ejemplos del manual, ejecutados en 42sh, y que cubre todos los builtins, opciones y variables | `make docs` |
 
 Todas usan `./42sh` de la raíz salvo que se indique otro binario con `SH42=ruta`, y corren los casos en paralelo: `JOBS=N` fija cuántos a la vez (por defecto, los núcleos de la máquina) y `JOBS=1` los ejecuta en serie. `make test_asan` pasa `parser/` y `shell/` con `42sh-asan` (AddressSanitizer y UBSan).
@@ -48,7 +49,7 @@ El tipo (`salida`, `sintaxis`, `tokens`, `ast` o `mejora`) dice qué se compara.
 
 Los casos de tipo `mejora` (`shell/casos/mejoras.txt`) son lo que 42sh hace distinto de bash a propósito: llevan la salida esperada escrita en el propio caso, detrás de `@@`, y cada uno tiene su explicación en [`docs/manual/paginas/mejoras.md`](../docs/manual/paginas/mejoras.md).
 
-Algunos ficheros salen de las hojas de evaluación antiguas ([`docs/evaluacion/`](../docs/evaluacion/)): `shell/casos/basicos.txt`, `redirecciones.txt`, `builtins.txt`, `modulos.txt` y `parser/casos/evaluacion.txt`.
+Algunos ficheros salen de las hojas de evaluación antiguas ([`evaluacion/`](evaluacion/)): `shell/casos/basicos.txt`, `redirecciones.txt`, `builtins.txt`, `modulos.txt` y `parser/casos/evaluacion.txt`.
 
 ## `editor/` y `jobs/`: terminal emulado
 
@@ -80,7 +81,7 @@ tests/valgrind/leaks script.sh      # lo mismo sin make, con los argumentos tal 
 
 Lo que cuenta son las líneas `procesos limpios`: algunos casos fallan solo bajo valgrind porque dependen del tiempo (Ctrl+Z, señales, trazas), y entonces el resultado general sale con error aunque la memoria esté limpia. Los informes que fallan se copian a `valgrind/fallos/`.
 
-Las supresiones, [`programas.supp`](valgrind/programas.supp), quitan los avisos de los programas que lanza 42sh (`ls`, `grep`, `cat`...), que valgrind también vigila con `--trace-children=yes`. Así, cualquier aviso que quede es de 42sh. Las usan `valgrind/leaks`, `valgrind/run.sh` y `docs/evaluacion/lanzar.sh`. Incluyen las comprobaciones que añadió valgrind 3.21 (`aligned_alloc` y `realloc` con tamaño 0, que hacen saltar a `cat`): un valgrind anterior no conoce esos tipos y no arranca con este fichero (`FATAL ... unknown tool suppression type`), así que con él hay que quitar esas entradas.
+Las supresiones, [`programas.supp`](valgrind/programas.supp), quitan los avisos de los programas que lanza 42sh (`ls`, `grep`, `cat`...), que valgrind también vigila con `--trace-children=yes`. Así, cualquier aviso que quede es de 42sh. Las usan `valgrind/leaks`, `valgrind/run.sh` y `tests/evaluacion/lanzar.sh`. Incluyen las comprobaciones que añadió valgrind 3.21 (`aligned_alloc` y `realloc` con tamaño 0, que hacen saltar a `cat`): un valgrind anterior no conoce esos tipos y no arranca con este fichero (`FATAL ... unknown tool suppression type`), así que con él hay que quitar esas entradas.
 
 ## `fuzz/`: fuzzing
 

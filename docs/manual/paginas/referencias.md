@@ -22,7 +22,7 @@
 
 | Fichero | Qué es |
 | --- | --- |
-| `docs/42sh 5.0.pdf` | El enunciado |
-| `docs/evaluacion/` | La hoja de evaluación supuesta, con las pruebas para copiar y pegar, y el ensayo de la defensa |
+| `docs/Subject.pdf` | El enunciado |
+| `tests/evaluacion/` | La hoja de evaluación supuesta, con las pruebas para copiar y pegar, y el ensayo de la defensa |
 | `tests/README.md` | Las baterías de pruebas |
 | `docs/manual/` | Las fuentes de este manual |

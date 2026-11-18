@@ -10,13 +10,13 @@ Las reglas de las dos hojas son las mismas: un crash o una sola fuga de memoria 
 
 ```bash
 make
-./42sh                                  # o docs/evaluacion/lanzar.sh: bajo valgrind, con HOME=/tmp/42sh-evaluacion
+./42sh                                  # o tests/evaluacion/lanzar.sh: bajo valgrind, con HOME=/tmp/42sh-evaluacion
 ```
 
 Dentro de 42sh, lanzado desde la raíz del repositorio (con `lanzar.sh`, `EVAL` ya está puesta). Las pruebas trabajan en `/tmp/eval`; si alguna sale de 42sh, se vuelve a lanzar y se pega este bloque otra vez:
 
 ```bash
-EVAL=${EVAL:-$PWD/docs/evaluacion}; rm -rf /tmp/eval; mkdir /tmp/eval; cd /tmp/eval
+EVAL=${EVAL:-$PWD/tests/evaluacion}; rm -rf /tmp/eval; mkdir /tmp/eval; cd /tmp/eval
 ```
 
 **Memoria** (*básica, modular*). La básica pide vigilarla con `top`; la modular, con valgrind. En otro terminal:

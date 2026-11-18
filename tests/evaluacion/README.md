@@ -8,9 +8,9 @@ Lo que se puede comparar con bash está además en los tests (`make test`): `tes
 
 ```bash
 make
-docs/evaluacion/lanzar.sh                       # 42sh bajo valgrind, con programas.supp
-SIN_SUPRESIONES=1 docs/evaluacion/lanzar.sh     # el mismo valgrind, sin supresiones
-SIN_VALGRIND=1 docs/evaluacion/lanzar.sh        # sin valgrind: para emacs y vim, que bajo valgrind van muy lentos
+tests/evaluacion/lanzar.sh                       # 42sh bajo valgrind, con programas.supp
+SIN_SUPRESIONES=1 tests/evaluacion/lanzar.sh     # el mismo valgrind, sin supresiones
+SIN_VALGRIND=1 tests/evaluacion/lanzar.sh        # sin valgrind: para emacs y vim, que bajo valgrind van muy lentos
 ```
 
 `lanzar.sh` usa `HOME=/tmp/42sh-evaluacion`, que se conserva entre sesiones para probar que el historial sobrevive a un reinicio. Empieza en `$HOME/trabajo`, donde las pruebas crean sus ficheros. Dentro de 42sh, `$EVAL` es esta carpeta.

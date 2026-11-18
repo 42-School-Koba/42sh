@@ -1,4 +1,4 @@
-Fallos verificados en el diagnóstico de plan.md, apartado 2.1.
+Fallos verificados en el diagnóstico del parser.
 
 @ sintaxis: ${#PATH} es válido
 echo ${#PATH}

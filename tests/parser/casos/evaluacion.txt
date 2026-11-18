@@ -1,4 +1,4 @@
-Casos de sintaxis de docs/evaluacion/hoja.md.
+Casos de sintaxis de tests/evaluacion/hoja.md.
 
 @ sintaxis: subshell vacío
 ()
