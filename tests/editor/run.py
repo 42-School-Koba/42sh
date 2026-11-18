@@ -723,7 +723,7 @@ def test_fignore(home):
 
 def test_segundo_tab_lista(home):
 	"""Con un Tab que completa solo una parte, el siguiente ya lista las opciones (readline pita y
-	espera a un tercero; docs/Mejoras.md)."""
+	espera a un tercero; docs/manual/paginas/mejoras.md)."""
 	d = os.path.join(home, "st")
 	os.mkdir(d)
 	for name in ("xa1.c", "xa2.c"):
@@ -737,7 +737,7 @@ def test_segundo_tab_lista(home):
 
 def test_ordenes_y_directorios(home):
 	"""En posición de comando, los directorios del actual solo se ofrecen si no hay ninguna orden,
-	como bash; una orden que se llama como un directorio se completa igual (docs/Mejoras.md)."""
+	como bash; una orden que se llama como un directorio se completa igual (docs/manual/paginas/mejoras.md)."""
 	d = os.path.join(home, "od")
 	for name in ("unalias", "unalx", "zzdir", "kkd1", "kkd2"):
 		os.makedirs(os.path.join(d, name))
@@ -912,7 +912,7 @@ def test_historial_varias_lineas(home):
 
 def test_indice_varias_lineas(home):
 	"""Un índice de asignación partido en dos líneas pide la segunda con PS2 y entra en el historial con su salto de línea:
-	bash lo une con ; (a[1; + 1]=x), que al repetirlo es otra orden (docs/Mejoras.md)."""
+	bash lo une con ; (a[1; + 1]=x), que al repetirlo es otra orden (docs/manual/paginas/mejoras.md)."""
 	term = start(80, 24, home)
 	for keys in ("PS2='> '\r", "a[1\r", "+ 1]=x; declare -p a\r", "b=([2\r", "]=y); declare -p b\r"):
 		term.action(keys, quiet=0.3)
@@ -1186,7 +1186,7 @@ def test_pantalla_coincide_vi(home):
 
 # Operadores de vi: (texto tras "echo ", teclas en modo comando, línea resultante). Los
 # resultados son los de bash 5.2, salvo cw sobre una palabra con caracteres no ASCII, que en
-# bash solo cambia la primera letra (docs/Mejoras.md). Tras ESC el cursor está en el último
+# bash solo cambia la primera letra (docs/manual/paginas/mejoras.md). Tras ESC el cursor está en el último
 # carácter; 0 lo lleva a la e de echo
 VI_OPERATORS = [
 	('uno dos tres', '0dw', 'uno dos tres'),
@@ -1310,7 +1310,7 @@ def test_operadores_vi_4(home):
 # Cortes y pegado: (texto, teclas, línea tras el prompt «$ », columna del cursor tras el prompt).
 # El anillo de cortes dura toda la sesión, así que cada caso cuenta con lo cortado en los de antes:
 # cada lista va entera y en orden en un mismo terminal. Los resultados de las listas _BASH son los
-# de bash 5.2; los de _42SH, lo que 42sh hace mejor (docs/Mejoras.md): Alt+W, Inicio y Fin de rxvt y
+# de bash 5.2; los de _42SH, lo que 42sh hace mejor (docs/manual/paginas/mejoras.md): Alt+W, Inicio y Fin de rxvt y
 # en el modo comando de vi, y Ctrl+Espacio, que no mete un NUL en la línea
 KILLS_EMACS_BASH = [
 	('uno dos tres', "\x01\x0b\x19", 'uno dos tres', 12),

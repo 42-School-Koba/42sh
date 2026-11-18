@@ -36,4 +36,4 @@ SIN_VALGRIND=1 docs/evaluacion/lanzar.sh        # sin valgrind: para emacs y vim
 - **Pegar.** Lo pegado entra entero en la línea, con sus saltos de línea, y no se ejecuta hasta pulsar Enter, como en bash 5.2. Si lo copiado acaba en un salto de línea, queda una línea vacía debajo.
 - **`fc` y emacs, mejor sin valgrind**: bajo valgrind, vim y emacs van muy lentos.
 - **Señales.** `senales.sh` no prueba SYS ni RTMAX: bajo valgrind fallan en el propio valgrind. Sin valgrind se prueban a mano (`sh -c 'kill -s SYS $$'`).
-- **Lo que va más allá** del enunciado está en `docs/Mejoras.md`: arrays y asociativos, `[[ ]]` con `=~`, extglob y globstar, `select`, `coproc`, `trap`, `time`, `declare`, `printf -v` y las opciones del editor de `set -o`.
+- **Lo que va más allá** del enunciado está en `docs/manual/paginas/mejoras.md`: arrays y asociativos, `[[ ]]` con `=~`, extglob y globstar, `select`, `coproc`, `trap`, `time`, `declare`, `printf -v` y las opciones del editor de `set -o`.

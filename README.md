@@ -65,7 +65,6 @@ See [`tests/README.md`](tests/README.md) for the details.
 | File | What it is |
 | --- | --- |
 | [`docs/42sh.pdf`](docs/42sh.pdf) | The manual (also as a local website with `make docs`) |
-| [`docs/Mejoras.md`](docs/Mejoras.md) | What 42sh does differently from bash on purpose, and why |
 | [`docs/42sh 5.0.pdf`](docs/42sh%205.0.pdf) | The subject |
 
 ---

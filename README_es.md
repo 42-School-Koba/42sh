@@ -65,7 +65,6 @@ El detalle está en [`tests/README.md`](tests/README.md).
 | Fichero | Qué es |
 | --- | --- |
 | [`docs/42sh.pdf`](docs/42sh.pdf) | El manual (también como web local con `make docs`) |
-| [`docs/Mejoras.md`](docs/Mejoras.md) | Lo que 42sh hace distinto de bash a propósito, y por qué |
 | [`docs/42sh 5.0.pdf`](docs/42sh%205.0.pdf) | El enunciado |
 
 ---

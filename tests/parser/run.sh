@@ -34,7 +34,7 @@
 #					se escribe en el propio caso, detrás de una línea "@@". No usa bash.
 #		ast			Igual, con el volcado del AST (SH42_DEBUG_AST). Las órdenes se ejecutan,
 #					así que conviene que no escriban en stdout.
-#		mejora		Algo que 42sh hace distinto de bash a propósito (docs/Mejoras.md). No usa
+#		mejora		Algo que 42sh hace distinto de bash a propósito (docs/manual/paginas/mejoras.md). No usa
 #					bash: detrás de "@@" va lo esperado, con el formato de las diferencias
 #					de los casos de salida: "rc: N", "--- stdout", "--- stderr" y "--- ficheros",
 #					en texto normal (se compara después de pasar los dos por cat -v).

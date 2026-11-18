@@ -46,7 +46,7 @@ echo $?
 
 El tipo (`salida`, `sintaxis`, `tokens`, `ast` o `mejora`) dice qué se compara. El modo (`c`, `script` o `stdin`) dice cómo recibe 42sh el cuerpo: `-c`, un fichero o la entrada estándar. Con `gen`, el cuerpo es una orden de bash que genera la entrada. Cada caso se ejecuta en su propio directorio temporal, y en los mensajes de bash se cambia `bash:` por `42sh:`. Un crash, un timeout (`TIMEOUT`, 5 s por defecto) o un informe de ASan hacen fallar el caso.
 
-Los casos de tipo `mejora` (`shell/casos/mejoras.txt`) son lo que 42sh hace distinto de bash a propósito: llevan la salida esperada escrita en el propio caso, detrás de `@@`, y cada uno tiene su explicación en [`docs/Mejoras.md`](../docs/Mejoras.md).
+Los casos de tipo `mejora` (`shell/casos/mejoras.txt`) son lo que 42sh hace distinto de bash a propósito: llevan la salida esperada escrita en el propio caso, detrás de `@@`, y cada uno tiene su explicación en [`docs/manual/paginas/mejoras.md`](../docs/manual/paginas/mejoras.md).
 
 Algunos ficheros salen de las hojas de evaluación antiguas ([`docs/evaluacion/`](../docs/evaluacion/)): `shell/casos/basicos.txt`, `redirecciones.txt`, `builtins.txt`, `modulos.txt` y `parser/casos/evaluacion.txt`.
 

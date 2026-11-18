@@ -429,7 +429,7 @@
 		int			is_list = (compound && len >= 2 && assignment.value[0] == '(' && assignment.value[len - 1] == ')');
 
 		// Asignar a una noassign (FUNCNAME, BASH_ARGV, GROUPS...) no hace nada, como dice el
-		// manual de bash, también con una lista (bash aborta la orden sin avisar; docs/Mejoras.md).
+		// manual de bash, también con una lista (bash aborta la orden sin avisar; docs/manual/paginas/mejoras.md).
 		// Con readonly, el error
 		if (variable_noassign(shell.env, target)) {
 			int readonly = noassign_readonly(target);

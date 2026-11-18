@@ -30,13 +30,7 @@ def preparar(shell):
 	"""Copia las páginas a build/paginas y añade lo generado."""
 	shutil.rmtree(os.path.join(MANUAL, "build"), ignore_errors=True)
 	shutil.copytree(PAGINAS, FUENTES)
-	datos = referencia.generar(shell, DATOS, FUENTES)
-	# Las mejoras se escriben en docs/Mejoras.md, que es también el registro de los casos
-	with open(os.path.join(DOCS, "Mejoras.md"), encoding="utf-8") as fichero:
-		mejoras = fichero.read()
-	with open(os.path.join(FUENTES, "mejoras.md"), "w", encoding="utf-8") as fichero:
-		fichero.write(mejoras)
-	return datos
+	return referencia.generar(shell, DATOS, FUENTES)
 
 
 def paginas_md():

@@ -615,7 +615,7 @@
 	// local que ya exista), la global de solo lectura avisa con el prefijo de compound_running y
 	// no descarta: el builtin avisa otra vez y sigue. Si no, asigna fuera del builtin: avisa sin
 	// prefijo y descarta. Las noassign (GROUPS, FUNCNAME...) no cuentan: asignarlas no hace nada
-	// (docs/Mejoras.md) y el builtin da los avisos. Devuelve 1 si hay que descartar la orden
+	// (docs/manual/paginas/mejoras.md) y el builtin da los avisos. Devuelve 1 si hay que descartar la orden
 	static int compound_protected(const char *name, int creates_local, const t_var *here) {
 		if (variable_noassign(shell.env, name)) return (0);
 

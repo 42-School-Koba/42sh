@@ -1,5 +1,5 @@
 Lo que 42sh hace distinto de bash a propósito. Cada caso tiene su entrada en
-docs/Mejoras.md. Lo esperado va detrás de @@, con el formato de las diferencias.
+docs/manual/paginas/mejoras.md. Lo esperado va detrás de @@, con el formato de las diferencias.
 
 @ mejora: opción no válida con un carácter multibyte
 cd -é

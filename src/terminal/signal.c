@@ -424,7 +424,7 @@
 		if (sig == SIGINT)								action = sigint_handler;
 		if (sig == SIGWINCH)							action = sigwinch_handler;
 		if (sig == SIGHUP && interactive)				action = sighup_handler;
-		// Un shell no interactivo no ignora SIGQUIT, como pide POSIX: bash sí (docs/Mejoras.md)
+		// Un shell no interactivo no ignora SIGQUIT, como pide POSIX: bash sí (docs/manual/paginas/mejoras.md)
 		if ((sig == SIGQUIT || sig == SIGTERM) && interactive)						action = SIG_IGN;
 		if ((sig == SIGTSTP || sig == SIGTTIN || sig == SIGTTOU) && job_control)	action = SIG_IGN;
 		signal_handle(sig, action);

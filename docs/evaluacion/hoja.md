@@ -630,7 +630,7 @@ set -o posix; set -o | grep posix      # posix on
 
 ### Lo demás
 
-La básica deja puntuar de 0 a 5 lo que el proyecto tenga de más. Está en `docs/Mejoras.md`; una muestra:
+La básica deja puntuar de 0 a 5 lo que el proyecto tenga de más. Está en `docs/manual/paginas/mejoras.md`; una muestra:
 
 ```bash
 [[ abc123 =~ ^([a-z]+)([0-9]+)$ ]] && echo ${BASH_REMATCH[2]}   # 123
