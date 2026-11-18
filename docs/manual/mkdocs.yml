@@ -45,6 +45,7 @@ nav:
     - El terminal: terminal.md
   - Calidad:
     - Mejoras sobre bash: mejoras.md
+    - Rendimiento: rendimiento.md
     - Pruebas: pruebas.md
   - Anexos:
     - El enunciado punto por punto: enunciado.md

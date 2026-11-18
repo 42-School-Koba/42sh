@@ -439,8 +439,15 @@
 
 	#pragma region "Longest"
 
-		// La coincidencia más larga que empieza en el carácter start, aunque sea vacía, o -1
+		// La coincidencia más larga que empieza en el carácter start, aunque sea vacía, o -1. Un
+		// patrón sin * ni extglob ocupa siempre lo mismo: solo hay un final que probar
 		static long longest_match(const t_replace *replace, const t_subject *subject, size_t start) {
+			long fixed = replace->pattern->fixed;
+			if (fixed >= 0) {
+				if ((size_t)fixed > subject->len - start) return (-1);
+				if (pattern_test_range(replace->pattern, subject, start, start + fixed)) return ((long)start + fixed);
+				return (-1);
+			}
 			for (size_t end = subject->len + 1; end-- > start; )
 				if (pattern_test_range(replace->pattern, subject, start, end)) return ((long)end);
 			return (-1);
@@ -452,7 +459,11 @@
 
 		// /%: la coincidencia que llega al final y empieza antes, aunque sea vacía
 		static void replace_suffix(t_text *out, const t_replace *replace, const char *value, const t_subject *subject) {
-			for (size_t start = 0; start <= subject->len; ++start) {
+			size_t first = 0;
+			long fixed = replace->pattern->fixed;
+			if (fixed >= 0 && (size_t)fixed <= subject->len) first = subject->len - fixed;
+			if (fixed >= 0 && (size_t)fixed > subject->len) first = subject->len + 1;
+			for (size_t start = first; start <= subject->len; ++start) {
 				if (!pattern_test_range(replace->pattern, subject, start, subject->len)) continue;
 
 				size_t at = subject->offsets[start];

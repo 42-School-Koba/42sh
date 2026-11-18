@@ -706,6 +706,9 @@
 		compiled->flags = flags;
 		compiled->extended = has_extended(compiled);
 		scan_extended(compiled);
+		t_match_state	state = {0};
+		t_matcher		matcher = { compiled, NULL, &state };
+		compiled->fixed = fixed_length(&matcher, compiled->text, compiled->text + compiled->len);
 		return (compiled);
 	}
 

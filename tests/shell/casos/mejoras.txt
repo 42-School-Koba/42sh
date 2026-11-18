@@ -518,3 +518,13 @@ vive
 130
 --- stderr
 --- ficheros
+
+@ mejora: ${s//a/x} en una cadena de 1 MB no tarda minutos: con un patrón de longitud fija solo se prueba un final en cada posición
+s=$(printf 'abc%.0s' {1..350000}); t=${s//a/xy}; echo ${#t}; u=${s/%?c/Z}; echo ${#u}
+@@
+rc: 0
+--- stdout
+1400000
+1049999
+--- stderr
+--- ficheros
