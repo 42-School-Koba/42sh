@@ -64,10 +64,16 @@
 			else		job_delete(job);
 		}
 
-		// Un PID o una referencia a un trabajo
+		// Un PID o una referencia a un trabajo. Por PID, como get_job_by_pid de bash, solo los de
+		// la tabla: ni uno en primer plano (una trampa DEBUG lo liberaría a medio crear), ni uno en
+		// segundo plano a medio lanzar, ni el de una sustitución
 		static t_job *find_target(const char *target, int *ambiguous) {
 			*ambiguous = 0;
-			if (target[0] != '%' && ft_isdigit_s(target)) return (job_of_pid((pid_t)atol(target)));
+			if (target[0] != '%' && ft_isdigit_s(target)) {
+				t_job *job = job_of_pid((pid_t)atol(target));
+				if (job && (job->foreground || job->launching || job->internal)) return (NULL);
+				return (job);
+			}
 			return (job_find(target, "disown", ambiguous));
 		}
 

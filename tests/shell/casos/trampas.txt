@@ -168,6 +168,12 @@ trap 'kill %1 %+ %-' DEBUG; true | sleep .3 & wait; echo $?
 trap - DEBUG
 set -m; trap 'jobs' DEBUG; true | sleep .3 & wait
 
+@ salida: un pipeline en primer plano a medio crear tampoco es un trabajo para la trampa DEBUG
+# Por texto (disown t liberaba el trabajo entre sus procesos) ni con %n
+trap 'disown t; jobs %?rue; disown %1; kill %1; fg t' DEBUG; true | true; echo $?
+trap - DEBUG
+set -m; trap 'disown t; jobs %t; bg %1' DEBUG; true | true; echo fin
+
 @ salida script: BASH_COMMAND en las trampas DEBUG y ERR
 trap 'echo "[$BASH_COMMAND]"' DEBUG
 x=1

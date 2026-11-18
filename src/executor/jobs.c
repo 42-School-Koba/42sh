@@ -941,9 +941,11 @@
 	#pragma endregion
 
 	// Como get_job_spec de bash: con o sin %, %%, %+, %-, un número o un texto. Los trabajos
-	// en primer plano no cuentan. ambiguous queda a 1 si varios trabajos encajan
+	// en primer plano no cuentan: como the_pipeline en bash, uno a medio crear no está en la
+	// tabla, y una trampa DEBUG entre sus procesos (disown t, fg t) lo liberaría o lo esperaría
+	// mientras se crea. ambiguous queda a 1 si varios trabajos encajan
 	static t_job *job_found(t_job *job) {
-		if (job && job->launching) return (NULL);
+		if (job && (job->launching || job->foreground)) return (NULL);
 		return (job);
 	}
 
@@ -963,9 +965,7 @@
 		if (digits) {
 			long number = atol(spec);
 			if (number <= 0 || number > 1000000) return (NULL);
-			t_job *job = job_by_number((int)number);
-			if (job && job->foreground) return (NULL);
-			return (job_found(job));
+			return (job_found(job_by_number((int)number)));
 		}
 
 		if (*spec == '?') return (job_found(find_by_text(spec + 1, 1, ambiguous)));
