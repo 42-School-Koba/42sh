@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
-# Compara el rendimiento de 42sh con bash y dash: tiempo y memoria de una serie de pruebas.
+# Compara el rendimiento de 42sh con bash: tiempo y memoria de una serie de pruebas.
 #
 #	tests/rendimiento/run.sh [-n veces] [shell...]
 #
 #	-n veces	repeticiones de cada prueba; se toma la mediana (por defecto, 5)
-#	shell...	shells a comparar (por defecto, ./42sh, bash y dash)
+#	shell...	shells a comparar (por defecto, ./42sh y bash)
 #
 # Cada prueba es un trozo de shell que se pasa con -c. Las que usan algo que no es POSIX
-# (arrays, (( )), [[ ]], ${x//a/b}...) no se pasan a dash. El tiempo es el de reloj de la
-# ejecución entera, arranque incluido, y la memoria el máximo residente (GNU time, %M). La
-# salida es una tabla en Markdown, con el tiempo de cada shell y la relación 42sh/bash.
+# (arrays, (( )), [[ ]], ${x//a/b}...) no se pasan a dash si se le pide. El tiempo es el de
+# reloj de la ejecución entera, arranque incluido, y la memoria el máximo residente (GNU time,
+# %M). La salida son dos tablas en Markdown, de tiempo y de memoria.
 
 set -u
 
@@ -22,7 +22,7 @@ while getopts n: opt; do
 	esac
 done
 shift $((OPTIND - 1))
-if (($#)); then SHELLS=("$@"); else SHELLS=("$ROOT/42sh" bash dash); fi
+if (($#)); then SHELLS=("$@"); else SHELLS=("$ROOT/42sh" bash); fi
 
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
@@ -98,7 +98,6 @@ nombre() { basename "$1"; }
 
 cabecera="| Prueba |"; linea="|---|"
 for sh in "${SHELLS[@]}"; do cabecera+=" $(nombre "$sh") |"; linea+="---:|"; done
-cabecera+=" 42sh/bash |"; linea+="---:|"
 echo "Tiempo en segundos (mediana de $VECES)"
 echo
 echo "$cabecera"; echo "$linea"
@@ -116,11 +115,6 @@ for prueba in "${PRUEBAS[@]}"; do
 		fila+=" $t |"
 		MEM[$titulo,$n]=$(memoria "$sh" "$codigo")
 	done
-	if [[ -n ${T[42sh]-} && -n ${T[bash]-} ]]; then
-		fila+=" $(awk -v a="${T[42sh]}" -v b="${T[bash]}" 'BEGIN { if (b > 0) printf "%.2f", a / b; else print "—" }') |"
-	else
-		fila+=" — |"
-	fi
 	echo "$fila"
 	unset T
 done
