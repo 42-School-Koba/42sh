@@ -254,6 +254,18 @@
 			return (NULL);
 		}
 
+		// El ámbito que guarda la variable key, buscando desde env como variable_get, sin las
+		// especiales ni las referencias, o NULL si no está en ninguno
+		t_env *variable_scope(t_env *env, const char *key) {
+			if (!key) return (NULL);
+
+			unsigned int hash = hash_index(key);
+			for (; env; env = env_below(env))
+				for (const t_var *var = env->variable[hash]; var; var = var->next)
+					if (!strcmp(var->key, key)) return (env);
+			return (NULL);
+		}
+
 	#pragma endregion
 
 	#pragma region "Get"

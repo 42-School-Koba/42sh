@@ -26,6 +26,7 @@
 		char		*path;
 		char		*text;				// la orden escrita, para los mensajes
 		t_saved_var	*saved;				// variables de las asignaciones temporales
+		t_temporary_frame	frame;		// saved, mientras se ejecuta en el shell
 		int			in_place;			// en un hijo que termina con el comando: execve sin otro fork
 		t_cleanup	cleanup;
 	} t_command;
@@ -33,6 +34,7 @@
 	static void command_release(void *data) {
 		t_command *command = data;
 
+		temporary_frame_pop(&command->frame);
 		array_free(command->argv);
 		array_free(command->envp);
 		free(command->path);
@@ -287,12 +289,32 @@
 		// Las asignaciones temporales vuelven a como estaban; las de un builtin especial en modo
 		// POSIX se quedan en el shell
 		static void assignments_finish(t_command *command, int special) {
+			temporary_frame_pop(&command->frame);
 			if (!special || !shell.options.posix) {
 				restore_temporary(&command->saved);
 				return;
 			}
 			saved_free(command->saved);
 			command->saved = NULL;
+		}
+
+		// eval y ., también detrás de command, como en bash: un export de dentro no deja la
+		// variable temporal en el shell (temporary_propagate)
+		static int runs_source(char **argv) {
+			int i = 0;
+			if (!strcmp(argv[0], "command")) {
+				i = 1;
+				while (argv[i] && argv[i][0] == '-' && strcmp(argv[i], "--")) i++;
+				if (argv[i] && !strcmp(argv[i], "--")) i++;
+			}
+			if (!argv[i]) return (0);
+			return (!strcmp(argv[i], "eval") || !strcmp(argv[i], ".") || !strcmp(argv[i], "source"));
+		}
+
+		static t_temporary_kind temporary_kind(char **argv, const t_function *function) {
+			if (function)			return (TEMPORARY_FUNCTION);
+			if (runs_source(argv))	return (TEMPORARY_SOURCE);
+			return (TEMPORARY_BUILTIN);
 		}
 
 		// Una función, un builtin o autocd se ejecutan en el shell: las redirecciones se deshacen
@@ -307,6 +329,8 @@
 			// temporales; las de un builtin especial en modo POSIX ya se quedan
 			xtrace_hold(&hold);
 			int failed = apply_assignments(command, node->simple.assigns, special, &exit_code);
+			if (command->saved && (!special || !shell.options.posix))
+				temporary_frame_push(&command->frame, &command->saved, temporary_kind(command->argv, function));
 			temporary_hide(command->saved);
 			redirect_begin(&undo, REDIRECT_DEFAULT);
 			if (!failed && redirect_apply(node->redirs, &undo)) {

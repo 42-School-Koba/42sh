@@ -70,6 +70,7 @@
 	t_var	*variable_get(t_env *env, const char *key, int reference);
 	t_var	*variable_get_stored(t_env *env, const char *key, int reference);
 	t_env	*variable_global_env(t_env *env);
+	t_env	*variable_scope(t_env *env, const char *key);
 	void	variable_env_link(t_env *env, t_env *parent);
 	int		variable_validate(const char *key);
 	int		variable_elements(const t_var *var, t_var ***elements);

@@ -322,6 +322,20 @@ read: 0
 lista: 0
 ```
 
+### `export` de una asignación temporal
+
+
+**bash:** `x=1 export x` deja `x` en el shell con el valor de la asignación, y lo mismo `readonly` y `declare -x` o `-r`. Hay tres casos que no siguen la regla. En `x=1 export x+=2`, el `+=` no ve la temporal y da `2`, mientras que `x=1 declare -x x+=2` da `12`. `x=1 declare -gx x` busca solo en las globales, no ve la temporal y deja `x` sin valor. Y en una función llamada con `x=1 f`, `local x` no crea una local: hace local la propia temporal, y un `export x` posterior la saca de la función, así que `x` sigue en el shell después de la llamada.
+
+**42sh:** `+=` añade al valor temporal, como con `declare`, y `-g` se queda con el valor, como `export`. Una local se queda dentro de la función: toma el valor de la temporal, pero `export` la exporta solo a ella.
+
+```consola
+$ 42sh -c 'x=1 export x+=2; y=1 declare -gx y; f() { local z; export z; }; z=1 f; declare -p x y; echo "[$z]"'
+declare -x x="12"
+declare -x y="1"
+[]
+```
+
 ### Redirigir al descriptor del script
 
 

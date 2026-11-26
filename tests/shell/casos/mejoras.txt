@@ -541,3 +541,19 @@ rc: 0
 1049999
 --- stderr
 --- ficheros
+
+@ mejora: export de una asignación temporal con +=, con declare -g y tras local en la función
+x=1 export x+=2; declare -p x
+y=1 declare -gx y; declare -p y
+f() { y=2 declare -gx y; }; f; declare -p y
+g() { local z; export z; declare -p z; }; z=1 g; echo "[$z]"
+@@
+rc: 0
+--- stdout
+declare -x x="12"
+declare -x y="1"
+declare -x y="2"
+declare -x z="1"
+[]
+--- stderr
+--- ficheros

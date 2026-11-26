@@ -89,6 +89,86 @@ echo $a
 a=1 eval 'printenv a'
 printenv a; echo $?
 
+@ salida: delante de un builtin especial no se quedan fuera del modo POSIX
+a=1 :; echo "[$a]"
+b=1 eval 'echo dentro $b'; echo "[$b]"
+c=1 export d; echo "[$c]"; declare -p d
+e=1 readonly g; echo "[$e]"
+
+@ salida: export, readonly y declare -x o -r dejan la variable temporal en el shell
+x=1 export x; echo "[$x]"; printenv x
+y=1 readonly y; declare -p y
+z=1 declare -x z; declare -p z
+w=1 declare -r w; declare -p w
+v=1 typeset -x v; declare -p v
+a=1 b=2 export a b; declare -p a b
+
+@ salida: las que no ponen el atributo no la dejan
+x=1 declare x; declare -p x
+x=1 declare -i x; declare -p x
+x=1 declare +x x; declare -p x
+x=1 export -n x; declare -p x
+x=1 export y; declare -p x
+x=0; export x; x=1 export -n x; declare -p x
+
+@ salida: export de la temporal, con valor, varias veces y sobre una que ya había
+x=0; x=1 export x; declare -p x
+a=1 export a=5; declare -p a
+b=1 b=2 export b; declare -p b
+c=1 readonly c=3; declare -p c
+d=1 declare -x d+=2; declare -p d
+e=1 export e; e=2 export e; declare -p e
+
+@ salida: la temporal recupera los atributos de antes al quedarse
+declare -i n; n=1+1 export n; declare -p n
+declare -u u=a; u=bc export u; declare -p u
+SECONDS=100 export SECONDS; echo $SECONDS
+
+@ salida: export de la temporal detrás de command y de builtin, y de una de solo lectura
+x=1 command export x; declare -p x
+y=1 builtin export y; declare -p y
+z=1 builtin eval 'export z'; declare -p z
+readonly r=0; r=1 export r; declare -p r
+
+@ salida: la temporal de eval y de . no se queda, aunque se exporte dentro
+echo 'export y' > s
+x=1 eval 'export x'; declare -p x
+y=1 . ./s; declare -p y
+z=1 command eval 'export z'; declare -p z
+w=1 eval 'w=2 export w'; declare -p w
+
+@ salida: en una función, export de la temporal de la llamada la deja fuera
+f() { export x; }; x=1 f; declare -p x
+g() { readonly y; }; y=1 g; declare -p y
+h() { export z; z=7; }; z=1 h; declare -p z
+i() { export w; unset w; }; w=1 i; declare -p w
+j() { eval 'export v'; }; v=1 j; declare -p v
+k=0; l() { export k; }; k=1 l; declare -p k
+
+@ salida: la temporal de una llamada pasa a la de la función de fuera, y la de un builtin no
+f() { x=2 g; }; g() { export x; }; x=1 f; declare -p x
+h() { y=2 export y; }; y=1 h; declare -p y
+
+@ salida: export de la temporal dentro de una función va a la variable que se ve
+f() { x=1 export x; declare -p x; }; f; declare -p x
+g() { local y=0; y=1 export y; declare -p y; }; g; declare -p y
+h() { local z=0; i; declare -p z; }; i() { z=1 export z; }; h; declare -p z
+j() { x=1 declare -x w; w=1 declare -x w; declare -p w; }; j; declare -p w
+
+@ salida: local sobre una temporal toma su valor y la temporal se deshace
+f() { x=1 local x; declare -p x; x=5; }; f; declare -p x
+y=0; g() { y=1 local y; declare -p y; }; g; declare -p y
+h() { z=1 local -x z; declare -p z; }; h; declare -p z
+i() { local w; declare -p w; }; w=1 i; declare -p w
+j() { k; }; k() { local v; declare -p v; }; v=1 j
+declare -i n=5; l() { n=7+1 local n; declare -p n; }; l; declare -p n
+shopt -s localvar_inherit; m() { u=1 local u; declare -p u; }; m
+
+@ salida: la temporal exportada con una redirección, en una tubería y en un subshell
+x=1 export x 2>/dev/null; x=9; declare -p x
+y=1 export y | cat; declare -p y
+(z=1 export z; declare -p z); declare -p z
+
 @ salida: asignaciones sin comando
 a=1 b=2
 echo $a $b

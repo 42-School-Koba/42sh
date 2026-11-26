@@ -27,8 +27,25 @@
 			t_var_type			flags;
 			char				*temporary;		// el valor tras la asignación, para temporary_show
 			t_var_type			temporary_flags;
+			t_env				*scope;			// el ámbito de la variable tras la asignación
 			struct s_saved_var	*next;
 		} t_saved_var;
+
+		// Lo que hace un export, readonly, declare -x o declare -r con una variable temporal
+		// (temporary_propagate): la de un builtin se queda en el shell; la de una función, también,
+		// y pasa a la temporal de la función de fuera que llamó, si la hay; la de eval o ., no
+		typedef enum e_temporary_kind {
+			TEMPORARY_BUILTIN,
+			TEMPORARY_FUNCTION,
+			TEMPORARY_SOURCE
+		} t_temporary_kind;
+
+		// Las asignaciones temporales de una orden que se ejecuta en el shell, mientras dura
+		typedef struct s_temporary_frame {
+			t_saved_var					**list;
+			t_temporary_kind			kind;
+			struct s_temporary_frame	*next;
+		} t_temporary_frame;
 
 	#pragma endregion
 
@@ -55,5 +72,9 @@
 	void	temporary_hide(t_saved_var *saved_list);
 	void	temporary_show(t_saved_var *saved_list);
 	void	saved_free(t_saved_var *saved);
+	void	temporary_frame_push(t_temporary_frame *frame, t_saved_var **list, t_temporary_kind kind);
+	void	temporary_frame_pop(t_temporary_frame *frame);
+	void	temporary_propagate(const char *name);
+	int		temporary_visible(const char *name);
 
 #pragma endregion

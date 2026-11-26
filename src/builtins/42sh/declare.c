@@ -292,7 +292,14 @@
 
 			int type = VAR_NONE;
 			if (local && visible && (visible->flags & VAR_EXPORTED)) type = VAR_EXPORTED;
-			if (variable_scalar_set(shell.env, name, NULL, 0, type, local)) return (declare_error(builtin, name, "cannot assign"));
+			// La que tapa una asignación temporal (x=1 local x, o local x en f con x=1 f) toma su
+			// valor, como make_local_variable de bash
+			const char *value = NULL;
+			if (local && visible && !(visible->flags & (VAR_ARRAY | VAR_ASSOCIATIVE | VAR_REFERENCE)) && temporary_visible(name)) value = visible->data.scalar;
+			char *copy = (value) ? ft_strdup(value) : NULL;
+			int failed = variable_scalar_set(shell.env, name, copy, 0, type, local);
+			free(copy);
+			if (failed) return (declare_error(builtin, name, "cannot assign"));
 			return (0);
 		}
 
@@ -507,6 +514,9 @@
 				failed = declare_flags(var, name, set, unset, builtin);
 				if (!failed && has_value) failed = (assign_text(arg, builtin, ASSIGN_EXPAND_KEY | ASSIGN_KEY_ALWAYS, local, 1) != 0);
 			}
+			// x=1 declare -x x deja x en el shell, como export. En una función, la que se crea es
+			// local y la temporal no cambia
+			if (!failed && (set & (VAR_EXPORTED | VAR_READONLY))) temporary_propagate(name);
 
 			var = variable_get(shell.env, name, 0);
 			if (!failed && var && (set & VAR_READONLY)) var->flags |= VAR_READONLY;
@@ -563,6 +573,8 @@
 			if (!shell.discard) {
 				if (!undo && !has_value) failed = declare_create(name, builtin, 0);
 				if (!undo && !failed && array) failed = variable_array_convert(shell.env, name, 0);
+				// x=1 export x deja x en el shell
+				if (!undo) temporary_propagate(name);
 				t_var *var = variable_get(shell.env, name, 0);
 				shell.error = 0;
 				if (var && undo)	var->flags &= ~attribute;

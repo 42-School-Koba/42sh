@@ -641,6 +641,7 @@
 				}
 
 				int failed = assign_word(word, VAR_EXPORTED);
+				if (saved) saved->scope = variable_scope(shell.env, saved->name);
 				if (failed) return (failed);
 
 				// También un array, que assign_text no exporta: bash da declare -ax
@@ -755,6 +756,7 @@
 			}
 			saved->next = *saved_list;
 			*saved_list = saved;
+			saved->scope = variable_scope(shell.env, assignment.name);
 
 			// Como en bash, el valor temporal va tal cual, sin -i, -l, -u ni -c: los atributos
 			// vuelven con el resto de la variable en restore_temporary. Una dinámica también es un
@@ -765,6 +767,8 @@
 			if (!strcmp(assignment.name, "POSIXLY_CORRECT")) posix_save_options();
 			int failed = variable_scalar_set(shell.env, assignment.name, assignment.value, assignment.append, VAR_EXPORTED, 0);
 			if (failed) assignment_error(NULL, assignment.name, NULL);
+			// Una nueva va al ámbito global: ahí se deshace, aunque luego la tape una local
+			if (!failed) saved->scope = variable_scope(shell.env, assignment.name);
 			// El valor que ha quedado, ya con +=, para volver a ponerlo tras las redirecciones
 			t_var *bound = variable_get(shell.env, assignment.name, 0);
 			if (!failed && bound && bound->data.scalar) {
@@ -797,24 +801,39 @@
 
 	#pragma region "Hide"
 
+		// La variable de la asignación temporal, en su ámbito, aunque una local la tape (x=1
+		// local x en una función): o NULL si ya no está
+		static t_var *saved_variable(const t_saved_var *saved) {
+			if (!saved->scope || variable_scope(saved->scope, saved->name) != saved->scope) return (NULL);
+			t_var *var = variable_get_stored(saved->scope, saved->name, 0);
+			shell.error = 0;
+			return (var);
+		}
+
+		// La crea vacía en su ámbito, si se ha borrado mientras se ejecutaba la orden
+		static t_var *saved_create(const t_saved_var *saved) {
+			t_var *var = saved_variable(saved);
+			if (var || !saved->scope) return (var);
+
+			variable_scalar_set(saved->scope, saved->name, "", 0, 0, 1);
+			return (saved_variable(saved));
+		}
+
 		// Una variable vuelve a lo que tenía antes de su asignación temporal. Con take, el valor
 		// guardado pasa a la variable; si no, se copia, para poder poner otra vez el temporal
 		static void saved_restore(t_saved_var *saved, int take) {
-			t_var *var = variable_get(shell.env, saved->name, 0);
+			t_var *var = saved_variable(saved);
 
 			if (!saved->existed) {
 				if (var) {
 					var->flags &= ~VAR_READONLY;
-					variable_unset(shell.env, saved->name, 0);
+					variable_unset(saved->scope, saved->name, 0);
 				}
 				return;
 			}
 
-			if (!var) {
-				variable_scalar_set(shell.env, saved->name, "", 0, 0, 0);
-				var = variable_get(shell.env, saved->name, 0);
-				if (!var) return;
-			}
+			var = saved_create(saved);
+			if (!var) return;
 			if (var->flags & (VAR_ARRAY | VAR_ASSOCIATIVE)) return;
 
 			char *value = saved->value;
@@ -845,12 +864,8 @@
 			temporary_show(saved_list->next);
 			if (!saved_list->temporary) return;
 
-			t_var *var = variable_get(shell.env, saved_list->name, 0);
-			if (!var) {
-				variable_scalar_set(shell.env, saved_list->name, "", 0, 0, 0);
-				var = variable_get(shell.env, saved_list->name, 0);
-				if (!var) return;
-			}
+			t_var *var = saved_create(saved_list);
+			if (!var) return;
 			char *value = ft_strdup(saved_list->temporary);
 			if (!value) return;
 			free(var->data.scalar);
@@ -874,6 +889,108 @@
 
 			saved_free(*saved_list);
 			*saved_list = NULL;
+		}
+
+	#pragma endregion
+
+	#pragma region "Propagate"
+
+		// Las órdenes que se ejecutan en el shell con asignaciones temporales, de la más interna a
+		// la de fuera
+		static t_temporary_frame *g_frames;
+
+		void temporary_frame_push(t_temporary_frame *frame, t_saved_var **list, t_temporary_kind kind) {
+			frame->list = list;
+			frame->kind = kind;
+			frame->next = g_frames;
+			g_frames = frame;
+		}
+
+		// Sale de la pila esté donde esté, y si ya no está no hace nada: una orden que se corta la
+		// quita al limpiarse
+		void temporary_frame_pop(t_temporary_frame *frame) {
+			for (t_temporary_frame **link = &g_frames; *link; link = &(*link)->next) {
+				if (*link != frame) continue;
+				*link = frame->next;
+				frame->next = NULL;
+				return;
+			}
+		}
+
+		// La asignación más reciente de name en la orden
+		static const t_saved_var *frame_find(const t_temporary_frame *frame, const char *name) {
+			for (const t_saved_var *saved = *frame->list; saved; saved = saved->next)
+				if (!strcmp(saved->name, name)) return (saved);
+			return (NULL);
+		}
+
+		// Quita de la orden las asignaciones de name, que ya no se deshacen. Lo que había antes de
+		// la más antigua, la última de la lista, queda en original
+		static void frame_drop(t_temporary_frame *frame, const char *name, t_saved_var *original) {
+			t_saved_var **link = frame->list;
+
+			while (*link) {
+				t_saved_var *saved = *link;
+				if (strcmp(saved->name, name)) {
+					link = &saved->next;
+					continue;
+				}
+				*link = saved->next;
+				original->existed = saved->existed;
+				original->flags = saved->flags;
+				saved->next = NULL;
+				saved_free(saved);
+			}
+		}
+
+		// Si la variable que se ve desde aquí es la de una asignación temporal todavía activa
+		int temporary_visible(const char *name) {
+			t_env *scope = variable_scope(shell.env, name);
+			if (!scope) return (0);
+
+			for (const t_temporary_frame *frame = g_frames; frame; frame = frame->next) {
+				const t_saved_var *saved = frame_find(frame, name);
+				if (saved) return (saved->scope == scope);
+			}
+			return (0);
+		}
+
+		// export, readonly, declare -x y declare -r, antes de poner el atributo, como
+		// set_var_attribute de bash: si la variable que ven es la de una asignación temporal, se
+		// queda en el shell con el valor temporal y los atributos de antes (declare -i x; x=1+1
+		// export x la deja en 2). La de una función pasa también a la de la función que la ha
+		// llamado, si es la misma variable; la de eval o ., y la de dentro de ellos, no se queda
+		void temporary_propagate(const char *name) {
+			t_env		*scope = variable_scope(shell.env, name);
+			t_saved_var	original = {0};
+			int			dropped = 0;
+
+			if (!scope) return;
+			for (t_temporary_frame *frame = g_frames; frame; frame = frame->next) {
+				const t_saved_var *saved = frame_find(frame, name);
+				if (!saved) continue;
+				if (frame->kind == TEMPORARY_SOURCE || saved->scope != scope) break;
+				frame_drop(frame, name, &original);
+				dropped = 1;
+				if (frame->kind == TEMPORARY_BUILTIN) break;
+			}
+			if (!dropped) return;
+
+			// Los atributos que la asignación temporal quitó vuelven, y el valor se guarda otra
+			// vez con ellos
+			t_var *var = variable_get_stored(scope, name, 0);
+			shell.error = 0;
+			if (!var || (var->flags & (VAR_ARRAY | VAR_ASSOCIATIVE | VAR_REFERENCE))) return;
+			if (original.existed) var->flags |= original.flags & ~VAR_FRESH;
+			if (!var->data.scalar) return;
+
+			char *value = ft_strdup(var->data.scalar);
+			variable_scalar_set(scope, name, value, 0, 0, 1);
+			free(value);
+			shell.error = 0;
+			var = variable_get_stored(scope, name, 0);
+			shell.error = 0;
+			if (var && var->data.scalar) specials_set(shell.env, name, var->data.scalar);
 		}
 
 	#pragma endregion
